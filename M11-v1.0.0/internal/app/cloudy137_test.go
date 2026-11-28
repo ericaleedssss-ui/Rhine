@@ -1,0 +1,45 @@
+package app
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/player"
+)
+
+func TestCloudy137AnalysisWithComments(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.GlassPanels = false
+	tr := netease.Track{ID: 137, Name: "示例曲目", Duration: 200000}
+	a.pl.Restore(player.Session{Queue: []netease.Track{tr}, Order: []int{0}})
+	a.comments = commentState{track: tr.ID, loaded: true, hot: []netease.Comment{{ID: 1, Content: "抽屉里的评论"}}}
+	a.nowPlaying = true
+	t.Cleanup(func() { player.SetAnalyzing(false) })
+	tt := ui.NewTester(a.view, 1200, 790)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Move(600, 140)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if err := tt.Click("分析"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("评论"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if a.npPane != paneAnalysis || !a.npComments || !tt.HasText("抽屉里的评论") {
+		t.Fatalf("analysis moved or drawer missing (pane %d, drawer %v)", a.npPane, a.npComments)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if a.npPane != paneAnalysis || a.npComments || !a.nowPlaying {
+		t.Fatal("Escape should close only the comments drawer")
+	}
+}

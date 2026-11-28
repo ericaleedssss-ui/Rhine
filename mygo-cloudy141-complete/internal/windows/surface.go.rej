@@ -1,0 +1,23 @@
+diff a/internal/windows/surface.go b/internal/windows/surface.go	(rejected hunks)
+@@ -520,6 +534,21 @@ func (s *surface) message(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool
+ 		// resized.
+ 		s.drawNow()
+ 		return 0, true
++	case wmPointerDown, wmPointerUpdate, wmPointerUp:
++		if s.pointerMessage(m, wp, lp) {
++			// A finger the gesture follows, of which DefWindowProc makes
++			// no mouse.
++			return 0, true
++		}
++		// A pen, or a finger the gesture leaves, whose mouse messages
++		// DefWindowProc makes.
++		return 0, false
++	case wmPointerCaptureChanged:
++		// A finger another window took: the gesture ends with no tap.
++		if s.touchCaptureLost(wp) {
++			return 0, true
++		}
++		return 0, false
+ 	case wmMouseMove:
+ 		if !s.tracking {
+ 			tme := trackMouseEvent{Flags: tmeLeaveFlag, Track: hwnd}
