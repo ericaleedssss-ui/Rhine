@@ -192,6 +192,9 @@ func TestSidebarWeatherCitySettings(t *testing.T) {
 	if !a.settings.SidebarWeather {
 		t.Fatal("weather setting did not toggle")
 	}
+	if _, enabled := a.settings.sideWeatherTarget(); enabled {
+		t.Fatal("an empty manual city started IP location without opt-in")
+	}
 	if err := tt.Click("输入天气城市"); err != nil {
 		t.Fatal(err)
 	}
@@ -220,12 +223,45 @@ func TestSidebarWeatherCitySettings(t *testing.T) {
 	if a.settings.SidebarWeatherCity != "东京" {
 		t.Fatalf("submitting the city field didn't save %q", a.collectionSide.weather.draft)
 	}
+	if err := tt.Click("切换按 IP 自动识别城市"); err != nil {
+		t.Fatal(err)
+	}
+	if city, enabled := a.settings.sideWeatherTarget(); !enabled || city != "" || a.settings.SidebarWeatherCity != "东京" {
+		t.Fatal("automatic location did not take precedence while retaining the manual city")
+	}
+	if err := tt.Click("切换按 IP 自动识别城市"); err != nil {
+		t.Fatal(err)
+	}
+	if city, enabled := a.settings.sideWeatherTarget(); !enabled || city != "东京" {
+		t.Fatal("switching back did not restore the manual city")
+	}
+}
+
+// Old weather settings retain their effective city, while an explicit opt-out survives reload.
+func TestSidebarWeatherLocationModeMigration(t *testing.T) {
+	for _, tt := range []struct {
+		raw, city string
+		enabled   bool
+	}{
+		{`{"sidebarWeather":true}`, "", true},
+		{`{"sidebarWeather":true,"sidebarWeatherCity":"东京"}`, "东京", true},
+		{`{"sidebarWeather":true,"sidebarWeatherAutoIP":false}`, "", false},
+	} {
+		s := defaultSettings()
+		if err := json.Unmarshal([]byte(tt.raw), &s); err != nil {
+			t.Fatal(err)
+		}
+		s.migrate([]byte(tt.raw))
+		if city, enabled := s.sideWeatherTarget(); city != tt.city || enabled != tt.enabled {
+			t.Fatalf("weather target from %s = %q, %t", tt.raw, city, enabled)
+		}
+	}
 }
 
 // The full stub toggles the pin, the weather face is passive, and the saved pin restores.
 func TestSidebarTicketFooterInput(t *testing.T) {
 	a, tt := sideInputTester(t)
-	a.settings.SidebarWeather = true
+	a.settings.SidebarWeather, a.settings.SidebarWeatherAutoIP = true, true
 	a.collectionSide.weather.report = sideWeatherReport{sideWeatherSun, "三明", "晴", 14}
 	tt.Frame()
 	tt.ClickAt(4, 756)
@@ -295,7 +331,7 @@ func TestSidebarMastWeatherFrames(t *testing.T) {
 		}
 	}
 	a := sidebarTicketFixture(t)
-	a.settings.SidebarWeather = true
+	a.settings.SidebarWeather, a.settings.SidebarWeatherAutoIP = true, true
 	a.settings.Motion = "off"
 	a.collectionSide.weather.location = sideWeatherPlace{City: "三明", Region: "福建省", Country: "CN"}
 	reports := [...]struct {

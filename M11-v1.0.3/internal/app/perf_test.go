@@ -336,7 +336,7 @@ func TestSidebarTicketWeatherFramesBudget(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.HomeGlass = false
-	a.settings.SidebarWeather = true
+	a.settings.SidebarWeather, a.settings.SidebarWeatherAutoIP = true, true
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
 	a.collectionSide.weather.report = sideWeatherReport{sideWeatherSun, "三明", "晴", 14}
 	tt := ui.NewTester(a.view, 1280, 760)

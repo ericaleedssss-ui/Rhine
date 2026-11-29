@@ -27,7 +27,7 @@ func TestHomeScoreBeijingBoundary(t *testing.T) {
 	}
 }
 
-// The rolling score compares only completed dates with observations on both sides.
+// The rolling score counts today and the preceding six days.
 func TestHomeScoreRollingDates(t *testing.T) {
 	a := newTestApp()
 	a.profile = &netease.Profile{UserID: 42}
@@ -37,13 +37,8 @@ func TestHomeScoreRollingDates(t *testing.T) {
 		at := time.Date(2026, 11, day, 9, 0, 0, 0, beijing)
 		cloud.plays = append(cloud.plays, listenEntry{Track: netease.Track{ID: 52, Name: "Morning"}, At: at.UnixMilli(), Secs: day * 60})
 	}
-	if got := a.cachedHomeScore(now); !got.online || got.days[0].date.Day() != 18 || got.minutes != 147 ||
-		got.comparedDays != 6 || got.delta != 42 {
+	if got := a.cachedHomeScore(now); !got.online || got.days[0].date.Day() != 18 || got.minutes != 147 {
 		t.Fatalf("incorrect dates or totals: %+v", got)
-	}
-	cloud.plays = cloud.plays[1:]
-	if got := a.homeScore(now); got.comparedDays != 5 || got.minutes != 147 || got.delta != 35 {
-		t.Fatalf("comparison included a date with no earlier match: %+v", got)
 	}
 }
 
@@ -319,7 +314,7 @@ func TestHomeScoreTopTrackPlayback(t *testing.T) {
 	}, 960, 540)
 	tt.Advance(now.Sub(tt.Now()))
 	tt.Frame()
-	if err := tt.Click("播放网易云周榜第一：" + full.Name); err != nil {
+	if err := tt.Click("播放近7天循环最多的歌曲：" + full.Name); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.pl.Current(); got == nil || got.ID != full.ID || got.Duration != full.Duration ||

@@ -9,7 +9,7 @@ func setMainWindowedStart(opts *mygo.WindowOptions, work mygo.Rectangle) {
 	opts.StateKey = ""
 	opts.Maximized = false
 	opts.FullScreen = false
-	opts.Width, opts.Height = 1280, 800
+	opts.Width, opts.Height = 1580, 850
 	if work.Width > desktopMargin {
 		opts.Width = min(opts.Width, work.Width-desktopMargin)
 		opts.MinWidth = min(opts.MinWidth, opts.Width)

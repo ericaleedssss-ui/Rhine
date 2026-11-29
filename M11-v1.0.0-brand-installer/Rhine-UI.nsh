@@ -211,9 +211,12 @@ Function RhineBrowseLocation
   Pop $0
   ${NSD_GetText} $RhineFolder $0
   ExpandEnvStrings $0 "$0"
-  nsDialogs::SelectFolderDialog "选择 Rhine M11 的安装位置" "$0"
+  nsDialogs::SelectFolderDialog "选择安装目录，Rhine M11 会创建自己的文件夹" "$0"
   Pop $0
   ${If} $0 != error
+    Push $0
+    Call RhineFolderDestination
+    Pop $0
     ${NSD_SetText} $RhineFolder "$0"
   ${EndIf}
 FunctionEnd

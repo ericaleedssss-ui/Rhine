@@ -499,11 +499,18 @@ func (s *sideWeatherState) answered(now time.Time, req *sideWeatherRequest, loca
 	s.report, s.due = report, now.Add(wait)
 }
 
+func (s *settings) sideWeatherTarget() (city string, enabled bool) {
+	if s.SidebarWeatherAutoIP {
+		return "", s.SidebarWeather
+	}
+	city = strings.TrimSpace(s.SidebarWeatherCity)
+	return city, s.SidebarWeather && city != ""
+}
+
 func (a *app) sideWeatherRefresh(c *ui.Context, expanded bool) sideWeatherReport {
 	s := &a.collectionSide.weather
-	city := strings.TrimSpace(a.settings.SidebarWeatherCity)
+	city, enabled := a.settings.sideWeatherTarget()
 	now := c.Now()
-	enabled := a.settings.SidebarWeather
 	live := enabled && expanded && a.win != nil
 	if live {
 		if !now.Before(s.linkAt) {
@@ -524,7 +531,7 @@ func (a *app) sideWeatherRefresh(c *ui.Context, expanded bool) sideWeatherReport
 			defer req.cancel()
 			loc, report, err := fetchSideWeather(req.ctx, req.city, req.place, now)
 			mygo.RunOnMain(func() {
-				if !a.settings.SidebarWeather || strings.TrimSpace(a.settings.SidebarWeatherCity) != req.city {
+				if city, enabled := a.settings.sideWeatherTarget(); !enabled || city != req.city {
 					return
 				}
 				s.answered(time.Now(), req, loc, report, err)

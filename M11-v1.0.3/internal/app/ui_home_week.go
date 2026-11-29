@@ -67,30 +67,6 @@ func (a *app) rhineWeekly(c *ui.Context, width, u float32) {
 			sub := w.days[0].date.Format("01.02") + " — " + w.days[scoreDays-1].date.Format("01.02") + " · 网易云最近播放估算"
 			ui.Text(c, sub).MinWidth(0).Shrink(1).SingleLine().FontSize(11 * u).TextColor(a.pal.muted).
 				Tooltip("按网易云最近播放和歌曲全长估算。未听完或反复播放时，估算可能与实际时长不同。北京时间午夜换日。")
-			ui.Box(c).Grow(1)
-			if w.comparedDays > 0 {
-				label := "比上周同期"
-				if w.comparedDays < scoreDays-1 {
-					label = fmt.Sprintf("上周同期 · %d 天", w.comparedDays)
-				}
-				sign := "+"
-				if w.delta < 0 {
-					sign = "−"
-				}
-				ui.Row(c).Gap(7 * u).Rotate(-3).Children(func() {
-					ui.Text(c, label).Font("Long Cang").FontSize(23 * u).TextColor(homeOrange).
-						Tooltip(fmt.Sprintf("已结束的日期按星期几对齐，只比较两边都有记录的 %d 天", w.comparedDays))
-					number := ui.Text(c, sign+scoreTime(math.Abs(w.delta))).Font("Caveat").FontWeight(600).FontSize(24 * u).TextColor(homeOrange)
-					scoreUnderline(number, u, homeOrange)
-					arrow := "↑"
-					if sign == "−" {
-						arrow = "↓"
-					}
-					ui.Text(c, arrow).Font("Caveat").FontSize(26 * u).TextColor(homeOrange)
-				})
-			} else if w.online && !state.loading {
-				ui.Text(c, "暂无同期数据").FontSize(11 * u).TextColor(a.pal.muted)
-			}
 		})
 		staff := ui.Box(c.Key("staff")).Absolute().Top(59 * u).Left(0).Right(0).Height(174 * u)
 		bounds := staff.Bounds()
@@ -239,13 +215,14 @@ func (a *app) rhineWeekly(c *ui.Context, width, u float32) {
 		}
 		if track := w.top.Track; track.Name != "" {
 			ui.Row(c).Absolute().Top(footer * u).Left(0).Right(0).Gap(5 * u).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "网易云周榜第一").Font("Long Cang").FontSize(20 * u).TextColor(homeOrange)
+				ui.Text(c, "近7天循环最多").Font("Long Cang").FontSize(20 * u).TextColor(homeOrange).
+					Tooltip("歌曲和播放次数来自网易云「最近一周」听歌排行")
 				family, supported := scoreHand(track.Name)
 				size := float32(21)
 				if !supported {
 					size = 13
 				}
-				b := ui.ButtonBase(c.Key("top-song")).Label("播放网易云周榜第一：" + track.Name).Tooltip(track.Name).
+				b := ui.ButtonBase(c.Key("top-song")).Label("播放近7天循环最多的歌曲：" + track.Name).Tooltip(track.Name).
 					Height(27 * u).MinWidth(0).MaxWidth(278 * u).Shrink(1).PaddingX(18 * u)
 				ink := homeInk
 				if b.Hovered() {

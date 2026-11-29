@@ -40,6 +40,7 @@ ShowInstDetails nevershow
 AutoCloseWindow true
 
 !include "${RHINE_PAYLOAD}"
+!include "Rhine-InstallPath.nsh"
 !include "Rhine-UI.nsh"
 
 Function .onInit
@@ -82,6 +83,8 @@ Section "Rhine M11"
   !insertmacro VerifyWritableExecutable "Rhine-M11.exe"
   !insertmacro VerifyWritableExecutable "rhine-mcp.exe"
   ClearErrors
+  CreateDirectory "$INSTDIR"
+  IfErrors failed
   !insertmacro InstallRhinePayload
   SetOutPath "$INSTDIR"
   IfErrors failed

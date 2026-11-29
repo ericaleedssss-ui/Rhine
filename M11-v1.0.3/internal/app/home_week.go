@@ -258,12 +258,11 @@ type scoreDay struct {
 	known    bool
 }
 type scoreWeek struct {
-	days           [scoreDays]scoreDay
-	minutes, delta float64
-	comparedDays   int
-	online         bool
-	top            netease.ScoreRank
-	variant        int
+	days    [scoreDays]scoreDay
+	minutes float64
+	online  bool
+	top     netease.ScoreRank
+	variant int
 }
 
 func (w scoreWeek) longestDay() int {
@@ -289,33 +288,21 @@ func (a *app) homeScore(now time.Time) scoreWeek {
 	w.top = a.homeSections.weekly.rank
 
 	memo := a.homeMemoAccount()
-	first := start.AddDate(0, 0, -scoreDays)
-	var previous [scoreDays]float64
-	var compared [scoreDays]bool
 	for _, play := range a.scoreCloud().plays {
 		at := play.at().In(beijing)
-		if at.Before(first) || at.After(now) || play.Secs <= 0 {
+		if at.Before(start) || at.After(now) || play.Secs <= 0 {
 			continue
 		}
-		day := int(at.Sub(first) / (24 * time.Hour))
+		day := int(at.Sub(start) / (24 * time.Hour))
 		minutes := float64(play.Secs) / 60
-		if day < scoreDays {
-			previous[day] += minutes
-			compared[day] = true
-			continue
-		}
-		d := &w.days[day-scoreDays]
+		d := &w.days[day]
 		d.known = true
 		d.minutes += minutes
 		d.sessions = append(d.sessions, scoreSession{play.Track, at, minutes})
 	}
-	for i, d := range w.days {
+	for _, d := range w.days {
 		w.online = w.online || d.known
 		w.minutes += d.minutes
-		if i < scoreDays-1 && d.known && compared[i] {
-			w.delta += d.minutes - previous[i]
-			w.comparedDays++
-		}
 	}
 	w.variant = a.scoreLayout(memo, start, now, w.online)
 	return w

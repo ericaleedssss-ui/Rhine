@@ -22,7 +22,7 @@ var nmcDirectory = sync.OnceValue(func() map[string][]sideWeatherPlace {
 		if ok {
 			city = strings.TrimSpace(city)
 			name := weatherName(city)
-			place := sideWeatherPlace{City: city, Region: weatherName(region), Country: "CN", Station: station}
+			place := sideWeatherPlace{City: city, Region: weatherName(region), Country: "CN", Station: strings.TrimSpace(station)}
 			index[name] = append(index[name], place)
 		}
 	}

@@ -517,7 +517,7 @@ func (a *app) settingsHomePage(k *settingsKit) {
 }
 
 func (a *app) sideWeatherSettings(k *settingsKit) {
-	const desc = "开启后在展开的侧栏底部显示天气。城市留空时用 IP 粗略定位。"
+	const desc = "在展开的侧栏底部显示天气。"
 	settings := &a.settings
 	wx := &a.collectionSide.weather
 	if wx.draftSource != settings.SidebarWeatherCity {
@@ -531,7 +531,10 @@ func (a *app) sideWeatherSettings(k *settingsKit) {
 				}
 			})
 		})
-		if settings.SidebarWeather || k.searching {
+		k.sub("按 IP 自动识别城市", "根据公网 IP 粗略定位。关闭后使用手动设置的城市。", settings.SidebarWeather, func() {
+			k.toggle("sidebar-weather-auto-ip", "切换按 IP 自动识别城市", &settings.SidebarWeatherAutoIP, !settings.SidebarWeather, wx.stop)
+		})
+		if !settings.SidebarWeatherAutoIP && (settings.SidebarWeather || k.searching) {
 			help := "城市可填「福州」或「福州市」。\n省份需搭配地名，区县示例「闽侯县，福建省」。\n乡镇、街道请填所属区县。"
 			notice := weatherCityInputNotice(wx.draft)
 			if notice != "" {
@@ -541,7 +544,7 @@ func (a *app) sideWeatherSettings(k *settingsKit) {
 				c := k.c
 				ui.Row(c.Key("sidebar-weather-city-controls")).AlignItems(ui.Center).Gap(8).Children(func() {
 					input := ui.TextInput(c.Key("sidebar-weather-city"), &wx.draft).Width(155).Height(32).
-						FontSize(12).Placeholder("留空则自动定位").Label("输入天气城市")
+						FontSize(12).Placeholder("例如：福州").Label("输入天气城市")
 					city := strings.TrimSpace(wx.draft)
 					canSave := settings.SidebarWeather && city != settings.SidebarWeatherCity && weatherCityInputNotice(city) == ""
 					save := k.button("save-weather-city", "保存城市", nil, !canSave, false)

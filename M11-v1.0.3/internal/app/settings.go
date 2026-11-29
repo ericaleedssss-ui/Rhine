@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo"
 
@@ -223,9 +224,10 @@ type settings struct {
 	SidebarWidth int    `json:"sidebarWidth,omitempty"`
 	SidebarSize  string `json:"sidebarSize,omitempty"`
 	// SidebarAll lists every playlist and album in the sidebar's enabled groups.
-	SidebarAll         bool   `json:"sidebarAll,omitempty"`
-	SidebarWeather     bool   `json:"sidebarWeather,omitempty"`
-	SidebarWeatherCity string `json:"sidebarWeatherCity,omitempty"`
+	SidebarAll           bool   `json:"sidebarAll,omitempty"`
+	SidebarWeather       bool   `json:"sidebarWeather,omitempty"`
+	SidebarWeatherAutoIP bool   `json:"sidebarWeatherAutoIP"`
+	SidebarWeatherCity   string `json:"sidebarWeatherCity,omitempty"`
 	// PlaylistSort is how the listener's page lists playlists: empty for
 	// NetEase's own order, name or songs.
 	PlaylistSort string `json:"playlistSort,omitempty"`
@@ -392,7 +394,7 @@ var cacheLimits = []struct {
 	{10240, "10 GB"},
 }
 
-// migrate splits the formerly shared home/player switch without resetting saved choices.
+// migrate preserves choices made before the settings were split.
 func (s *settings) migrate(b []byte) {
 	var keys map[string]json.RawMessage
 	if json.Unmarshal(b, &keys) != nil {
@@ -403,6 +405,9 @@ func (s *settings) migrate(b []byte) {
 		if s.PowerSaver && s.SaverBefore != nil {
 			s.SaverBefore.HomeGlass = s.SaverBefore.LiquidGlass
 		}
+	}
+	if _, ok := keys["sidebarWeatherAutoIP"]; !ok {
+		s.SidebarWeatherAutoIP = s.SidebarWeather && strings.TrimSpace(s.SidebarWeatherCity) == ""
 	}
 }
 
