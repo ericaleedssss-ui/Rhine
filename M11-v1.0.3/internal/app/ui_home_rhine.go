@@ -29,6 +29,22 @@ const (
 func (a *app) rhineHomeLead(c *ui.Context, width, u float32) {
 	col := (width - 60*u) / 4
 	daily, left := 2*col+20*u, 3*col+40*u
+	if a.profile == nil {
+		windowWidth, _ := c.Size()
+		padLeft, padRight := homeHorizontalPadding(u)
+		cols := homeColumns(windowWidth, left+padLeft+padRight, u)
+		ui.Box(c.Key("home-lead")).MinHeight(homeRankHeight * u).Children(func() {
+			ui.Column(c.Key("guest-content")).Width(left).Children(func() {
+				ui.Box(c.Key("guest-hero")).Height(homeHeroHeight * u).Shrink(0).Children(func() {
+					a.rhineDaily(c.Key("daily"), daily, u)
+					a.rhineFM(c.Key("fm"), daily+20*u, col, u)
+				})
+				a.rhineHomePlaylists(c, left, cols, u)
+			})
+			a.rhineRank(c.Key("rank"), left+20*u, col, u)
+		})
+		return
+	}
 	ui.Box(c.Key("home-lead")).Height((homeRadarTop + homeRadarHeight) * u).Children(func() {
 		a.rhineDaily(c.Key("daily"), daily, u)
 		a.rhineFM(c.Key("fm"), daily+20*u, col, u)
@@ -159,8 +175,6 @@ func (a *app) rhineDaily(c *ui.Context, width, u float32) {
 			a.pl.TogglePlay()
 		case len(songs) > 0:
 			a.pl.PlayQueue(songs, firstPlayable(songs))
-		case a.profile == nil:
-			a.openLogin()
 		default:
 			a.loadHomeDaily()
 		}
@@ -198,7 +212,11 @@ func (a *app) rhineDaily(c *ui.Context, width, u float32) {
 				ui.Text(c, "®").FontSize(8*u).FontWeight(700).TextColor(homeInk).Translate(0, -2*u)
 			})
 			ui.Textf(c, "No.%d", dailyIssue(now)).Font("Consolas").FontSize(10.5 * u).TextColor(homeInk.Alpha(.65))
-			ui.Textf(c, "%s · %d TRACKS · %dH%02dM", strings.ToUpper(now.Format("01.02 Mon")), len(songs), minutes/60, minutes%60).
+			meta := strings.ToUpper(now.Format("01.02 Mon"))
+			if len(songs) > 0 || a.profile != nil {
+				meta = fmt.Sprintf("%s · %d TRACKS · %dH%02dM", meta, len(songs), minutes/60, minutes%60)
+			}
+			ui.Text(c, meta).
 				Grow(1).MinWidth(0).TextAlign(ui.End).SingleLine().Font("Consolas").FontSize(11 * u).LetterSpacing(u).TextColor(homeInk.Alpha(.76))
 		})
 		ui.Box(c).Absolute().Top(48.5 * u).Left(24 * u).Right(24 * u).Height(1.5 * u).Background(homeInk)
@@ -322,12 +340,23 @@ func (a *app) rhineDaily(c *ui.Context, width, u float32) {
 			})
 		}
 		a.rhineDailyArtists(c.Key("artists"), songs, copy.index, u)
+		if a.profile == nil && len(songs) > 0 {
+			ui.Text(c, "登录后为你专属生成").Absolute().Top(220 * u).Left(24 * u).
+				FontSize(12 * u).SingleLine().TextColor(homeInk.Alpha(.75)).PassThrough()
+			if copy.index < len(songs) {
+				cover := songs[copy.index].Album.PicURL
+				if cover != "" {
+					ui.Box(c.Key("guest-cover")).Absolute().Top(194*u).Right(26*u).
+						Size(42*u, 42*u).PassThrough().Children(func() {
+						a.coverFill(c, cover, 160, 7*u)
+					})
+				}
+			}
+		}
 		icon, label := iconPlay, "播放每日推荐"
 		switch {
 		case playing:
 			icon, label = iconPause, "暂停每日推荐"
-		case len(songs) == 0 && a.profile == nil && !loading:
-			label = "登录后查看每日推荐"
 		case len(songs) == 0 && !loading:
 			label = "重新读取每日推荐"
 		}
@@ -1401,8 +1430,12 @@ func recentStamp(at, now time.Time) string {
 }
 
 func (a *app) rhineHomePlaylists(c *ui.Context, width float32, cols int, u float32) {
-	ui.Column(c.Key("curated")).Margin(34*u, 0, 0, 0).Gap(20 * u).Children(func() {
-		a.rhineHomeHeading(c, "今日为你推荐", "", u)
+	title, top := "今日为你推荐", 34*u
+	if a.profile == nil {
+		title, top = "推荐歌单", 20*u
+	}
+	ui.Column(c.Key("curated")).Margin(top, 0, 0, 0).Gap(20 * u).Children(func() {
+		a.rhineHomeHeading(c, title, "", u)
 		tabs := ui.Box(c).Height(36 * u)
 		selectedX, selectedW := float32(0), float32(0)
 		for i, filter := range playlistFilters {
@@ -1472,7 +1505,7 @@ func (a *app) rhineHomePlaylists(c *ui.Context, width float32, cols int, u float
 				}
 			}
 		}
-		if filter == 0 && a.style.err != "" {
+		if filter == 0 && a.profile != nil && a.style.err != "" {
 			ui.Row(c).Gap(8 * u).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, a.style.err).FontSize(12 * u).TextColor(a.pal.muted)
 				if ui.Button(c.Key("retry-style"), "重新读取风格推荐").Clicked() {

@@ -186,15 +186,18 @@ func (s *homeCopyTransition) frame(c *ui.Context, next homeCopy, reduced bool, h
 	return s.current, float32(at-fade-hold) / float32(fade)
 }
 
+var homeDailySongs = netease.DailySongs
+
 func (a *app) loadHomeDaily() {
 	s := &a.homeSections
-	if a.profile == nil || s.dailyLoading {
+	if s.dailyLoading {
 		return
 	}
 	s.dailyLoading, s.dailyErr = true, ""
 	gen := a.accountGen
+	fetch := homeDailySongs
 	go func() {
-		songs, err := netease.DailySongs()
+		songs, err := fetch()
 		a.post(func() {
 			if gen != a.accountGen {
 				return

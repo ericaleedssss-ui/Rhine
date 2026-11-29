@@ -30,7 +30,7 @@ $buildFlags = @('build', '-mod=readonly', '-modfile=release.mod', '-trimpath')
 
 New-Item -ItemType Directory -Path $output | Out-Null
 $iconObject = Join-Path $repo ('mygo_windows_brand_' + [guid]::NewGuid().ToString('N') + '_windows_amd64.syso')
-$icon = Join-Path $repo '../M11-v1.0.0-brand-installer/Rhine-M11.ico'
+$icon = Join-Path $repo '../M11-v1.0.3-warm-installer/Rhine-M11.ico'
 Push-Location -LiteralPath $repo
 try {
     $updateFlags = if ($MyGo) { & $MyGo update-flags } else { & $Go run '-mod=readonly' '-modfile=release.mod' github.com/egoist/mygo/cmd/mygo update-flags }

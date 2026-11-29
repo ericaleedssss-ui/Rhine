@@ -61,10 +61,12 @@ func (a *app) homePage(c *ui.Context) {
 			a.underTop = a.headGone > .5
 			defer a.endMark(c)
 			a.rhineHomeLead(c, inner, u)
-			ui.Box(c.Key("weekly-gap")).Height(22 * u).Shrink(0)
-			a.rhineWeekly(c.Key("weekly"), inner, u)
-			a.rhineHomeRecent(c, cols, u)
-			a.rhineHomePlaylists(c, inner, cols, u)
+			if a.profile != nil {
+				ui.Box(c.Key("weekly-gap")).Height(22 * u).Shrink(0)
+				a.rhineWeekly(c.Key("weekly"), inner, u)
+				a.rhineHomeRecent(c, cols, u)
+				a.rhineHomePlaylists(c, inner, cols, u)
+			}
 		})
 		a.waveScrollbar(c, scroll, &a.pageScroll, top, bottom)
 	})

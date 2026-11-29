@@ -478,9 +478,14 @@ func (a *app) dailyBlurb() string {
 }
 
 func (a *app) dailyPage(c *ui.Context) {
-	loading := len(a.daily) == 0
-	if loading && !a.homeLoading && a.profile == nil {
-		a.centered(c, "暂时没有推荐", a.loadHome)
+	empty := len(a.daily) == 0
+	loading := empty && a.homeSections.dailyLoading
+	if empty && !loading && a.profile == nil {
+		status := a.homeSections.dailyErr
+		if status == "" {
+			status = "暂时没有推荐"
+		}
+		a.centered(c, status, a.loadHomeDaily)
 		return
 	}
 	now := c.Now()
@@ -493,19 +498,19 @@ func (a *app) dailyPage(c *ui.Context) {
 			ui.Column(c).MinWidth(0).Gap(8).Children(func() {
 				ui.Text(c, "每日推荐").FontSize(12).FontWeight(600).TextColor(p.accent)
 				ui.Text(c, "每日歌曲推荐").FontSize(30).FontWeight(800).LetterSpacing(-0.6)
-				if loading && a.homeLoading {
+				if loading {
 					s.text(c, 13, 1.3).Width(240)
-				} else if !loading {
+				} else if !empty {
 					ui.Text(c, fmt.Sprintf("%d 首 · %s", len(songs), a.dailyBlurb())).FontSize(13).TextColor(p.muted)
 				}
 				ui.Row(c).Gap(10).Wrap().Margin(8, 0, 0, 0).Children(func() {
 					switch {
-					case loading && a.homeLoading:
-						s.bone(c, 18).Size(112, 36)
-						s.bone(c, 18).Size(112, 36)
 					case loading:
+						s.bone(c, 18).Size(112, 36)
+						s.bone(c, 18).Size(112, 36)
+					case empty:
 						if pillButton(c.Key("retry"), nil, "重新读取", p.hover.Over(p.bg), p.text).Clicked() {
-							a.loadHome()
+							a.loadHomeDaily()
 						}
 					default:
 						if pillButton(c.Key("play"), iconPlay, "播放全部", p.accent, p.onAccent).Clicked() {
@@ -531,7 +536,7 @@ func (a *app) dailyPage(c *ui.Context) {
 			})
 		})
 	}
-	if loading && a.homeLoading {
+	if loading {
 		a.trackSkeleton(c, s, true, header)
 		return
 	}
