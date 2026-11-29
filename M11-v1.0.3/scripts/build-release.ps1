@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$Go,
     [Parameter(Mandatory)][string]$Makensis,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [string]$Zig
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,7 +11,9 @@ $Go = (Resolve-Path -LiteralPath $Go).Path
 $Makensis = (Resolve-Path -LiteralPath $Makensis).Path
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $mygoSource = (Resolve-Path -LiteralPath (Join-Path $repo '../mygo-v1.0.0-brand')).Path
-$installerSource = (Resolve-Path -LiteralPath (Join-Path $repo '../M11-v1.0.0-brand-installer')).Path
+$installerSource = (Resolve-Path -LiteralPath (Join-Path $repo '../M11-v1.0.3-warm-installer')).Path
+$installerTools = @{}
+if ($Zig) { $installerTools.Zig = (Resolve-Path -LiteralPath $Zig).Path }
 $output = [IO.Path]::GetFullPath($OutputDirectory, (Get-Location).ProviderPath)
 $config = Get-Content -LiteralPath (Join-Path $repo 'mygo.json') -Raw | ConvertFrom-Json
 $version = $config.version
@@ -80,7 +83,7 @@ try {
 
     $release = Join-Path $output 'release'
     & $cli pack-update -input $portable -output $release
-    & (Join-Path $installerSource 'build-installer.ps1') -Makensis $Makensis -PortableDirectory $portable -OutputFile (Join-Path $release "$stem-Setup-x64.exe")
+    & (Join-Path $installerSource 'build-installer.ps1') -Makensis $Makensis -PortableDirectory $portable -OutputFile (Join-Path $release "$stem-Setup-x64.exe") @installerTools
     Compress-Archive -Path (Join-Path $portable '*') -DestinationPath (Join-Path $release "$stem-windows-x64.zip")
     $parent = Split-Path -Parent $repo
     & tar.exe -a -cf (Join-Path $release "$stem-source.zip") --exclude .git --exclude .claude --exclude QA --exclude SESSION-HANDOFF.md --exclude node_modules --exclude .mygo --exclude build --exclude dist --exclude '*.dpapi' --exclude 'mygo-update.key' -C $parent (Split-Path -Leaf $repo) (Split-Path -Leaf $mygoSource) (Split-Path -Leaf $installerSource)
