@@ -29,24 +29,32 @@ const (
 func (a *app) rhineHomeLead(c *ui.Context, width, u float32) (banner ui.Element) {
 	col := (width - 60*u) / 4
 	daily, left := 2*col+20*u, 3*col+40*u
-	if a.profile == nil {
-		ui.Box(c.Key("home-lead")).MinHeight(homeRankHeight * u).Children(func() {
-			ui.Column(c.Key("guest-content")).Width(left).Children(func() {
-				ui.Box(c.Key("guest-hero")).Height(homeHeroHeight * u).Shrink(0).Children(func() {
-					a.rhineDaily(c.Key("daily"), daily, u)
-					a.rhineFM(c.Key("fm"), daily+20*u, col, u)
-				})
-				banner = a.rhineGuestLogin(c.Key("guest-login"), left, daily+10*u)
-			})
-			a.rhineRank(c.Key("rank"), left+20*u, col, u)
-		})
-		return banner
+	tear := daily + 10*u
+	pose := a.homeAdmissionPose(c)
+	guest := a.profile == nil
+	height := float32(homeRankHeight) * u
+	if guest {
+		height = max(height, homeHeroHeight*u+24+homeTicketHeight)
+	} else if pose.active {
+		height = homeLerp(max(height, homeHeroHeight*u+24+homeTicketHeight), height, ui.EaseOut(homePhase(pose.ms, homeMoveEnd, homeAdmissionEnd-homeMoveEnd)))
 	}
-	ui.Box(c.Key("home-lead")).Height((homeRadarTop + homeRadarHeight) * u).Children(func() {
-		a.rhineDaily(c.Key("daily"), daily, u)
-		a.rhineFM(c.Key("fm"), daily+20*u, col, u)
+	ui.Box(c.Key("home-lead")).Height(height).Shrink(0).Children(func() {
+		ui.Column(c.Key("lead-content")).Width(left).Children(func() {
+			ui.Box(c.Key("hero")).Height(homeHeroHeight * u).Shrink(0).Children(func() {
+				a.rhineDaily(c.Key("daily"), daily, u)
+				a.rhineFM(c.Key("fm"), daily+20*u, col, u)
+			})
+			if guest {
+				banner = a.rhineGuestLogin(c.Key("guest-login"), left, tear)
+			}
+		})
 		a.rhineRank(c.Key("rank"), left+20*u, col, u)
-		a.rhineDiscoveryRow(c.Key("discovery"), left, u)
+		if !guest {
+			a.rhineDiscoveryAdmission(c.Key("discovery"), left, u, pose)
+			if pose.active {
+				a.drawHomeAdmission(c.Key("admission"), left, tear, u, pose)
+			}
+		}
 	})
 	return banner
 }
@@ -170,6 +178,7 @@ func (a *app) rhineDaily(c *ui.Context, width, u float32) {
 	toggle := func() {
 		switch {
 		case owns:
+			a.requestPlay()
 			a.pl.TogglePlay()
 		case len(songs) > 0:
 			a.pl.PlayQueue(songs, firstPlayable(songs))
@@ -630,6 +639,7 @@ func (a *app) rhineFM(c *ui.Context, x, width, u float32) {
 		if play.Clicked() {
 			switch {
 			case has:
+				a.requestPlay()
 				a.pl.TogglePlay()
 			case a.profile == nil:
 				a.openLogin()

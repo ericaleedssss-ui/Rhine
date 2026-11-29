@@ -172,12 +172,12 @@ func TestPlaylistBatchLikes(t *testing.T) {
 	a.settings = defaultSettings()
 	a.profile = &netease.Profile{UserID: 1}
 	a.liked = map[int64]bool{1: true}
-	oldPause, oldLike := batchLikePause, likeSong
+	oldPause := batchLikePause
 	batchLikePause = 0
 	calls := make(chan int64, 4)
-	likeSong = func(id int64, like bool) error { calls <- id; return nil }
+	defer stubAccountWrites(func(w *netease.AccountWrites) { w.Like = func(id int64, like bool) error { calls <- id; return nil } })()
 	defer func() {
-		batchLikePause, likeSong = oldPause, oldLike
+		batchLikePause = oldPause
 	}()
 	a.likeAll([]netease.Track{{ID: 1}, {ID: 2}, {ID: 2}, {ID: 3}, {ID: 4, LocalPath: `C:\4.mp3`}, {ID: -5, LocalPath: `C:\5.mp3`}})
 	got := make([]int64, 0, 3)
@@ -232,11 +232,11 @@ func TestPlaylistBatchUnlike(t *testing.T) {
 	a.settings = defaultSettings()
 	a.profile = &netease.Profile{UserID: 1}
 	a.liked = map[int64]bool{1: true, 2: true}
-	oldPause, oldLike := batchLikePause, likeSong
+	oldPause := batchLikePause
 	batchLikePause = 0
 	calls := make(chan bool, 2)
-	likeSong = func(id int64, like bool) error { calls <- like; return nil }
-	defer func() { batchLikePause, likeSong = oldPause, oldLike }()
+	defer stubAccountWrites(func(w *netease.AccountWrites) { w.Like = func(id int64, like bool) error { calls <- like; return nil } })()
+	defer func() { batchLikePause = oldPause }()
 	a.unlikeAll([]netease.Track{{ID: 1}, {ID: 2}, {ID: 3}})
 	for i := 0; i < 2; i++ {
 		select {

@@ -61,6 +61,7 @@ type pageVisit struct {
 type app struct {
 	automation         *automationServer
 	songRecognition    recognitionView
+	recognized         recognizedSongs
 	reveal             *themeReveal
 	savingCover        bool
 	lyricDownload      lyricDownloadState
@@ -114,6 +115,7 @@ type app struct {
 	homeSections     homeSectionState
 	style            styleState
 	profile          *netease.Profile
+	loginDone        chan struct{}      // closes when the active account changes
 	accountGen       int                // rejects results from an earlier login, including the same account
 	mine, saved      []netease.Playlist // the listener's playlists: made, and saved
 	savingPl         map[int64]bool     // the playlists whose saving or its end is on its way
@@ -152,9 +154,9 @@ type app struct {
 	homeLoading       bool
 	homeAt            time.Time // when what the home page shows was asked for
 
-	playlists                     map[int64]*netease.Playlist
-	loadingPl                     map[int64]bool
-	playLoadingPl                 map[int64]int // account generation of a play requested during a detail load
+	playlists map[int64]*netease.Playlist
+	loadingPl map[int64]bool
+
 	plErr                         map[int64]string
 	artists                       map[int64]*artistData
 	artistTab                     int // what an artist's page lists: artistHot, artistLatest, artistAlbums or artistEvents
@@ -220,7 +222,8 @@ type app struct {
 	fmMode        int // the FM mode chosen, in fmModes
 	fmCoversState fmCoverStack
 	radioStarting string // the radio asked for its first songs, or ""
-	radioGen      int    // distinguishes requests for the same radio
+	playGen       int
+	playlistPlay  *playlistPlay
 
 	scrub       float64
 	scrubbing   bool

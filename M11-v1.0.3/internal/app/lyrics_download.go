@@ -12,9 +12,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/download"
-	"netease-music-mygo/internal/local"
 	"netease-music-mygo/internal/lyrics"
 	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/player"
 )
 
 type lyricDownloadState struct {
@@ -124,6 +124,8 @@ func (a *app) lyricDownloadDialog(c *ui.Context) {
 // A request keeps the song, options and cached lyrics from the UI thread.
 // Changing tracks while a file dialog or network request is open cannot change it.
 type lyricDownloadRequest struct {
+	ownDir       string
+	moreWords    bool
 	song         netease.Track
 	lines        []lyrics.Line
 	loaded       bool
@@ -135,7 +137,7 @@ type lyricDownloadRequest struct {
 }
 
 func (a *app) lyricDownloadRequest(song netease.Track, format string, translations bool) lyricDownloadRequest {
-	r := lyricDownloadRequest{song: song, format: format, translations: translations, separate: translations && a.lyricDownload.separate, folder: a.downloadFolder(), parent: a.win}
+	r := lyricDownloadRequest{ownDir: a.ownLyricsDir(), moreWords: a.settings.MoreWords, song: song, format: format, translations: translations, separate: translations && a.lyricDownload.separate, folder: a.downloadFolder(), parent: a.win}
 	if current := a.pl.Current(); current != nil && current.ID == song.ID && current.LocalPath == song.LocalPath {
 		lines, loaded := a.pl.Lyrics()
 		r.lines, r.loaded = append([]lyrics.Line(nil), lines...), loaded
@@ -144,38 +146,17 @@ func (a *app) lyricDownloadRequest(song netease.Track, format string, translatio
 }
 
 // Tests replace the network and native save dialog; file writes remain real.
-var downloadLyricsOf = netease.Lyrics
+var downloadLyricsOf = netease.LyricsWithRoman
 var chooseLyricPath = mygo.Dialog.Save
 var chooseLyricFolder = mygo.Dialog.Open
 var confirmLyricOverwrite = mygo.Dialog.Message
 
+// load is the lyrics the song plays with, whether it plays now or not.
 func (r lyricDownloadRequest) load() ([]lyrics.Line, error) {
 	if r.loaded {
 		return r.lines, nil
 	}
-	var fetchErr error
-	if r.song.ID > 0 {
-		lrc, trans, yrc, err := downloadLyricsOf(r.song.ID)
-		fetchErr = err
-		if err == nil {
-			if lines := lyrics.Build(lrc, trans, yrc); len(lines) > 0 {
-				return lines, nil
-			}
-		}
-	}
-	if r.song.LocalPath != "" {
-		b, err := os.ReadFile(download.LyricsPath(r.song.LocalPath))
-		if err != nil && !os.IsNotExist(err) {
-			return nil, err
-		}
-		if lines := lyrics.FromText(string(b)); len(lines) > 0 {
-			return lines, nil
-		}
-		if lines := lyrics.FromText(local.LyricsOf(r.song.LocalPath)); len(lines) > 0 {
-			return lines, nil
-		}
-	}
-	return nil, fetchErr
+	return player.FetchLyrics(r.song, func(t netease.Track) []lyrics.Line { return readOwnLyrics(r.ownDir, t) }, downloadLyricsOf, r.moreWords)
 }
 
 func (r lyricDownloadRequest) save() (string, error) {

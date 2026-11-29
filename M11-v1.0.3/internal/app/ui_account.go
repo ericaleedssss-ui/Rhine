@@ -13,20 +13,23 @@ import (
 
 // loginState is a QR code login under way.
 type loginState struct {
-	open     bool
-	inline   bool
-	gen      int // counts logins, to stop the polls of closed ones
-	cancel   context.CancelFunc
-	deadline time.Time
-	code     *qr.Code
-	status   int // a QR state, or 0 while the code loads
-	scanner  string
-	avatar   string
-	err      string
-	finished bool
-	cookie   bool
-	draft    string
-	busy     bool
+	open        bool
+	inline      bool
+	gen         int // counts logins, to stop the polls of closed ones
+	cancel      context.CancelFunc
+	deadline    time.Time
+	code        *qr.Code
+	confirmedQR *ui.Bitmap
+	status      int // a QR state, or 0 while the code loads
+	scanner     string
+	avatar      string
+	err         string
+	finished    bool
+	cookie      bool
+	draft       string
+	busy        bool
+	stampAt     time.Time
+	static      bool
 }
 
 // boot signs in with the session in the keychain, if any, then loads the
@@ -52,6 +55,24 @@ func (a *app) boot() {
 	}()
 }
 
+// nextLogin ends the login so far: what was asked for it comes to nothing,
+// and what it still sends stops.
+func (a *app) nextLogin() {
+	a.accountGen++
+	if a.loginDone != nil {
+		close(a.loginDone)
+		a.loginDone = nil
+	}
+}
+
+// loginEnds is closed once another login takes the place of this one.
+func (a *app) loginEnds() <-chan struct{} {
+	if a.loginDone == nil {
+		a.loginDone = make(chan struct{})
+	}
+	return a.loginDone
+}
+
 // signedIn shows what is personal to prof, or to nobody.
 func (a *app) signedIn(prof *netease.Profile) {
 	if a.pl != nil {
@@ -64,18 +85,19 @@ func (a *app) signedIn(prof *netease.Profile) {
 		a.persistHomeMemo()
 		a.homeMemo.listening = nil
 	}
-	a.accountGen++
+	a.nextLogin()
+	a.closeSongRecognition()
+	a.songRecognition = recognitionView{}
+	a.picked = pickedUp{}
+	a.playlistPlay = nil
+	a.naming, a.deleting = nameDialog{}, deleteDialog{}
 	if a.cloud.cancel != nil {
 		a.cloud.cancel()
 	}
 	a.cloud = cloudState{}
 	a.queueRechecked = time.Time{}
 	a.playlistSquare = playlistSquareState{}
-	a.homeSections = homeSectionState{}
-	a.homeRank = homeRankState{}
-	a.homeLoading = false
-	a.daily = nil
-	a.dailyHistory = dailyHistoryState{}
+	a.resetHomeForAccount()
 	a.style = styleState{}
 	a.messages = messageState{}
 	a.resetPrivateMessages()
@@ -235,9 +257,13 @@ func (a *app) acceptLoginSession(gen int, session *netease.LoginSession) {
 	l.status, l.finished, l.draft = netease.QRConfirmed, true, ""
 	prof := session.Profile
 	if l.inline {
-		time.AfterFunc(1200*time.Millisecond, func() {
-			a.post(func() { a.finishHomeLogin(gen, prof) })
-		})
+		if a.route.page != pageHome || l.static || a.settings.PowerSaver || a.motion == motionOff {
+			a.finishHomeLogin(gen, prof)
+		} else {
+			time.AfterFunc(homeStampHold, func() {
+				a.post(func() { a.finishHomeLogin(gen, prof) })
+			})
+		}
 		return
 	}
 	a.signedIn(prof)
@@ -249,8 +275,15 @@ func (a *app) finishHomeLogin(gen int, prof *netease.Profile) {
 	if !a.acceptsLogin(gen) || !a.login.finished {
 		return
 	}
+	// Keep only the outgoing face, never the login request or Cookie draft.
+	l := &a.login
+	var front *loginState
+	if a.route.page == pageHome && !l.static && !a.settings.PowerSaver && a.motion != motionOff {
+		front = &loginState{inline: true, finished: true, status: netease.QRConfirmed, code: l.code, confirmedQR: l.confirmedQR}
+	}
 	a.resetLogin(false)
 	a.signedIn(prof)
+	a.homeSections.admission.front = front
 	a.pickUp(prof.UserID)
 }
 
@@ -268,8 +301,8 @@ func (a *app) closeLoginSoon(gen int) {
 
 func (a *app) signOut() {
 	a.resetLogin(false)
+	netease.Logout()
 	a.signedIn(nil)
-	go netease.Logout()
 }
 
 // loginDialog shows the QR code to scan with the NetEase app on a phone.

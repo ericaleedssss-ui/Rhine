@@ -204,6 +204,9 @@ type settings struct {
 	TopVeil        bool   `json:"topVeil,omitempty"`
 	// SearchHistory keeps submitted keywords, most recent first.
 	SearchHistory []string `json:"searchHistory,omitempty"`
+	// RecognizeMic has songs recognized (听歌识曲) from the microphone rather
+	// than from what the computer plays.
+	RecognizeMic bool `json:"recognizeMic,omitempty"`
 	// LyricTrans shows the translation under each line of lyrics. Off is
 	// kept too.
 	LyricTrans bool `json:"lyricTrans"`
@@ -225,16 +228,16 @@ type settings struct {
 	SidebarSize  string `json:"sidebarSize,omitempty"`
 	// SidebarAll lists every playlist and album in the sidebar's enabled groups.
 	SidebarAll           bool   `json:"sidebarAll,omitempty"`
-	SidebarWeather       bool   `json:"sidebarWeather,omitempty"`
+	SidebarWeather       bool   `json:"sidebarWeather"`
 	SidebarWeatherAutoIP bool   `json:"sidebarWeatherAutoIP"`
 	SidebarWeatherCity   string `json:"sidebarWeatherCity,omitempty"`
 	// PlaylistSort is how the listener's page lists playlists: empty for
 	// NetEase's own order, name or songs.
 	PlaylistSort string `json:"playlistSort,omitempty"`
 	// Scrobble tells NetEase of the songs played, for them to count in the
-	// listener's listening: off unless they turn it on, as NetEase does not
+	// listener's listening: enabled by default for new profiles. NetEase does not
 	// document it.
-	Scrobble bool `json:"scrobble,omitempty"`
+	Scrobble bool `json:"scrobble"`
 	// Effects shape the sound, from the preset EffectsPreset names, or
 	// "custom" once a band moved.
 	Effects       player.Effects `json:"effects"`
@@ -248,7 +251,7 @@ type settings struct {
 }
 
 func defaultSettings() settings {
-	return settings{HomeGlass: true, SidebarFrost: .5, NpCalm: true, LyricBlur: true, LyricBlurLevel: .5, LyricTilt: .5, LyricBounce: .5, UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true}
+	return settings{Scrobble: true, SidebarWeather: true, SidebarWeatherAutoIP: true, HomeGlass: true, SidebarFrost: .5, NpCalm: true, LyricBlur: true, LyricBlurLevel: .5, LyricTilt: .5, LyricBounce: .5, UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true}
 }
 
 func settingsPath() (string, error) {
@@ -405,6 +408,14 @@ func (s *settings) migrate(b []byte) {
 		if s.PowerSaver && s.SaverBefore != nil {
 			s.SaverBefore.HomeGlass = s.SaverBefore.LiquidGlass
 		}
+	}
+	// Before 1.0.4 these two switches omitted false when saving. Treat a
+	// missing key in existing settings as the old off setting, not a new install.
+	if _, ok := keys["scrobble"]; !ok {
+		s.Scrobble = false
+	}
+	if _, ok := keys["sidebarWeather"]; !ok {
+		s.SidebarWeather = false
 	}
 	if _, ok := keys["sidebarWeatherAutoIP"]; !ok {
 		s.SidebarWeatherAutoIP = s.SidebarWeather && strings.TrimSpace(s.SidebarWeatherCity) == ""

@@ -86,6 +86,7 @@ type Player struct {
 	// its end, for as long as nothing else is played.
 	radio    string
 	feed     func(got func([]netease.Track))
+	choice   int  // explicit playback choices, not automatic progression
 	radioGen int  // counts radios, to drop what an old one gives
 	feeding  bool // the feed is asked
 	awaiting bool // at the queue's end, for what the feed gives
@@ -117,6 +118,7 @@ type Player struct {
 	lyricsLoading bool
 	lyricsRequest uint64
 	wordLyrics    wordLyricsState
+	lyricsNext    *lyricPreload
 
 	// pending holds a seek asked for while the track loads.
 	pending time.Duration
@@ -223,6 +225,7 @@ func (p *Player) keepTimeline() {
 		p.stopTimeline()
 		return
 	}
+	p.preloadNextLyrics()
 	if p.timeline != nil {
 		return
 	}
@@ -316,6 +319,7 @@ func (p *Player) PlayQueueFrom(tracks []netease.Track, start int, from time.Dura
 	if len(tracks) == 0 {
 		return
 	}
+	p.choice++
 	p.endRadio()
 	start = min(max(start, 0), len(tracks)-1)
 	p.queue = append([]netease.Track(nil), tracks...)
@@ -376,6 +380,7 @@ func (p *Player) RadioFrom(name string, tracks []netease.Track, feed func(got fu
 // AttachRadio makes the queue the radio name's, which feed goes on with,
 // as after restoring a session that played it.
 func (p *Player) AttachRadio(name string, feed func(got func([]netease.Track))) {
+	p.choice++
 	p.endRadio()
 	p.radio, p.feed = name, feed
 	p.refill()
@@ -417,6 +422,8 @@ func (p *Player) Radio() string { return p.radio }
 // RadioGeneration changes when a queue or a radio replaces the current one.
 // A pending first radio response must not replace that newer selection.
 func (p *Player) RadioGeneration() int { return p.radioGen }
+
+func (p *Player) Choice() int { return p.choice }
 
 // refill asks the radio for more once the queue is near its end.
 func (p *Player) refill() {
@@ -637,6 +644,7 @@ func (p *Player) Prev() {
 func (p *Player) Jump(i int) {
 	for k, v := range p.order {
 		if v == i {
+			p.choice++
 			p.load(k)
 			return
 		}
@@ -991,9 +999,21 @@ func (p *Player) fetchLyrics(t netease.Track, gen int) {
 	p.wordLyrics.cancelLookup()
 	p.lyricsLoading = true
 	p.lyricsRequest++
-	request, own := p.lyricsRequest, p.OwnLyrics
+	request, own, of := p.lyricsRequest, p.OwnLyrics, lyricsOf
+	next := p.lyricsNext
+	p.lyricsNext = nil
 	go func() {
-		lines, chosen := trackLyrics(t, own)
+		var lines []lyrics.Line
+		var chosen bool
+		if next != nil && sameLyricTrack(next.track, t) {
+			<-next.done
+			lines, chosen = next.lines, next.chosen
+			if next.err != nil {
+				lines, chosen, _ = trackLyrics(t, own, of)
+			}
+		} else {
+			lines, chosen, _ = trackLyrics(t, own, of)
+		}
 		p.post(func() {
 			if gen != p.gen || request != p.lyricsRequest {
 				return
@@ -1008,16 +1028,30 @@ func (p *Player) fetchLyrics(t netease.Track, gen int) {
 	}()
 }
 
-// trackLyrics keeps embedded and sidecar lyrics available when the catalog has no lines.
-func trackLyrics(t netease.Track, own func(netease.Track) []lyrics.Line) ([]lyrics.Line, bool) {
+// FetchLyrics resolves the same lyric sources used during playback for export.
+func FetchLyrics(t netease.Track, own func(netease.Track) []lyrics.Line, of func(int64) (netease.LyricTexts, error), moreWords bool) ([]lyrics.Line, error) {
+	lines, chosen, err := trackLyrics(t, own, of)
+	if moreWords && !chosen && canFindWordLyrics(&t, lines) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if found := lookupWordLyrics(ctx, &t, lines, findWordLyrics); len(found) > 0 {
+			return found, nil
+		}
+	}
+	return lines, err
+}
+
+func trackLyrics(t netease.Track, own func(netease.Track) []lyrics.Line, of func(int64) (netease.LyricTexts, error)) ([]lyrics.Line, bool, error) {
 	if own != nil {
 		if lines := own(t); len(lines) > 0 {
-			return lines, true
+			return lines, true, nil
 		}
 	}
 	var lines []lyrics.Line
+	var err error
 	if t.ID > 0 {
-		texts, err := lyricsOf(t.ID)
+		var texts netease.LyricTexts
+		texts, err = of(t.ID)
 		if t.Privilege != nil && t.Privilege.Cs {
 			texts = netease.WithCloudLyrics(t.ID, texts)
 			err = nil
@@ -1037,7 +1071,10 @@ func trackLyrics(t netease.Track, own func(netease.Track) []lyrics.Line) ([]lyri
 			}
 		}
 	}
-	return lines, false
+	if len(lines) > 0 {
+		err = nil
+	}
+	return lines, false, err
 }
 
 // open opens track t's audio at level: kept in the cache, or else

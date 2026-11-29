@@ -67,7 +67,7 @@ func (a *app) rhineGuestScore(c *ui.Context, width, u float32, reveal func()) {
 	lead := min(150*u, width*.115)
 	span := (width - lead - 5*u) / float32(len(guestScoreDays))
 	_, windowHeight := c.Size()
-	animate := a.motion != motionOff && !c.Preferences().ReduceMotion
+	animate := a.profile == nil && a.homeMotion(c)
 	ui.Column(c).Margin(46*u, 0, 0, 0).Children(func() {
 		ui.Row(c.Key("heading")).AlignItems(ui.Center).Gap(24 * u).Children(func() {
 			ui.Text(c, "这一周的谱子").FontSize(22*u).FontWeight(800).TextColor(ink).Padding(0, 0, 6*u, 0).
@@ -242,14 +242,8 @@ func drawGuestScore(p *ui.Painter, r ui.Rect, lead, span, u float32, ink ui.Colo
 				noteIndex++
 				continue
 			}
-			t := (elapsed - 300*time.Millisecond - time.Duration(noteIndex)*90*time.Millisecond).Seconds() / .5
-			if t < 0 {
-				p.After(time.Duration(-t * float64(500*time.Millisecond)))
-			} else if t < 1 {
-				p.AnimationFrameRate(60)
-			}
+			amount := scoreDropEase(p, elapsed, noteIndex, true)
 			noteIndex++
-			amount := guestScoreEase(float32(max(0, min(1, t))))
 			ny := float32(guestStaffEnd) - float32(note.pitch)*guestStaffGap/2 - 8*(1-amount)
 			color := ink.Alpha(amount)
 			paintScoreNoteHead(p, &curve, r.X+nx, r.Y+ny*u, u, note.value, color)

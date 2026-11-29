@@ -27,17 +27,18 @@ func (a *app) rhineGuestLogin(c *ui.Context, width, tear float32) ui.Element {
 	if !l.inline && !l.open && !a.loginRestoring && a.win != nil {
 		a.startLoginQR(true)
 	}
+	l.static = !a.homeMotion(c)
 	if l.inline && l.status == netease.QRWaiting && !l.deadline.IsZero() && !c.Now().Before(l.deadline) {
 		l.status = netease.QRExpired
 		if l.cancel != nil {
 			l.cancel()
 		}
 	}
-	box := ui.Box(c).Width(width).Height(228).Shrink(0).Margin(24, 0, 0, 0).Radius(22).Clip().
+	box := ui.Box(c).Width(width).Height(homeTicketHeight).Shrink(0).Margin(24, 0, 0, 0).Radius(22).Clip().
 		Focusable().FocusRing(false).Label("网易云音乐登录区")
 	box.Draw(func(p *ui.Painter, r ui.Rect) { drawLoginTicket(p, r, tear) }).Children(func() {
 		a.loginTicketCopy(c.Key("copy"), tear)
-		a.loginTicketStub(c.Key("stub"), tear, width-tear)
+		a.loginTicketStub(c.Key("stub"), tear, width-tear, l)
 	})
 	return box
 }
@@ -110,13 +111,13 @@ func (a *app) loginTicketCopy(c *ui.Context, width float32) {
 	})
 }
 
-func (a *app) loginTicketStub(c *ui.Context, tear, width float32) {
+func (a *app) loginTicketStub(c *ui.Context, tear, width float32, l *loginState) {
 	// At narrow widths the QR and instructions stack to keep the code large.
 	vertical := width < 305
 	inset := min(40, max(15, (width-230)*.25))
 	tail := min(26, max(8, (width-223)*.19))
 	ui.Box(c).Absolute().Left(tear).Top(0).Bottom(0).Width(width).Children(func() {
-		if a.login.inline && a.login.cookie && !a.login.finished {
+		if l.inline && l.cookie && !l.finished {
 			ui.Column(c.Key("form")).Absolute().Left(inset).Right(tail).Top(0).Bottom(0).
 				Justify(ui.Center).Gap(8).Children(func() { a.loginTicketCookie(c) })
 			return
@@ -143,14 +144,13 @@ func (a *app) loginTicketStub(c *ui.Context, tear, width float32) {
 			size = min(136, width-inset-tail-35-gap-108)
 		}
 		content.Absolute().Left(inset).Right(tail + 35).Top(0).Bottom(0).Children(func() {
-			a.loginTicketQR(c.Key("qr"), size)
-			a.loginTicketInfo(c.Key("info"), vertical)
+			a.loginTicketQR(c.Key("qr"), size, l)
+			a.loginTicketInfo(c.Key("info"), vertical, l)
 		})
 	})
 }
 
-func (a *app) loginTicketQR(c *ui.Context, size float32) {
-	l := &a.login
+func (a *app) loginTicketQR(c *ui.Context, size float32, l *loginState) {
 	status, code := l.status, l.code
 	if !l.inline {
 		status, code = 0, nil
@@ -164,11 +164,21 @@ func (a *app) loginTicketQR(c *ui.Context, size float32) {
 	}
 	tile.Size(size, size).Shrink(0).Radius(12).Background(white).Clip().Center().Children(func() {
 		if code != nil {
-			pad := 4 * size / float32(code.Size+8)
-			image := ui.Box(c.Key("modules")).Absolute().Left(0).Right(0).Top(0).Bottom(0).PassThrough().
-				Draw(func(p *ui.Painter, r ui.Rect) { drawQR(p, r, code, pad) })
-			if status != netease.QRWaiting || refresh {
-				image.Blur(3).Opacity(.30)
+			modules := ui.Box(c.Key("modules")).Absolute().Left(0).Right(0).Top(0).Bottom(0).PassThrough()
+			if status == netease.QRConfirmed {
+				// Behind the admission stamp the old QR is a single dimmed
+				// bitmap, not hundreds of transformed squares and a blur pass.
+				if l.confirmedQR == nil {
+					l.confirmedQR = ui.NewBitmap(code.Image())
+				}
+				qrFace := l.confirmedQR
+				modules.Opacity(.27).Draw(func(p *ui.Painter, r ui.Rect) { p.Image(qrFace, r, ui.Contain) })
+			} else {
+				pad := 4 * size / float32(code.Size+8)
+				modules.Draw(func(p *ui.Painter, r ui.Rect) { drawQR(p, r, code, pad) })
+				if status != netease.QRWaiting || refresh {
+					modules.Blur(3).Opacity(.30)
+				}
 			}
 		} else if !refresh && status != netease.QRConfirmed {
 			ui.Icon(c, loginScan).Size(30, 30).TextColor(loginInk.Alpha(.2))
@@ -177,15 +187,13 @@ func (a *app) loginTicketQR(c *ui.Context, size float32) {
 		case refresh:
 			ui.Text(c, "刷新").FontSize(11.5).FontWeight(600).TextColor(white).
 				Padding(6, 14).Radius(99).Background(loginTicket)
-		case status == netease.QRScanned, status == netease.QRConfirmed:
-			confirmed := status == netease.QRConfirmed
+		case status == netease.QRConfirmed:
+			a.loginAdmissionStamp(c.Key("stamp"), size, l)
+		case status == netease.QRScanned:
 			label, symbol, fill, ink := "已扫码", iconUser, ui.Hex("#d9d6dc"), loginMuted
-			if confirmed {
-				label, symbol, fill, ink = "登录成功", iconCheck, loginTicket, white
-			}
 			ui.Column(c.Key("overlay")).AlignItems(ui.Center).Gap(8).Children(func() {
 				avatar := bitmap(a.art.get(netease.Sized(l.avatar, 160), false))
-				if !confirmed && avatar != nil {
+				if avatar != nil {
 					circle := ui.Box(c).Size(44, 44).Radius(22).Border(3, white)
 					region := artIn(circle, avatar)
 					circle.Children(func() { artImage(c, avatar, 22, region) })
@@ -203,8 +211,7 @@ func (a *app) loginTicketQR(c *ui.Context, size float32) {
 	}
 }
 
-func (a *app) loginTicketInfo(c *ui.Context, vertical bool) {
-	l := &a.login
+func (a *app) loginTicketInfo(c *ui.Context, vertical bool, l *loginState) {
 	title, detail, timer := "扫码登录", "打开网易云音乐 App\n点击「扫一扫」", "正在获取二维码…"
 	if l.inline {
 		switch {

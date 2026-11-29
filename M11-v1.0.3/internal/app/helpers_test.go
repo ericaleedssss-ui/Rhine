@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -25,6 +26,8 @@ func newTestApp() *app {
 	// The songs played on this computer are none, not the developer's.
 	a.recent.loaded = true
 	a.homeMemo = homeMemoState{loaded: true, accounts: make(map[string]*memoAccount)}
+	a.recognized.loaded = true
+	recognizedPath = func() (string, error) { return "", os.ErrNotExist }
 	// The system is not asked, as no app runs: starting at login is off,
 	// and the outputs are none.
 	off := false
@@ -61,4 +64,14 @@ func (a *app) legacySidebarFixture(c *ui.Context) {
 		ui.Box(c).Grow(1).Children(func() { a.content(c) })
 	})
 	a.playlistNameDialog(c)
+}
+
+func stubAccountWrites(change func(*netease.AccountWrites)) func() {
+	previous := bindAccountWrites
+	bindAccountWrites = func() netease.AccountWrites {
+		w := previous()
+		change(&w)
+		return w
+	}
+	return func() { bindAccountWrites = previous }
 }

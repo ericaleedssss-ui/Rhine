@@ -15,9 +15,8 @@ import (
 
 // These edit playlists with NetEase; tests replace them.
 var (
-	createPlaylist     = netease.CreatePlaylist
+	bindAccountWrites  = netease.SnapshotAccountWrites
 	renamePlaylist     = netease.RenamePlaylist
-	addToPlaylist      = netease.AddToPlaylist
 	removeFromPlaylist = netease.RemoveFromPlaylist
 	deletePlaylist     = netease.DeletePlaylist
 	savePlaylist       = netease.SubscribePlaylist
@@ -200,55 +199,74 @@ func (a *app) submitName() {
 		return
 	}
 	d.busy = true
-	add := d.add
-	var ids []int64
-	for _, track := range d.addAll {
-		if track.ID > 0 && track.LocalPath == "" && track.ProgramID == 0 {
-			ids = append(ids, track.ID)
-		}
-	}
-	gen := a.accountGen
+	add, addAll := d.add, d.addAll
+	gen, ends := a.accountGen, a.loginEnds()
+	writer := bindAccountWrites()
 	go func() {
-		pl, err := createPlaylist(name)
-		a.post(func() {
-			if gen != a.accountGen {
-				return
-			}
-			a.naming.busy = false
-			if err != nil {
-				a.toast = "创建歌单失败，请稍后再试"
-				return
-			}
-			a.naming.open = false
-			// Under the liked songs, as NetEase lists the newest.
-			at := 0
-			if len(a.mine) > 0 && a.mine[0].SpecialType == 5 {
-				at = 1
-			}
-			a.mine = slices.Insert(a.mine, at, *pl)
-			pl.Tracks = nil
-			a.playlists[pl.ID] = pl
-			a.open(route{page: pagePlaylist, id: pl.ID})
-			if add != nil {
-				a.addTo(pl.ID, add)
-			}
-			if len(ids) > 0 {
-				go func() {
-					err := addToPlaylist(pl.ID, ids...)
-					a.post(func() {
-						if gen != a.accountGen {
-							return
-						}
-						if err != nil {
-							a.say("week-playlist", "歌单已创建，添加歌曲失败")
-						} else {
-							a.playlistChanged(pl.ID)
-						}
-					})
-				}()
-			}
-		})
+		select {
+		case <-ends:
+			return
+		default:
+		}
+		pl, err := writer.CreatePlaylist(name)
+		a.post(func() { a.playlistCreated(gen, pl, err, add, addAll, writer.AddToPlaylist) })
 	}()
+}
+
+// playlistCreated shows a playlist just made, and adds the songs it was made
+// for, unless another login took the place of the one that made it.
+func (a *app) playlistCreated(gen int, pl *netease.Playlist, err error, add *netease.Track, addAll []netease.Track, insert func(int64, ...int64) error) {
+	if gen != a.accountGen {
+		return
+	}
+	a.naming.busy = false
+	if err != nil {
+		a.toast = "创建歌单失败，请稍后再试"
+		return
+	}
+	a.naming.open = false
+	// Under the liked songs, as NetEase lists the newest.
+	at := 0
+	if len(a.mine) > 0 && a.mine[0].SpecialType == 5 {
+		at = 1
+	}
+	a.mine = slices.Insert(a.mine, at, *pl)
+	pl.Tracks = nil
+	a.playlists[pl.ID] = pl
+	a.open(route{page: pagePlaylist, id: pl.ID})
+	if add != nil {
+		a.addToWith(pl.ID, add, insert)
+	}
+	if len(addAll) > 0 {
+		var ids []int64
+		for _, track := range addAll {
+			if track.ID > 0 && track.LocalPath == "" && track.ProgramID == 0 {
+				ids = append(ids, track.ID)
+			}
+		}
+		if len(ids) == 0 {
+			return
+		}
+		ends := a.loginEnds()
+		go func() {
+			select {
+			case <-ends:
+				return
+			default:
+			}
+			err := insert(pl.ID, ids...)
+			a.post(func() {
+				if gen != a.accountGen {
+					return
+				}
+				if err != nil {
+					a.say("week-playlist", "歌单已创建，添加歌曲失败")
+				} else {
+					a.playlistChanged(pl.ID)
+				}
+			})
+		}()
+	}
 }
 
 // confirmDelete asks whether to delete the listener's playlist pl.
@@ -306,10 +324,23 @@ func (a *app) setPlaylistName(id int64, name string) {
 
 // addTo adds tr to the listener's playlist pid; a toast says how it went.
 func (a *app) addTo(pid int64, tr *netease.Track) {
+	a.addToWith(pid, tr, bindAccountWrites().AddToPlaylist)
+}
+
+func (a *app) addToWith(pid int64, tr *netease.Track, insert func(int64, ...int64) error) {
 	id := tr.ID
+	gen, ends := a.accountGen, a.loginEnds()
 	go func() {
-		err := addToPlaylist(pid, id)
+		select {
+		case <-ends:
+			return
+		default:
+		}
+		err := insert(pid, id)
 		a.post(func() {
+			if gen != a.accountGen {
+				return
+			}
 			switch {
 			case errors.Is(err, netease.ErrInPlaylist):
 				a.toast = "歌曲已在歌单中"

@@ -46,6 +46,9 @@ func scoreTime(minutes float64) string {
 func (a *app) rhineWeekly(c *ui.Context, width, u float32) {
 	state := &a.homeSections.weekly
 	w := a.homeScoreForView(c)
+	_, viewport := c.Size()
+	drop := a.profile != nil && a.homeMotion(c)
+	admission := &a.homeSections.admission
 	hasScore := w.online
 	quote := state.quote
 	hasQuote := w.top.Track.ID > 0 && quote.Content != ""
@@ -89,7 +92,16 @@ func (a *app) rhineWeekly(c *ui.Context, width, u float32) {
 			staff.Children(func() {
 				bars := state.bars
 				ui.Box(c.Key("notation")).Absolute().Left(0).Right(0).Top(0).Bottom(0).PassThrough().
-					Draw(func(p *ui.Painter, r ui.Rect) { paintScoreNotation(p, r, w, u, bars) })
+					Draw(func(p *ui.Painter, r ui.Rect) {
+						count := 0
+						for _, bar := range bars {
+							count += len(bar.notes)
+						}
+						visible := r.Y+112*u < viewport-64*u && r.Y+64*u > 76*u
+						ready := admission.front == nil || !admission.at.IsZero() && p.Now().Sub(admission.at) >= (homeMoveEnd-230)*time.Millisecond
+						elapsed := state.notesDrop.elapsed(p.Now(), visible, ready, drop, count)
+						paintScoreNotation(p, r, w, u, bars, elapsed, visible && ready)
+					})
 				ui.Text(c, "𝄞").Absolute().Top(23 * u).Left(2 * u).Font("Noto Music").FontSize(40 * u).TextColor(a.pal.text)
 				ui.Column(c).Absolute().Left(34 * u).Top(62 * u).Width(36 * u).Gap(-3 * u).Children(func() {
 					ui.Textf(c, "%d", int(math.Round(w.minutes))/60).FontSize(21 * u).FontWeight(900).TextAlign(ui.Center)
@@ -379,13 +391,13 @@ func layoutScoreBars(w scoreWeek, width float32) [scoreDays]scoreBar {
 
 // Paint the notation as strokes and small shapes so changing the staff's
 // width during the sidebar transition never creates a page-wide bitmap.
-func paintScoreNotation(p *ui.Painter, r ui.Rect, w scoreWeek, u float32, bars [scoreDays]scoreBar) {
+func paintScoreNotation(p *ui.Painter, r ui.Rect, w scoreWeek, u float32, bars [scoreDays]scoreBar, elapsed time.Duration, visible bool) {
 	p.Clip(r, 0, func() {
-		drawScoreNotation(p, r, w, u, bars)
+		drawScoreNotation(p, r, w, u, bars, elapsed, visible)
 	})
 }
 
-func drawScoreNotation(p *ui.Painter, r ui.Rect, w scoreWeek, u float32, bars [scoreDays]scoreBar) {
+func drawScoreNotation(p *ui.Painter, r ui.Rect, w scoreWeek, u float32, bars [scoreDays]scoreBar, elapsed time.Duration, visible bool) {
 	point := func(x, y float32) [2]float32 { return [2]float32{r.X + x*u, r.Y + y*u} }
 	line := func(x, y, endX, endY, stroke float32, ink ui.Color) {
 		points := [2][2]float32{point(x, y), point(endX, endY)}
@@ -400,6 +412,7 @@ func drawScoreNotation(p *ui.Painter, r ui.Rect, w scoreWeek, u float32, bars [s
 		line(0, y, r.W/u, y, 1, staffInk)
 	}
 	longest := w.longestDay()
+	noteIndex := 0
 	var curve ui.Path
 	for i, d := range w.days {
 		bar := bars[i]
@@ -432,8 +445,12 @@ func drawScoreNotation(p *ui.Painter, r ui.Rect, w scoreWeek, u float32, bars [s
 		if len(d.sessions) == 0 {
 			ink = ui.Hex("#767985")
 		}
-		var lastStemX, lastStemY float32
+		var lastStemX, lastStemY, lastOffset, lastAlpha float32
 		for n, v := range bar.notes {
+			alpha := scoreDropEase(p, elapsed, noteIndex, visible)
+			noteIndex++
+			offset := -8 * (1 - alpha)
+			noteColor := ink.Alpha(alpha)
 			ny := base + float32(n%2)*step
 			up := ny > 82
 			if bar.beamed {
@@ -448,31 +465,31 @@ func drawScoreNotation(p *ui.Painter, r ui.Rect, w scoreWeek, u float32, bars [s
 				if bar.beamed && n == 1 {
 					stemY = lastStemY + step*.45
 				}
-				line(stemX, ny, stemX, stemY, 1.3, ink)
+				line(stemX, ny+offset, stemX, stemY+offset, 1.3, noteColor)
 				flags := shortNoteFlags(v)
 				if bar.beamed {
 					if n == 1 {
 						for level := range flags {
-							offset := float32(level) * direction * 5
-							line(lastStemX, lastStemY+offset, stemX, stemY+offset, 2.75, ink)
+							beam := float32(level) * direction * 5
+							line(lastStemX, lastStemY+beam+lastOffset, stemX, stemY+beam+offset, 2.75, ink.Alpha(min(lastAlpha, alpha)))
 						}
 					}
 				} else {
 					for f := range flags {
-						fy := stemY + direction*float32(f)*6.6
+						fy := stemY + direction*float32(f)*6.6 + offset
 						start := point(stemX, fy)
 						ctrl := point(stemX+8.1, fy+direction*8.9)
 						end := point(stemX+6.75, fy+direction*18.5)
 						curve.Reset().MoveTo(start[0], start[1]).QuadTo(ctrl[0], ctrl[1], end[0], end[1])
-						p.StrokePath(&curve, 1.3*u, ink)
+						p.StrokePath(&curve, 1.3*u, noteColor)
 					}
 				}
 			}
-			lastStemX, lastStemY = stemX, stemY
-			center := point(nx, ny)
-			paintScoreNoteHead(p, &curve, center[0], center[1], u, v, ink)
+			lastStemX, lastStemY, lastOffset, lastAlpha = stemX, stemY, offset, alpha
+			center := point(nx, ny+offset)
+			paintScoreNoteHead(p, &curve, center[0], center[1], u, v, noteColor)
 			if v == 3 || v == 6 || v == 12 {
-				fill(nx+10.6-1.55, ny-1.55, 3.1, 3.1, 1.55, ink)
+				fill(nx+10.6-1.55, ny+offset-1.55, 3.1, 3.1, 1.55, noteColor)
 			}
 			nx += rhythmAdvance(v) * scale
 		}

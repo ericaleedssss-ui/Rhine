@@ -22,8 +22,8 @@ const scrobbleAfter = 30 * time.Second
 // hides and nothing is sent.
 var scrobbleWorks = true
 
-// listened tells NetEase that the listener played t for played, if they
-// asked for their plays to count there: a NetEase song, signed in, heard
+// listened tells NetEase that the listener played t for played, when enabled,
+// for a NetEase song, signed in, heard
 // to its end or for half a minute at least.
 func (a *app) listened(t netease.Track, played time.Duration, ended bool) {
 	if !scrobbleWorks || !a.settings.Scrobble || a.profile == nil || t.ID <= 0 || t.ProgramID != 0 {

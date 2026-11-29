@@ -234,7 +234,7 @@ func (a *app) automationAction(req automationRequest) error {
 			return errors.New("song recognition is only on Windows")
 		}
 		a.settingsOpen = false
-		a.songRecognition.open = true
+		a.openSongRecognition()
 	case "close_song_recognition":
 		a.closeSongRecognition()
 	case "close_now_playing":

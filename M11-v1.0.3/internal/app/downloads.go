@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -148,14 +149,14 @@ func (a *app) loadDownloads(scan bool) {
 			a.downloadsErr = "无法读取下载文件夹"
 		}
 	} else {
-		items = existingDownloads(items)
+		items = listedDownloads(dir, items)
 	}
 	sortDownloads(items)
 	a.downloads = items
 	a.downloadsLoaded = true
 	a.noteLocalFiles()
 	a.fixDownloads()
-	if scan || broken || missing {
+	if err == nil && (scan || broken || missing) {
 		if err := a.saveDownloads(); err != nil {
 			a.downloadsErr = "无法保存下载记录"
 		}
@@ -171,7 +172,7 @@ func (a *app) scanDownloadFolder(dir string, indexed []download.Item) ([]downloa
 	}
 	songs, err := local.Scan(dir)
 	if err != nil {
-		return existingDownloads(indexed), err
+		return listedDownloads(dir, indexed), err
 	}
 	out := make([]download.Item, 0, len(songs)+len(indexed))
 	seen := make(map[string]bool, len(songs))
@@ -280,10 +281,24 @@ func pathWithin(dir, path string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
-// saveDownloads keeps the index, and says whether it could.
+func listedDownloads(dir string, items []download.Item) []download.Item {
+	return existingDownloads(slices.DeleteFunc(items, func(it download.Item) bool { return !it.ReadOnly && !pathWithin(dir, it.Path) }))
+}
+
+// saveDownloads keeps the active view and the records from other folders.
+// In particular, an unplugged drive must not be treated as deleted files.
 func (a *app) saveDownloads() error {
 	a.noteLocalFiles()
-	return a.downloadStore().Save(a.downloads)
+	store := a.downloadStore()
+	previous, _ := store.Load()
+	dir := a.downloadFolder()
+	items := append([]download.Item(nil), a.downloads...)
+	for _, it := range previous {
+		if !it.ReadOnly && !pathWithin(dir, it.Path) {
+			items = append(items, it)
+		}
+	}
+	return store.Save(items)
 }
 
 // downloadTracks are the downloaded songs as the player queues them: each
@@ -367,14 +382,19 @@ func (a *app) pumpDownload() {
 	if a.downloadJob != nil || len(a.downloadQueue) == 0 {
 		return
 	}
-	tr := a.downloadQueue[0]
-	a.downloadQueue = a.downloadQueue[1:]
 	dir, err := a.ensureDownloadFolder()
 	if err != nil {
+		// A drive not plugged in, as one may be: every song waits among
+		// those that failed, to be tried again.
 		a.toast = "无法创建下载文件夹"
+		for _, tr := range a.downloadQueue {
+			a.failDownload(tr, "无法创建下载文件夹")
+		}
 		a.downloadQueue = nil
 		return
 	}
+	tr := a.downloadQueue[0]
+	a.downloadQueue = a.downloadQueue[1:]
 	level, layout := a.downloadLevel(), a.downloadLayout()
 	job := &downloadJob{track: tr}
 	a.downloadJob = job
@@ -413,7 +433,28 @@ func (a *app) finishDownload(item download.Item, err error) {
 	a.downloadJob, a.downloadCancel = nil, nil
 	defer a.saveDownloadQueue()
 	switch {
+	case err == nil && !pathWithin(a.downloadFolder(), item.Path):
+		// The folder was changed meanwhile: the song is in the one before,
+		// which the list is not of any more.
+		store := a.downloadStore()
+		items, _ := store.Load()
+		items = slices.DeleteFunc(items, func(old download.Item) bool { return downloadPathKey(old.Path) == downloadPathKey(item.Path) })
+		if store.Save(append(items, item)) != nil {
+			a.toast = "已下载到之前的文件夹，但下载记录没有保存"
+		} else {
+			a.toast = "已下载到之前的文件夹：" + item.Track.Name
+		}
 	case err == nil:
+		a.downloads = slices.DeleteFunc(a.downloads, func(old download.Item) bool {
+			if downloadPathKey(old.Path) == downloadPathKey(item.Path) {
+				return true
+			}
+			if !old.ReadOnly && item.Track.ID > 0 && old.Track.ID == item.Track.ID {
+				_, err := os.Stat(old.Path)
+				return os.IsNotExist(err)
+			}
+			return false
+		})
 		a.downloads = append([]download.Item{item}, a.downloads...)
 		sortDownloads(a.downloads)
 		a.downloadsLoaded = true

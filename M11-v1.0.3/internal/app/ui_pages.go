@@ -63,8 +63,27 @@ func (a *app) homePage(c *ui.Context) {
 			defer a.endMark(c)
 			banner := a.rhineHomeLead(c, inner, u)
 			if a.profile != nil {
-				ui.Box(c.Key("weekly-gap")).Height(22 * u).Shrink(0)
-				a.rhineWeekly(c.Key("weekly"), inner, u)
+				admission := &a.homeSections.admission
+				gap, alpha := float32(22)*u, float32(1)
+				var outgoing float32
+				if admission.front != nil {
+					ms := float32(c.Now().Sub(admission.at).Seconds() * 1000)
+					gap = homeLerp(46*u, gap, ui.EaseOut(homePhase(ms, 260, 640)))
+					alpha = ui.EaseOut(homePhase(ms, 240, 480))
+					outgoing = 1 - ui.EaseOut(homePhase(ms, 0, 280))
+				}
+				ui.Box(c.Key("weekly-gap")).Height(gap).Shrink(0)
+				ui.Box(c.Key("weekly-seat")).Shrink(0).Children(func() {
+					ui.Box(c.Key("week-in")).Opacity(alpha).Disabled(alpha < .75).Children(func() {
+						a.rhineWeekly(c.Key("weekly"), inner, u)
+					})
+					if outgoing > 0 {
+						ui.Box(c.Key("week-out")).Absolute().Left(0).Right(0).Top(-gap).Opacity(outgoing).
+							PassThrough().Disabled(true).Children(func() {
+							a.rhineGuestScore(c.Key("weekly-sample"), inner, u, func() {})
+						})
+					}
+				})
 				a.rhineHomeRecent(c, cols, u)
 				a.rhineHomePlaylists(c, inner, cols, u)
 			} else {

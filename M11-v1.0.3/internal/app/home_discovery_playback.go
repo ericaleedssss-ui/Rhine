@@ -32,13 +32,14 @@ func (a *app) toggleDiscoveryPlayback(item netease.HomeRecommendation, now time.
 	s.intent++
 	s.pending = ""
 	if a.discoveryOwns(item) {
+		a.requestPlay()
 		if !a.pl.Playing() {
 			s.started = now
 		}
 		a.pl.TogglePlay()
 		return
 	}
-	request, account, queue := s.intent, a.accountGen, a.pl.RadioGeneration()
+	request, req := s.intent, a.requestPlay()
 	start := func(tracks []netease.Track, pl *netease.Playlist) {
 		if !slices.ContainsFunc(tracks, func(t netease.Track) bool { return t.Playable() }) {
 			a.toast = "这组推荐暂无可播放歌曲"
@@ -57,11 +58,11 @@ func (a *app) toggleDiscoveryPlayback(item netease.HomeRecommendation, now time.
 	}
 	post := func(fn func()) {
 		a.post(func() {
-			if account != a.accountGen || request != s.intent {
+			if req.account != a.accountGen || request != s.intent {
 				return
 			}
 			s.pending = ""
-			if queue != a.pl.RadioGeneration() {
+			if !a.acceptPlay(req) {
 				return
 			}
 			fn()

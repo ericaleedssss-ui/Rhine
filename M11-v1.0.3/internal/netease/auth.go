@@ -138,8 +138,10 @@ func ClearSession() {
 		{Name: "MUSIC_U", Path: "/", MaxAge: -1},
 		{Name: "__csrf", Path: "/", MaxAge: -1},
 	})
-	deleteSession()
+	forgetStoredSession()
 }
+
+var forgetStoredSession = deleteSession
 
 type Profile struct {
 	UserID    int64  `json:"userId"`
@@ -337,11 +339,31 @@ func (s *LoginSession) Activate() error {
 	return nil
 }
 
-// Logout ends the session with NetEase too.
+// Logout forgets the session at once, and ends it with NetEase too, which
+// the listener need not wait for: another may sign in meanwhile, or the app
+// quit.
 func Logout() {
 	diagf("sign out")
-	post("/api/logout", url.Values{}, &struct{}{})
+	session := httpClient.Jar.Cookies(siteURL)
 	ClearSession()
+	go endSession(session)
+}
+
+// endSession ends session with NetEase. What NetEase sets in its answer is
+// left: the jar may hold another listener's session by now.
+func endSession(session []*http.Cookie) {
+	req, err := http.NewRequest("POST", apiBase+"/api/logout", nil)
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("User-Agent", UserAgent)
+	req.Header.Set("Referer", apiBase+"/")
+	for _, c := range session {
+		req.AddCookie(c)
+	}
+	var status apiError
+	_ = doWithClient(&http.Client{Timeout: httpClient.Timeout, Transport: httpClient.Transport}, req, &status)
 }
 
 // UserPlaylists returns the playlists a listener made, the liked songs
@@ -486,13 +508,15 @@ func RecentPlays(limit int) ([]Play, error) {
 }
 
 // Like likes a song, adding it to the listener's liked songs, or unlikes it.
-func Like(id int64, like bool) error {
+func Like(id int64, like bool) error { return likeWith(eapiPost, id, like) }
+
+func likeWith(post accountPost, id int64, like bool) error {
 	var res struct {
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
 	}
 	data := map[string]any{"alg": "itembased", "trackId": strconv.FormatInt(id, 10), "like": strconv.FormatBool(like), "time": "3"}
-	if err := eapiPost("/api/radio/like", data, &res); err != nil {
+	if err := post("/api/radio/like", data, &res); err != nil {
 		return err
 	}
 	if res.Code != 200 {

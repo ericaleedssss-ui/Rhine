@@ -53,14 +53,48 @@ const (
 
 var discoveryStrike = ui.CubicBezier(.22, 1, .36, 1)
 
+func homeDiscoverySizes(width, u float32) (radar, pick float32) {
+	inner := width - 16*u
+	radar = min(max(174*u, inner*.40), inner*.51)
+	return radar, inner - radar
+}
+
 func (a *app) rhineDiscoveryRow(c *ui.Context, width, u float32) {
-	gap := 16 * u
-	inner := width - gap
-	radar := min(max(174*u, inner*.40), inner*.51)
-	ui.Row(c).Absolute().Top(homeRadarTop*u).Left(0).Size(width, discoveryHeight*u).Gap(gap).Children(func() {
-		a.rhineRadarSwitcher(c.Key("radar"), radar, u)
-		a.rhineRecommendationPick(c.Key("pick"), inner-radar, u)
-	})
+	a.rhineDiscoveryAdmission(c, width, u, admissionPose{})
+}
+
+func (a *app) rhineDiscoveryAdmission(c *ui.Context, width, u float32, pose admissionPose) {
+	if pose.active && pose.ms < homeMoveEnd {
+		return // no live radar or recommendation card inside the animated strip
+	}
+	radar, pick := homeDiscoverySizes(width, u)
+	y := float32(homeRadarTop) * u
+	for i, w := range [2]float32{radar, pick} {
+		right := i == 0 // the small right stub becomes the left radar
+		x := float32(0)
+		if !right {
+			x = radar + 16*u
+		}
+		card := ui.Box(c.Key(i)).Absolute().Left(x).Top(y).Size(w, discoveryHeight*u)
+		alpha := float32(1)
+		if pose.active {
+			alpha = ui.EaseOut(homePhase(pose.ms, homeMoveEnd+float32(i)*65, 210))
+			if alpha < 1 {
+				card.Radius(discoveryCorner * u).Clip().Background(admissionBackInk(right)).Disabled(alpha < .75)
+			}
+		}
+
+		card.Children(func() {
+			face := ui.Box(c.Key("face")).Size(w, discoveryHeight*u).Opacity(alpha).Translate(0, 5*u*(1-alpha))
+			face.Children(func() {
+				if right {
+					a.rhineRadarSwitcher(c.Key("radar"), w, u)
+				} else {
+					a.rhineRecommendationPick(c.Key("pick"), w, u)
+				}
+			})
+		})
+	}
 }
 
 func (a *app) rhineRadarSwitcher(c *ui.Context, width, u float32) {

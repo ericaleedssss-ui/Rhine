@@ -33,6 +33,7 @@ type homeWeeklyState struct {
 	quote        memoScoreQuote
 	quoteMeasure scoreQuoteMeasure
 	drawingKey   string
+	notesDrop    scoreDrop
 	labels       []scoreLabel
 	bars         [scoreDays]scoreBar
 	hasSnapshot  bool

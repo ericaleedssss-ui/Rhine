@@ -16,6 +16,7 @@ type homeSection[T any] struct {
 
 type homeSectionState struct {
 	guestScoreAt time.Time
+	admission    homeAdmission
 	dailyLoading bool
 	dailyErr     string
 	modes        homeSection[netease.HomeRecommendation]
@@ -187,6 +188,16 @@ func (s *homeCopyTransition) frame(c *ui.Context, next homeCopy, reduced bool, h
 	return s.current, float32(at-fade-hold) / float32(fade)
 }
 
+// The personalized endpoint also serves guests, so its existing cards
+// and results cannot stay visible across a switch.
+func (a *app) resetHomeForAccount() {
+	a.homeSections = homeSectionState{}
+	a.homeRank = homeRankState{}
+	a.homeLoading, a.homeErr = false, ""
+	a.daily, a.recPlaylists, a.featured = nil, nil, nil
+	a.dailyHistory = dailyHistoryState{}
+}
+
 var homeDailySongs = netease.DailySongs
 
 func (a *app) loadHomeDaily() {
@@ -199,18 +210,21 @@ func (a *app) loadHomeDaily() {
 	fetch := homeDailySongs
 	go func() {
 		songs, err := fetch()
-		a.post(func() {
-			if gen != a.accountGen {
-				return
-			}
-			s.dailyLoading = false
-			if err != nil {
-				s.dailyErr = "每日推荐加载失败"
-				return
-			}
-			a.daily = songs
-		})
+		a.post(func() { a.homeDailyAnswered(gen, songs, err) })
 	}()
+}
+
+func (a *app) homeDailyAnswered(gen int, songs []netease.Track, err error) {
+	if gen != a.accountGen {
+		return
+	}
+	s := &a.homeSections
+	s.dailyLoading = false
+	if err != nil {
+		s.dailyErr = "每日推荐加载失败"
+		return
+	}
+	a.daily = songs
 }
 
 func readHomeSection[T any](a *app, section *homeSection[T], fetch func() ([]T, error), failure string) {
@@ -318,11 +332,11 @@ func (a *app) playHomeAlbum(id int64) {
 		a.pl.PlayQueue(songs, firstPlayable(songs))
 		return
 	}
-	gen, playing := a.accountGen, a.pl.RadioGeneration()
+	req := a.requestPlay()
 	go func() {
 		album, err := albumDetail(id)
 		a.post(func() {
-			if gen != a.accountGen || playing != a.pl.RadioGeneration() {
+			if !a.acceptPlay(req) {
 				return
 			}
 			if err != nil || album == nil || len(album.Songs) == 0 {

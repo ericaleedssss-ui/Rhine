@@ -16,7 +16,9 @@ var ErrInPlaylist = errors.New("the song is in the playlist already")
 
 // CreatePlaylist makes a playlist named name for the listener, and returns
 // it, empty.
-func CreatePlaylist(name string) (*Playlist, error) {
+func CreatePlaylist(name string) (*Playlist, error) { return createPlaylistWith(eapiPost, name) }
+
+func createPlaylistWith(post accountPost, name string) (*Playlist, error) {
 	var res struct {
 		Code     int      `json:"code"`
 		Message  string   `json:"message"`
@@ -24,7 +26,7 @@ func CreatePlaylist(name string) (*Playlist, error) {
 		Playlist Playlist `json:"playlist"`
 	}
 	data := map[string]any{"name": name, "privacy": "0", "type": "NORMAL"}
-	if err := eapiPost("/api/playlist/create", data, &res); err != nil {
+	if err := post("/api/playlist/create", data, &res); err != nil {
 		return nil, err
 	}
 	if res.Code != 200 {
@@ -63,6 +65,10 @@ func AddToPlaylist(pid int64, songs ...int64) error { return manipulate("add", p
 func RemoveFromPlaylist(pid int64, songs ...int64) error { return manipulate("del", pid, songs) }
 
 func manipulate(op string, pid int64, songs []int64) error {
+	return manipulateWith(eapiPost, op, pid, songs)
+}
+
+func manipulateWith(post accountPost, op string, pid int64, songs []int64) error {
 	var res struct {
 		Code    int    `json:"code"`
 		Message string `json:"message"`
@@ -70,7 +76,7 @@ func manipulate(op string, pid int64, songs []int64) error {
 	send := func(ids []int64) error {
 		b, _ := json.Marshal(ids)
 		data := map[string]any{"op": op, "pid": strconv.FormatInt(pid, 10), "trackIds": string(b), "imme": "true"}
-		return eapiPost("/api/playlist/manipulate/tracks", data, &res)
+		return post("/api/playlist/manipulate/tracks", data, &res)
 	}
 	if err := send(songs); err != nil {
 		return err

@@ -25,6 +25,7 @@ func (a *app) openWithAudio(path string) {
 }
 
 func (a *app) playLocalFiles(paths []string) {
+	req := a.requestPlay()
 	artDir := a.downloadArtDir
 	go func() {
 		converter := app{downloadArtDir: artDir}
@@ -38,7 +39,7 @@ func (a *app) playLocalFiles(paths []string) {
 			}
 		}
 		a.post(func() {
-			if a.quitting {
+			if a.quitting || !a.acceptPlay(req) {
 				return
 			}
 			if len(tracks) == 0 {

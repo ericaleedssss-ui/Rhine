@@ -54,19 +54,12 @@ func (p *Player) findWordLyrics() {
 		return
 	}
 	track, base, lookup := p.track, s.base, findWordLyrics
-	song := wordlyrics.Song{ID: track.ID, Name: track.Name, Length: track.Length()}
-	for _, artist := range track.Artists {
-		song.Artists = append(song.Artists, artist.Name)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	request := &wordLyricsRequest{cancel: cancel}
 	s.request = request
 	gen := p.gen
 	go func() {
-		found, _ := lookup(ctx, song)
-		if len(found) > 0 {
-			found = lyrics.KeepTranslations(found, base)
-		}
+		found := lookupWordLyrics(ctx, track, base, lookup)
 		p.post(func() {
 			// An explicitly canceled request may finish after the option
 			// was turned back on, even for the same track.
@@ -84,6 +77,18 @@ func (p *Player) findWordLyrics() {
 			}
 		})
 	}()
+}
+
+func lookupWordLyrics(ctx context.Context, track *netease.Track, base []lyrics.Line, lookup func(context.Context, wordlyrics.Song) ([]lyrics.Line, string)) []lyrics.Line {
+	song := wordlyrics.Song{ID: track.ID, Name: track.Name, Length: track.Length()}
+	for _, artist := range track.Artists {
+		song.Artists = append(song.Artists, artist.Name)
+	}
+	found, _ := lookup(ctx, song)
+	if ctx.Err() != nil || len(found) == 0 {
+		return nil
+	}
+	return lyrics.KeepTranslations(found, base)
 }
 
 func canFindWordLyrics(track *netease.Track, lines []lyrics.Line) bool {

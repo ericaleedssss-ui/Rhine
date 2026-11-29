@@ -50,7 +50,7 @@ func TestHomeScoreKeepsInks(t *testing.T) {
 	bars := layoutScoreBars(w, 1200)
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Box(c).Size(1200, 174).Draw(func(p *ui.Painter, r ui.Rect) {
-			paintScoreNotation(p, r, w, 1, bars)
+			paintScoreNotation(p, r, w, 1, bars, scoreDropSettled, false)
 		})
 	}, 1200, 174)
 	tt.Frame()

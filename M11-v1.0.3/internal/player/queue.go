@@ -71,18 +71,22 @@ func (p *Player) PlayNow(t netease.Track) {
 	p.playNow(t, -1)
 }
 
-// PlayNowAt starts t at from or resumes it in place when it is already current.
+// PlayNowAt starts t at from including when it is already current.
 func (p *Player) PlayNowAt(t netease.Track, from time.Duration) {
 	p.playNow(t, max(from, 0))
 }
 
 func (p *Player) playNow(t netease.Track, from time.Duration) {
+	p.choice++
 	p.endRadio()
 	if len(p.order) == 0 {
 		p.PlayQueueFrom([]netease.Track{t}, 0, max(from, 0))
 		return
 	}
 	if p.track != nil && p.track.ID == t.ID {
+		if from >= 0 {
+			p.Seek(from)
+		}
 		if !p.playing {
 			p.TogglePlay()
 		}

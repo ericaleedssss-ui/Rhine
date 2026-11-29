@@ -38,8 +38,9 @@ func editTestApp() *app {
 func TestAddSongToPlaylist(t *testing.T) {
 	type add struct{ pid, song int64 }
 	calls := make(chan add, 1)
-	addToPlaylist = func(pid int64, songs ...int64) error { calls <- add{pid, songs[0]}; return nil }
-	defer func() { addToPlaylist = netease.AddToPlaylist }()
+	defer stubAccountWrites(func(w *netease.AccountWrites) {
+		w.AddToPlaylist = func(pid int64, songs ...int64) error { calls <- add{pid, songs[0]}; return nil }
+	})()
 
 	a := editTestApp()
 	tt := ui.NewTester(a.view, 1200, 800)
@@ -123,11 +124,12 @@ func TestNoRemovingFromSavedPlaylist(t *testing.T) {
 // named.
 func TestCreatePlaylist(t *testing.T) {
 	names := make(chan string, 1)
-	createPlaylist = func(name string) (*netease.Playlist, error) {
-		names <- name
-		return &netease.Playlist{ID: 12, Name: name}, nil
-	}
-	defer func() { createPlaylist = netease.CreatePlaylist }()
+	defer stubAccountWrites(func(w *netease.AccountWrites) {
+		w.CreatePlaylist = func(name string) (*netease.Playlist, error) {
+			names <- name
+			return &netease.Playlist{ID: 12, Name: name}, nil
+		}
+	})()
 
 	a := editTestApp()
 	a.route = route{page: pageUser, id: 1}

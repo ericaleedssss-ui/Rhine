@@ -74,13 +74,14 @@ func (a *app) playGrey(tr *netease.Track, play func()) {
 		a.say("unplayable", "请登录后检查这首歌的播放权限")
 		return
 	}
-	id, intent, at, current := tr.ID, a.greyIntent, a.route, a.pl.Current()
+	id, intent, at := tr.ID, a.greyIntent, a.route
+	req := a.requestPlay()
 	a.askPrivileges([]int64{id}, func(byID map[int64]netease.Privilege) {
 		privilege, found := byID[id]
 		if found {
 			tr.Privilege = &privilege
 		}
-		if a.greyIntent != intent || a.route != at || a.pl.Current() != current {
+		if a.greyIntent != intent || a.route != at || !a.acceptPlay(req) {
 			return
 		}
 		switch {

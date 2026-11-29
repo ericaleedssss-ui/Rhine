@@ -122,6 +122,8 @@ func (a *app) view(c *ui.Context) {
 	a.privateMessagesPanel(c)
 	a.collectionSocialDrawer(c)
 	a.introDialog(c)
+	// Its result-row menu is rendered by the overlay below.
+	a.songRecognitionDialog(c)
 	a.loginDialog(c)
 	a.shellAccountSwitch(c)
 	a.stylePickerDialog(c)
@@ -138,7 +140,6 @@ func (a *app) view(c *ui.Context) {
 	a.effectsDialog(c)
 	a.menuOverlay(c)
 	a.lyricDownloadDialog(c)
-	a.songRecognitionDialog(c)
 	a.downloadQueueDialog(c)
 	a.uploadQueueDialog(c)
 	a.paneToasts(c)
@@ -218,6 +219,8 @@ func (a *app) shortcuts(c *ui.Context) {
 // closes Now Playing over it, though it is the page open.
 func (a *app) open(r route) {
 	a.nowPlaying = false
+	// A link in the dialog opens the page it covers.
+	a.closeSongRecognition()
 	if r == a.route {
 		return
 	}
@@ -712,19 +715,16 @@ func dailyRenewed(loaded, now time.Time) bool {
 }
 
 func (a *app) loadPlaylist(id int64, thenPlay bool) {
-	if pl := a.playlists[id]; pl != nil {
+	if thenPlay {
+		a.playlistPlay = &playlistPlay{id, a.requestPlay()}
+	}
+	if a.playlists[id] != nil {
 		if thenPlay {
-			a.playPlaylistQueue(pl, pl.Tracks, firstPlayable(pl.Tracks))
+			a.playWanted(id)
 		}
 		return
 	}
 	if a.loadingPl[id] {
-		if thenPlay {
-			if a.playLoadingPl == nil {
-				a.playLoadingPl = map[int64]int{}
-			}
-			a.playLoadingPl[id] = a.accountGen
-		}
 		return
 	}
 	a.loadingPl[id] = true
@@ -732,9 +732,7 @@ func (a *app) loadPlaylist(id int64, thenPlay bool) {
 	gen := a.accountGen
 	go func() {
 		pl, err := netease.PlaylistDetail(id)
-		a.post(func() {
-			a.playlistAnswered(gen, id, pl, err, thenPlay)
-		})
+		a.post(func() { a.playlistAnswered(gen, id, pl, err) })
 	}()
 }
 
@@ -748,21 +746,18 @@ func firstPlayable(tracks []netease.Track) int {
 }
 
 // playlistAnswered applies a reply only to the login that requested it.
-func (a *app) playlistAnswered(gen int, id int64, pl *netease.Playlist, err error, thenPlay bool) {
+func (a *app) playlistAnswered(gen int, id int64, pl *netease.Playlist, err error) {
 	if gen != a.accountGen {
 		return
 	}
 	delete(a.loadingPl, id)
-	if gen, ok := a.playLoadingPl[id]; ok {
-		thenPlay = thenPlay || gen == a.accountGen
-		delete(a.playLoadingPl, id)
-	}
-	if err != nil {
+	if err != nil || pl == nil {
+		if a.wantsPlaylist(id) {
+			a.playlistPlay = nil
+		}
 		a.plErr[id] = "歌单加载失败"
 		return
 	}
 	a.playlists[id] = pl
-	if thenPlay {
-		a.playPlaylistQueue(pl, pl.Tracks, firstPlayable(pl.Tracks))
-	}
+	a.playWanted(id)
 }
