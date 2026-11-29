@@ -42,7 +42,7 @@ func (a *app) frostedPageTop(c *ui.Context, top float32, home, blur bool, coverT
 	}
 	wash := ui.Box(c.Key(key)).Absolute().Top(0).Left(0).Right(0).
 		Height(height).PassThrough()
-	// The tint gives the header contrast without resampling moving content.
+	// The tint still gives the header contrast when the sidebar layout changes.
 	if a.underTop && blur && !a.sidePinInMotion() {
 		wash.Material(glass.Blur{Radius: 10 * scale, Mask: &ui.LinearGradient{
 			From: ui.RGB(0, 0, 0), To: ui.Transparent, Angle: 180,

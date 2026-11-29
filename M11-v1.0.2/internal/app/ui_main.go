@@ -514,8 +514,9 @@ func (a *app) pageTop(c *ui.Context) {
 	top, _ := a.insets(c)
 	home := a.route.page == pageHome
 	coverTint := a.pageWash.tint
-	if frost := a.pageHeaderFrosted(); home || frost || coverTint.A != 0 {
-		a.frostedPageTop(c, top, home, frost || home && !a.homeScrollActive(c), coverTint)
+	frost := a.pageHeaderFrosted() || home && !a.settings.PowerSaver
+	if home || frost || coverTint.A != 0 {
+		a.frostedPageTop(c, top, home, frost, coverTint)
 	} else if a.settings.LiquidGlass {
 		edge := ui.Box(c.Key("top-edge")).Absolute().Top(0).Left(0).Right(0).Height(top + 24).PassThrough().
 			Material(glass.ScrollEdge{Background: a.pal.bg})

@@ -12,6 +12,69 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
+// The same content under the navigation keeps its frost across the scroll-settle boundary.
+func TestHomeNavigationKeepsFrostWhileScrolling(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		scale float32
+		saver bool
+	}{{"100", 1, false}, {"150", 1.5, false}, {"power-saver", 1, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTestApp()
+			a.settings = defaultSettings()
+			a.settings.PowerSaver = tc.saver
+			var active bool
+			tt := ui.NewTester(func(c *ui.Context) {
+				a.pal = paletteFor(c.Theme())
+				a.underTop = a.pageScroll.Y > 0
+				a.observeHomeScroll(c)
+				active = a.homeScrollActive(c)
+				offset := a.pageScroll.Y
+				ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+					colors := []ui.Color{ui.Hex("#306A9F"), ui.Hex("#F5B57A"), ui.Hex("#954F70"), ui.Hex("#7FA598"), ui.Hex("#ECCAA3"), ui.Hex("#263747")}
+					p.Fill(r, ui.Hex("#ABA9B5"), 0)
+					for i, ink := range colors {
+						x := r.X + 65 + float32(i)*146
+						p.Fill(ui.Rect{X: x, Y: r.Y + 115 - offset, W: 130, H: 220}, ink, 6)
+						for j := range 12 {
+							p.Fill(ui.Rect{X: x + float32(j*11), Y: r.Y + 115 - offset, W: 5, H: 220}, ui.RGBA(0, 0, 0, .5), 0)
+						}
+					}
+				})
+				a.pageTop(c)
+			}, 960, 190)
+			tt.SetScale(tc.scale)
+			a.pageScroll.Y = 64
+			tt.Frame()
+			tt.Advance(time.Second)
+			// Offset changes during the active frame and then stays fixed while quietAt expires.
+			a.pageScroll.Y = 74
+			tt.Frame()
+			if !active {
+				t.Fatal("expected the active scroll frame")
+			}
+			moving := tt.Image()
+			tt.Advance(homeScrollSettle + time.Millisecond)
+			tt.Frame()
+			if active || a.pageScroll.Y != 74 {
+				t.Fatal("expected the settled frame at the same scroll offset")
+			}
+			settled := tt.Image()
+			if os.Getenv("NM_FRAMES") != "" {
+				saveHomeAcceptance(t, "header-"+tc.name+"-scrolling", moving)
+				saveHomeAcceptance(t, "header-"+tc.name+"-settled", settled)
+			}
+			for y := int(48 * tc.scale); y < int(90*tc.scale); y++ {
+				for x := int(230 * tc.scale); x < int(750*tc.scale); x++ {
+					if moving.RGBAAt(x, y) != settled.RGBAAt(x, y) {
+						t.Fatalf("header changed while stopping at the same offset at (%d,%d): %v then %v", x, y, moving.RGBAAt(x, y), settled.RGBAAt(x, y))
+					}
+				}
+			}
+		})
+	}
+}
+
 // A scrolled detail header keeps both sides of the background visible,
 // whether the page takes its colors from its own cover or the playing cover.
 func TestDetailNavigationKeepsCoverGradient(t *testing.T) {
