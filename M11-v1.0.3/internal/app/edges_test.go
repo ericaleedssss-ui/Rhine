@@ -42,7 +42,7 @@ func TestShortPageHasNoEdges(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.featured = []netease.Playlist{{ID: 1, Name: "歌单"}}
-	tt := ui.NewTester(a.view, 1200, 1400)
+	tt := ui.NewTester(a.view, 1200, 1800)
 	tt.Frame()
 	if a.underTop || a.underBottom {
 		t.Errorf("edges on a page that fits: top %v bottom %v", a.underTop, a.underBottom)

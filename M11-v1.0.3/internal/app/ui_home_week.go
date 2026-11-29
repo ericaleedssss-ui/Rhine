@@ -151,15 +151,7 @@ func (a *app) rhineWeekly(c *ui.Context, width, u float32) {
 							}
 						}
 					})
-					hot := b.Hovered() || b.FocusVisible()
-					draw, alpha := b2f(hot), b2f(hot)
-					if a.motion != motionOff && !c.Preferences().ReduceMotion {
-						draw = b.AnimateTo("hand-draw", draw, ui.Animation{Duration: 360 * time.Millisecond, Ease: ui.EaseInOut})
-						alpha = b.AnimateTo("hand-opacity", alpha, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.Linear})
-					}
-					if alpha > 0 {
-						b.Draw(func(p *ui.Painter, r ui.Rect) { scoreHandCircle(p, r, u, draw, alpha) })
-					}
+					a.scoreLinkCircle(c, b, u, 0)
 					if b.Clicked() {
 						a.pl.PlayQueue([]netease.Track{label.track}, 0)
 					}
@@ -687,6 +679,22 @@ func weekDifference(ms int64) string {
 		sign, ms = "−", -ms
 	}
 	return fmt.Sprintf("%s%d 小时 %02d 分钟", sign, ms/3600000, ms/60000%60)
+}
+
+func (a *app) scoreLinkCircle(c *ui.Context, link ui.Element, u, insetY float32) {
+	draw := b2f(link.Hovered() || link.FocusVisible())
+	alpha := draw
+	if a.motion != motionOff && !c.Preferences().ReduceMotion {
+		draw = link.AnimateTo("hand-draw", draw, ui.Animation{Duration: 360 * time.Millisecond, Ease: ui.EaseInOut})
+		alpha = link.AnimateTo("hand-opacity", alpha, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.Linear})
+	}
+	if alpha > 0 {
+		link.Draw(func(p *ui.Painter, r ui.Rect) {
+			r.Y += insetY
+			r.H -= 2 * insetY
+			scoreHandCircle(p, r, u, draw, alpha)
+		})
+	}
 }
 
 // QML HandCircle's wrist wobble, overlap, and variable pen pressure. Segments

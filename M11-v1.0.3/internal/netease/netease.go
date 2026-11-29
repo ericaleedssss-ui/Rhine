@@ -215,10 +215,14 @@ func post(path string, form url.Values, out any) error {
 }
 
 func do(req *http.Request, out any) error {
+	return doWithClient(httpClient, req, out)
+}
+
+func doWithClient(client *http.Client, req *http.Request, out any) error {
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Referer", apiBase+"/")
 	start := time.Now()
-	res, err := httpClient.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		diagRequest(req.Method, req.URL.Path, start, 0, 0, "network error")
 		return err

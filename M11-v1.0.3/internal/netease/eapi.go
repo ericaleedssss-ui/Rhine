@@ -90,10 +90,11 @@ func eapiPostContext(ctx context.Context, path string, data map[string]any, out 
 // to another host, speaking as another client, with another user agent.
 // Unset fields keep the usual ones.
 type eapiAs struct {
-	domain  string
-	client  map[string]string
-	ua      string
-	cookies []*http.Cookie // the session to send, if not the jar's
+	domain          string
+	client          map[string]string
+	ua              string
+	cookies         []*http.Cookie  // the session to send, if not the jar's
+	responseCookies *[]*http.Cookie // keep a pending QR login out of the shared jar
 }
 
 func eapiSend(ctx context.Context, as eapiAs, path string, data map[string]any, out any) error {
@@ -137,12 +138,16 @@ func eapiSend(ctx context.Context, as eapiAs, path string, data map[string]any, 
 	defer res.Body.Close()
 	// Keep what it sets for the site, whichever host set it: not for a
 	// session of its own, which may no longer be the one signed in.
-	if set := res.Cookies(); len(set) > 0 && as.cookies == nil {
+	if set := res.Cookies(); len(set) > 0 {
 		for _, c := range set {
 			c.Domain = ""
 			c.Path = "/"
 		}
-		httpClient.Jar.SetCookies(siteURL, set)
+		if as.responseCookies != nil {
+			*as.responseCookies = set
+		} else if as.cookies == nil {
+			httpClient.Jar.SetCookies(siteURL, set)
+		}
 	}
 	body, err := io.ReadAll(res.Body)
 	if err != nil {

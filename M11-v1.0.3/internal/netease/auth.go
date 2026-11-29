@@ -1,6 +1,7 @@
 package netease
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -106,14 +107,19 @@ func SaveSession() error {
 	return writeSession([]byte(strings.Join(parts, "; ")))
 }
 
-// ImportSession stores a migrated NetEase login in the system credential store.
-func ImportSession(login, csrf string) error {
+// ImportLegacySession restores a migrated login if this install has none.
+func ImportLegacySession(login, csrf string) error {
 	if mygo.IsDev() {
 		return errors.New("importing a login requires a production build")
 	}
 	if existing, _ := readSession(); len(existing) > 0 {
 		return nil
 	}
+	return ImportSession(login, csrf)
+}
+
+// ImportSession stores NetEase login cookies in the system credential store.
+func ImportSession(login, csrf string) error {
 	token := &http.Cookie{Name: "MUSIC_U", Value: login}
 	csrfToken := &http.Cookie{Name: "__csrf", Value: csrf}
 	if login == "" || token.Valid() != nil || csrfToken.Valid() != nil {
@@ -204,12 +210,16 @@ func Account() (*Profile, error) {
 // QRKey starts a QR code login: the code shows LoginURL(key). The login
 // goes through the eapi, as the desktop client's does.
 func QRKey() (string, error) {
+	return QRKeyContext(context.Background())
+}
+
+func QRKeyContext(ctx context.Context) (string, error) {
 	diagf("qr login: started")
 	var res struct {
 		Code   int    `json:"code"`
 		Unikey string `json:"unikey"`
 	}
-	if err := eapiPost("/api/login/qrcode/unikey", map[string]any{"type": 3}, &res); err != nil {
+	if err := eapiPostContext(ctx, "/api/login/qrcode/unikey", map[string]any{"type": 3}, &res); err != nil {
 		return "", err
 	}
 	if res.Unikey == "" {
@@ -232,14 +242,99 @@ const (
 // with NetEase's message when it refuses. Once scanned, it names who
 // scanned; once confirmed, the session cookie is in the jar.
 func QRCheck(key string) (code int, msg, nickname, avatar string, err error) {
-	var r struct {
-		Code      int    `json:"code"`
-		Message   string `json:"message"`
-		Nickname  string `json:"nickname"`
-		AvatarURL string `json:"avatarUrl"`
-	}
-	err = eapiPost("/api/login/qrcode/client/login", map[string]any{"key": key, "type": 3}, &r)
+	r, err := checkQR(context.Background(), eapiAs{}, key)
 	return r.Code, r.Message, r.Nickname, r.AvatarURL, err
+}
+
+type QRStatus struct {
+	Code      int           `json:"code"`
+	Message   string        `json:"message"`
+	Nickname  string        `json:"nickname"`
+	AvatarURL string        `json:"avatarUrl"`
+	Session   *LoginSession `json:"-"`
+}
+
+func checkQR(ctx context.Context, as eapiAs, key string) (QRStatus, error) {
+	var r QRStatus
+	err := eapiSend(ctx, as, "/api/login/qrcode/client/login", map[string]any{"key": key, "type": 3}, &r)
+	return r, err
+}
+
+func PollQRLogin(ctx context.Context, key string) (QRStatus, error) {
+	var cookies []*http.Cookie
+	status, err := checkQR(ctx, eapiAs{responseCookies: &cookies}, key)
+	if err == nil && status.Code == QRConfirmed {
+		status.Session, err = prepareLoginSession(ctx, cookies)
+	}
+	return status, err
+}
+
+// LoginSession holds a verified account without changing the active cookies.
+type LoginSession struct {
+	Profile *Profile
+	jar     http.CookieJar
+}
+
+func PrepareCookieLogin(ctx context.Context, login, csrf string) (*LoginSession, error) {
+	token := &http.Cookie{Name: "MUSIC_U", Value: login, Path: "/"}
+	csrfToken := &http.Cookie{Name: "__csrf", Value: csrf, Path: "/"}
+	if login == "" || token.Valid() != nil || csrfToken.Valid() != nil {
+		return nil, errors.New("invalid NetEase session")
+	}
+	return prepareLoginSession(ctx, []*http.Cookie{token, csrfToken})
+}
+
+func prepareLoginSession(ctx context.Context, cookies []*http.Cookie) (*LoginSession, error) {
+	jar, _ := cookiejar.New(nil)
+	jar.SetCookies(siteURL, cookies)
+	var authenticated bool
+	for _, cookie := range jar.Cookies(siteURL) {
+		if cookie.Name == "MUSIC_U" && cookie.Value != "" {
+			authenticated = true
+			break
+		}
+	}
+	if !authenticated {
+		return nil, errors.New("no valid session cookie")
+	}
+	client := *httpClient
+	client.Jar = jar
+	req, err := http.NewRequestWithContext(ctx, "GET", apiBase+"/api/nuser/account/get", nil)
+	if err != nil {
+		return nil, err
+	}
+	var res struct {
+		Profile *Profile `json:"profile"`
+	}
+	if err := doWithClient(&client, req, &res); err != nil {
+		return nil, err
+	}
+	if res.Profile == nil || res.Profile.UserID <= 0 {
+		return nil, errors.New("NetEase session has no account")
+	}
+	return &LoginSession{Profile: res.Profile, jar: jar}, nil
+}
+
+// Activate persists the accepted login and makes it the active session.
+func (s *LoginSession) Activate() error {
+	cookies := s.jar.Cookies(siteURL)
+	var login, csrf string
+	for _, cookie := range cookies {
+		switch cookie.Name {
+		case "MUSIC_U":
+			login = cookie.Value
+		case "__csrf":
+			csrf = cookie.Value
+		}
+		cookie.Path = "/"
+	}
+	if err := ImportSession(login, csrf); err != nil {
+		return err
+	}
+	httpClient.Jar.SetCookies(siteURL, append([]*http.Cookie{
+		{Name: "__csrf", Path: "/", MaxAge: -1},
+	}, cookies...))
+	return nil
 }
 
 // Logout ends the session with NetEase too.

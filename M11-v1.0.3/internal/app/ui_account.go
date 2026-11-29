@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"runtime"
 	"time"
 
@@ -13,20 +14,26 @@ import (
 // loginState is a QR code login under way.
 type loginState struct {
 	open     bool
+	inline   bool
 	gen      int // counts logins, to stop the polls of closed ones
-	key      string
+	cancel   context.CancelFunc
+	deadline time.Time
 	code     *qr.Code
 	status   int // a QR state, or 0 while the code loads
 	scanner  string
 	avatar   string
 	err      string
 	finished bool
+	cookie   bool
+	draft    string
+	busy     bool
 }
 
 // boot signs in with the session in the keychain, if any, then loads the
 // home page for whoever is listening.
 func (a *app) boot() {
 	a.homeLoading = true
+	a.loginRestoring = true
 	go func() {
 		var prof *netease.Profile
 		if netease.RestoreSession() {
@@ -39,6 +46,7 @@ func (a *app) boot() {
 			}
 		}
 		a.post(func() {
+			a.loginRestoring = false
 			a.signedIn(prof)
 		})
 	}()
@@ -111,76 +119,139 @@ func (a *app) signedIn(prof *netease.Profile) {
 }
 
 func (a *app) openLogin() {
+	if a.login.inline && a.login.finished {
+		return
+	}
 	a.closePrivateMessages()
-	a.login = loginState{open: true, gen: a.login.gen + 1}
+	a.startLoginQR(false)
+}
+
+func (a *app) resetLogin(inline bool) context.Context {
+	if a.login.cancel != nil {
+		a.login.cancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.login = loginState{inline: inline, gen: a.login.gen + 1, cancel: cancel}
+	return ctx
+}
+
+const homeLoginWindow = 118 * time.Second
+
+func (a *app) startLoginQR(inline bool) {
+	ctx := a.resetLogin(inline)
+	a.login.open = !inline
+	if a.win == nil {
+		return
+	}
 	gen := a.login.gen
 	go func() {
-		key, err := netease.QRKey()
+		key, err := netease.QRKeyContext(ctx)
 		var code *qr.Code
 		if err == nil {
 			code, err = qr.Encode(netease.LoginURL(key), qr.M)
 		}
 		a.post(func() {
-			if gen != a.login.gen {
+			if !a.acceptsLogin(gen) {
 				return
 			}
 			if err != nil {
 				a.login.err = "无法获取二维码，请检查网络"
 				return
 			}
-			a.login.key, a.login.code, a.login.status = key, code, netease.QRWaiting
-			a.pollLogin(gen, key)
+			a.login.code, a.login.status = code, netease.QRWaiting
+			if inline {
+				a.login.deadline = time.Now().Add(homeLoginWindow)
+			}
+			a.pollLogin(ctx, gen, key)
 		})
 	}()
 }
 
+func (a *app) acceptsLogin(gen int) bool {
+	l := &a.login
+	return l.gen == gen && (l.open || l.inline)
+}
+
 // pollLogin asks every two seconds whether the code was scanned, until the
-// login ends or the dialog closes.
-func (a *app) pollLogin(gen int, key string) {
+// login ends or its presentation closes.
+func (a *app) pollLogin(ctx context.Context, gen int, key string) {
 	go func() {
+		timer := time.NewTimer(2 * time.Second)
+		defer timer.Stop()
 		for {
-			time.Sleep(2 * time.Second)
-			code, msg, name, avatar, err := netease.QRCheck(key)
-			var prof *netease.Profile
-			if code == netease.QRConfirmed {
-				netease.SaveSession()
-				prof, _ = netease.Account()
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
 			}
+			status, err := netease.PollQRLogin(ctx, key)
 			done := make(chan bool, 1)
 			a.post(func() {
 				l := &a.login
-				if gen != l.gen || !l.open {
+				if !a.acceptsLogin(gen) || l.status == netease.QRExpired {
 					done <- true
 					return
 				}
 				switch {
+				case status.Code == netease.QRConfirmed && err != nil:
+					l.err = "无法确认账号，请刷新后重试"
 				case err != nil:
 					// Try again: the network may come back.
-				case code == netease.QRConfirmed:
-					l.status, l.finished = code, true
-					a.signedIn(prof)
-					if prof != nil {
-						a.pickUp(prof.UserID)
-					}
-					a.closeLoginSoon(gen)
-				case code == netease.QRExpired || code == netease.QRWaiting || code == netease.QRScanned:
-					l.status = code
-					if name != "" {
-						l.scanner, l.avatar = name, avatar
+				case status.Code == netease.QRConfirmed:
+					a.acceptLoginSession(gen, status.Session)
+				case status.Code == netease.QRExpired || status.Code == netease.QRWaiting || status.Code == netease.QRScanned:
+					l.status = status.Code
+					if status.Nickname != "" {
+						l.scanner, l.avatar = status.Nickname, status.AvatarURL
 					}
 				default:
-					l.err = msg
+					l.err = status.Message
 					if l.err == "" {
 						l.err = "登录失败，请稍后再试"
 					}
 				}
 				done <- l.status == netease.QRExpired || l.finished || l.err != ""
 			})
-			if <-done {
+			select {
+			case <-ctx.Done():
 				return
+			case stop := <-done:
+				if stop {
+					return
+				}
 			}
+			timer.Reset(2 * time.Second)
 		}
 	}()
+}
+
+func (a *app) acceptLoginSession(gen int, session *netease.LoginSession) {
+	l := &a.login
+	l.busy = false
+	if err := session.Activate(); err != nil {
+		l.err = "无法保存登录，请重试"
+		return
+	}
+	l.status, l.finished, l.draft = netease.QRConfirmed, true, ""
+	prof := session.Profile
+	if l.inline {
+		time.AfterFunc(1200*time.Millisecond, func() {
+			a.post(func() { a.finishHomeLogin(gen, prof) })
+		})
+		return
+	}
+	a.signedIn(prof)
+	a.pickUp(prof.UserID)
+	a.closeLoginSoon(gen)
+}
+
+func (a *app) finishHomeLogin(gen int, prof *netease.Profile) {
+	if !a.acceptsLogin(gen) || !a.login.finished {
+		return
+	}
+	a.resetLogin(false)
+	a.signedIn(prof)
+	a.pickUp(prof.UserID)
 }
 
 // closeLoginSoon closes the dialog a moment after it showed the welcome.
@@ -196,7 +267,7 @@ func (a *app) closeLoginSoon(gen int) {
 }
 
 func (a *app) signOut() {
-	a.login.gen++
+	a.resetLogin(false)
 	a.signedIn(nil)
 	go netease.Logout()
 }

@@ -258,6 +258,9 @@ func (a *app) show(r route) {
 	}
 	a.pageDir = pageLevel(r) - pageLevel(a.route)
 	a.route = r
+	if r.page != pageHome && a.login.inline && !a.login.finished {
+		a.resetLogin(false)
+	}
 	a.plView = plView{route: r}
 	if a.restoreScroll.route == r {
 		a.plView.listViewChoices = a.restoreScroll.listView

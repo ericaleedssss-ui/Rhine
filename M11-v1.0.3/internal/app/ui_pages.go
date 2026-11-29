@@ -51,7 +51,8 @@ func (a *app) homePage(c *ui.Context) {
 	left, right := homeHorizontalPadding(u)
 	inner := available - left - right
 	cols := homeColumns(width, available, u)
-	ui.Box(c.Key("home-viewport")).Grow(1).Clip().Children(func() {
+	viewport := ui.Box(c.Key("home-viewport")).Grow(1).Clip()
+	viewport.Children(func() {
 		scroll := ui.Scroll(c.Key("home")).Fill().Padding(top, right, bottom, left).Children(func() {
 			start := ui.Box(c.Key("start-mark")).Height(0).Bounds()
 			a.headGone = 0
@@ -60,12 +61,18 @@ func (a *app) homePage(c *ui.Context) {
 			}
 			a.underTop = a.headGone > .5
 			defer a.endMark(c)
-			a.rhineHomeLead(c, inner, u)
+			banner := a.rhineHomeLead(c, inner, u)
 			if a.profile != nil {
 				ui.Box(c.Key("weekly-gap")).Height(22 * u).Shrink(0)
 				a.rhineWeekly(c.Key("weekly"), inner, u)
 				a.rhineHomeRecent(c, cols, u)
 				a.rhineHomePlaylists(c, inner, cols, u)
+			} else {
+				a.rhineGuestScore(c.Key("weekly-sample"), inner, u, func() {
+					banner.Focus()
+					a.revealGuestLogin(c, viewport.Bounds(), banner.Bounds())
+				})
+				a.rhineHomePlaylists(c, inner, guestPlaylistColumns(inner, u), u)
 			}
 		})
 		a.waveScrollbar(c, scroll, &a.pageScroll, top, bottom)

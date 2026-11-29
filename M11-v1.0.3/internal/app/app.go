@@ -122,6 +122,7 @@ type app struct {
 	myAlbumsErr      string
 	myAlbumsBusy     bool
 	login            loginState
+	loginRestoring   bool
 	accountOpen      bool           // the dropdown of the account row shows
 	naming           nameDialog     // the name of a playlist asked for
 	deleting         deleteDialog   // whether to delete a playlist, asked

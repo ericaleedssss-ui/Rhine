@@ -42,5 +42,5 @@ func importLegacyAccount(path string) error {
 			return err
 		}
 	}
-	return netease.ImportSession(login, csrf)
+	return netease.ImportLegacySession(login, csrf)
 }

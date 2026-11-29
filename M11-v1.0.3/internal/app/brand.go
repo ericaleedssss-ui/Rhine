@@ -51,19 +51,30 @@ func mascotView(c *ui.Context, size float32) ui.Element {
 // aboutCard says what the app is, whose it is and where its source is.
 func (a *app) aboutCard(k *settingsKit) {
 	c, ink := k.c, k.ink
-	ui.Row(c).Padding(16, 20).Gap(14).AlignItems(ui.Center).Children(func() {
-		ui.Image(c, brandIcon()).Size(52, 52).Fit(ui.Cover).Shrink(0)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, mygo.App.Name()+" "+mygo.App.Version()).FontSize(14).FontWeight(700)
-			ui.Text(c, "RHINE 基于 nya-owo 的 Cloudy 修改，以 AGPL-3.0 开源。Rhine 原界面、模型与场景版权归 LBEILC。与网易云音乐官方无关").
-				FontSize(12).TextColor(ink.muted).LineHeight(1.4)
+	ui.Column(c).Children(func() {
+		ui.Row(c.Key("identity")).Padding(18, 20, 16, 20).Gap(14).AlignItems(ui.Center).Children(func() {
+			ui.Image(c, brandIcon()).Size(52, 52).Fit(ui.Cover).Shrink(0)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+					ui.Text(c, mygo.App.Name()).FontSize(18).FontWeight(700).TextColor(ink.text)
+					ui.Text(c, mygo.App.Version()).Font("Consolas").FontSize(11).FontWeight(600).
+						TextColor(ink.muted).Padding(3, 8).Radius(6).Border(.5, ink.line)
+				})
+				ui.Text(c, "基于 nya-owo 的 Cloudy 修改，按 AGPL-3.0 开源。").
+					FontSize(12).TextColor(ink.text).LineHeight(1.4)
+				ui.Text(c, "Rhine 原界面、模型与场景版权归 LBEILC。与网易云音乐官方无关。").
+					FontSize(11.5).TextColor(ink.muted).LineHeight(1.4)
+			})
 		})
-		if k.button("rhine", "Rhine 原项目", iconExternal, false, false).Clicked() {
-			openLink(rhineOrigin)
-		}
-		if k.button("cloudy", "Cloudy 源码", iconExternal, false, false).Clicked() {
-			openLink(cloudySource)
-		}
+		ui.Box(c).Height(.5).Margin(0, 20).Background(ink.line)
+		ui.Row(c.Key("sources")).Padding(11, 20, 12, 20).Gap(8).Wrap().Children(func() {
+			if k.button("rhine", "Rhine 原项目", iconExternal, false, false).Clicked() {
+				openLink(rhineOrigin)
+			}
+			if k.button("cloudy", "Cloudy 源码", iconExternal, false, false).Clicked() {
+				openLink(cloudySource)
+			}
+		})
 	})
 }
 

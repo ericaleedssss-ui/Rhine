@@ -15,6 +15,7 @@ type homeSection[T any] struct {
 }
 
 type homeSectionState struct {
+	guestScoreAt time.Time
 	dailyLoading bool
 	dailyErr     string
 	modes        homeSection[netease.HomeRecommendation]

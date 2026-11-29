@@ -26,24 +26,21 @@ const (
 )
 
 // Rhine: the ranking column spans both rows of HomePageB.
-func (a *app) rhineHomeLead(c *ui.Context, width, u float32) {
+func (a *app) rhineHomeLead(c *ui.Context, width, u float32) (banner ui.Element) {
 	col := (width - 60*u) / 4
 	daily, left := 2*col+20*u, 3*col+40*u
 	if a.profile == nil {
-		windowWidth, _ := c.Size()
-		padLeft, padRight := homeHorizontalPadding(u)
-		cols := homeColumns(windowWidth, left+padLeft+padRight, u)
 		ui.Box(c.Key("home-lead")).MinHeight(homeRankHeight * u).Children(func() {
 			ui.Column(c.Key("guest-content")).Width(left).Children(func() {
 				ui.Box(c.Key("guest-hero")).Height(homeHeroHeight * u).Shrink(0).Children(func() {
 					a.rhineDaily(c.Key("daily"), daily, u)
 					a.rhineFM(c.Key("fm"), daily+20*u, col, u)
 				})
-				a.rhineHomePlaylists(c, left, cols, u)
+				banner = a.rhineGuestLogin(c.Key("guest-login"), left, daily+10*u)
 			})
 			a.rhineRank(c.Key("rank"), left+20*u, col, u)
 		})
-		return
+		return banner
 	}
 	ui.Box(c.Key("home-lead")).Height((homeRadarTop + homeRadarHeight) * u).Children(func() {
 		a.rhineDaily(c.Key("daily"), daily, u)
@@ -51,6 +48,7 @@ func (a *app) rhineHomeLead(c *ui.Context, width, u float32) {
 		a.rhineRank(c.Key("rank"), left+20*u, col, u)
 		a.rhineDiscoveryRow(c.Key("discovery"), left, u)
 	})
+	return banner
 }
 
 func (a *app) homeSurface() ui.Color {
@@ -1432,7 +1430,7 @@ func recentStamp(at, now time.Time) string {
 func (a *app) rhineHomePlaylists(c *ui.Context, width float32, cols int, u float32) {
 	title, top := "今日为你推荐", 34*u
 	if a.profile == nil {
-		title, top = "推荐歌单", 20*u
+		title, top = "推荐歌单", 54*u
 	}
 	ui.Column(c.Key("curated")).Margin(top, 0, 0, 0).Gap(20 * u).Children(func() {
 		a.rhineHomeHeading(c, title, "", u)
@@ -1525,6 +1523,12 @@ func (a *app) rhineHomePlaylists(c *ui.Context, width float32, cols int, u float
 			})
 		}
 	})
+}
+
+func guestPlaylistColumns(width, u float32) int {
+	// Fill the space under the ranking column while keeping covers close to
+	// the size of the previous grid.
+	return max(2, int(math.Ceil(float64((width+20*u)/(290*u)))))
 }
 
 // homeWidthKey is what a single-line width measured by homeTextWidth depends on.
