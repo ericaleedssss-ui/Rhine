@@ -22,9 +22,8 @@ import (
 // in as Rhine runs. The weeks are NetEase's: Monday to Sunday by Beijing's
 // clock, its days turning at Beijing's midnight.
 //
-// NetEase's own week ranking is no help here: it is the last seven days and
-// the day so far, never Monday to Sunday, and it drops the plays Rhine
-// tells it once Beijing's day has turned (backlog H5).
+// NetEase's week ranking has aggregate counts, without the timestamps
+// needed to place a play in this ledger's Monday-to-Sunday report.
 
 // listenEntry is one play of a song.
 type listenEntry struct {
@@ -402,6 +401,7 @@ func (a *app) syncListening(force bool) {
 	a.keepHomeScorePlays(l.plays, nil, now)
 	a.publishHomeScore(now)
 	uid, gen := l.uid, a.accountGen
+	a.syncHomeScoreRank(uid, gen)
 	if l.syncTimer != nil {
 		l.syncTimer.Stop()
 		l.syncTimer = nil

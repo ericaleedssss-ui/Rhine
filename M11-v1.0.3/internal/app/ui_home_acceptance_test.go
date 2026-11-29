@@ -16,13 +16,14 @@ import (
 
 // Retrying the weekly failure clears its error and starts one new request, not one per frame.
 func TestHomeWeeklyRetryInput(t *testing.T) {
-	old := recentPlaysFor
-	defer func() { recentPlaysFor = old }()
+	old, oldRank := recentPlaysFor, homeWeekRankingFor
+	defer func() { recentPlaysFor, homeWeekRankingFor = old, oldRank }()
 	called := make(chan struct{}, 4)
 	recentPlaysFor = func() ([]netease.Play, error) {
 		called <- struct{}{}
 		return nil, errors.New("offline")
 	}
+	homeWeekRankingFor = func(int64) ([]netease.Ranked, error) { return nil, errors.New("offline") }
 	a := homeFixture(t)
 	a.listen = listenState{uid: a.profile.UserID, loaded: true}
 	a.homeSections.weekly.err = "网易云最近播放同步失败"

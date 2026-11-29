@@ -38,7 +38,7 @@ func TestHomeScoreRollingDates(t *testing.T) {
 		cloud.plays = append(cloud.plays, listenEntry{Track: netease.Track{ID: 52, Name: "Morning"}, At: at.UnixMilli(), Secs: day * 60})
 	}
 	if got := a.cachedHomeScore(now); !got.online || got.days[0].date.Day() != 18 || got.minutes != 147 ||
-		got.comparedDays != 6 || got.delta != 42 || got.top.PlayCount != 7 {
+		got.comparedDays != 6 || got.delta != 42 {
 		t.Fatalf("incorrect dates or totals: %+v", got)
 	}
 	cloud.plays = cloud.plays[1:]
@@ -107,13 +107,37 @@ func TestHomeScoreKeepsCloudHistory(t *testing.T) {
 	reopened.profile = a.profile
 	for _, app := range []*app{a, reopened} {
 		got := app.homeScore(now)
-		if got.minutes != 183 || len(got.days[4].sessions) != 60 || got.days[6].known || got.top.PlayCount != 61 {
+		if got.minutes != 183 || len(got.days[4].sessions) != 60 || got.days[6].known {
 			t.Fatalf("cloud history was lost, doubled or mixed with local counts: %+v", got)
 		}
 	}
 	reopened.profile = &netease.Profile{UserID: 43}
 	if reopened.homeScore(now).online {
 		t.Fatal("the other account saw the first account's cloud records")
+	}
+}
+
+// A partial recent-play list cannot replace NetEase's weekly leader or count.
+func TestHomeScoreUsesOfficialWeekRank(t *testing.T) {
+	a := newTestApp()
+	a.profile = &netease.Profile{UserID: 42}
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, beijing)
+	a.scoreCloud().plays = []listenEntry{
+		{Track: netease.Track{ID: 1, Name: "What It Is?"}, At: now.Add(-time.Hour).UnixMilli(), Secs: 180},
+		{Track: netease.Track{ID: 1, Name: "What It Is?"}, At: now.UnixMilli(), Secs: 180},
+	}
+	if got := a.cachedHomeScore(now); got.top.Track.ID != 0 || got.minutes != 6 {
+		t.Fatalf("recent plays set the ranking or lost their timeline: %+v", got)
+	}
+	leader := netease.Track{ID: 2, Name: "Flower In A Hurricane"}
+	a.finishHomeScoreRank([]netease.Ranked{{Track: leader, Plays: 17}}, nil, now)
+	a.finishHomeScoreRank(nil, fmt.Errorf("offline"), now)
+	if got := a.cachedHomeScore(now); got.top.Track.ID != leader.ID || got.top.PlayCount != 17 || got.minutes != 6 {
+		t.Fatalf("weekly rank or timeline changed after the failed refresh: %+v", got)
+	}
+	a.finishHomeScoreRank(nil, nil, now)
+	if got := a.cachedHomeScore(now); got.top.Track.ID != 0 || got.minutes != 6 {
+		t.Fatalf("an empty official rank must clear the leader without changing the timeline: %+v", got)
 	}
 }
 
@@ -230,6 +254,7 @@ func TestHomeScoreQuoteOpensPlaybackComments(t *testing.T) {
 		a.profile = &netease.Profile{UserID: 42}
 		track := netease.Track{ID: 42, Name: "短评所属的歌", Duration: 180000}
 		a.scoreCloud().plays = []listenEntry{{Track: track, At: now.UnixMilli(), Secs: 180}}
+		a.homeSections.weekly.rank = netease.ScoreRank{Track: track, PlayCount: 1}
 		a.homeSections.weekly.quote = memoScoreQuote{Content: "窗外刚好落起了雨。"}
 		a.publishHomeScore(now)
 		tt := ui.NewTester(func(c *ui.Context) {
@@ -287,14 +312,14 @@ func TestHomeScoreTopTrackPlayback(t *testing.T) {
 		Album: netease.Album{PicURL: filepath.Join(dir, "cover.png")}, Artists: []netease.Artist{{Name: "样本歌手"}},
 	}
 	a.profile = &netease.Profile{UserID: 42}
-	a.scoreCloud().plays = []listenEntry{{Track: full, At: now.UnixMilli(), Secs: int(full.Duration / 1000)}}
+	a.homeSections.weekly.rank = netease.ScoreRank{Track: full, PlayCount: 17}
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.pal = paletteFor(c.Theme())
 		a.rhineWeekly(c, 960, 1)
 	}, 960, 540)
 	tt.Advance(now.Sub(tt.Now()))
 	tt.Frame()
-	if err := tt.Click("播放周谱最多循环：" + full.Name); err != nil {
+	if err := tt.Click("播放网易云周榜第一：" + full.Name); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.pl.Current(); got == nil || got.ID != full.ID || got.Duration != full.Duration ||
@@ -333,6 +358,9 @@ func TestHomeScoreFrames(t *testing.T) {
 			}
 		}
 		sortPlays(cloud.plays)
+		a.homeSections.weekly.rank = netease.ScoreRank{
+			Track: netease.Track{ID: 7, Name: "Flower In A Hurricane", Duration: 180000}, PlayCount: 17,
+		}
 		a.homeSections.weekly.quote = memoScoreQuote{Content: "夕阳落下的时候，耳机里恰好响起这首歌。", Author: "Rhine"}
 		a.homeMemoAccount().ScoreLayouts = map[string]int{start.Format("2006-01-02"): i % 4}
 		tt := ui.NewTester(func(c *ui.Context) {

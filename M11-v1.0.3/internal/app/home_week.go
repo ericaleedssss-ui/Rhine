@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"log"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -24,6 +25,9 @@ import (
 type homeWeeklyState struct {
 	loading      bool
 	err          string
+	rankLoading  bool
+	rankFailed   bool
+	rank         netease.ScoreRank
 	quoteKey     string
 	cloud        homeScoreCloud
 	quote        memoScoreQuote
@@ -68,6 +72,39 @@ var fetchScoreComments = netease.HomeScoreComments
 
 func (a *app) loadHomeWeekly() {
 	a.syncListening(false)
+}
+
+var homeWeekRankingFor = netease.WeekRanking
+
+func (a *app) syncHomeScoreRank(uid int64, gen int) {
+	s := &a.homeSections.weekly
+	if s.rankLoading {
+		return
+	}
+	s.rankLoading, s.rankFailed = true, false
+	fetch := homeWeekRankingFor
+	go func() {
+		rows, err := fetch(uid)
+		a.post(func() {
+			if gen == a.accountGen {
+				a.finishHomeScoreRank(rows, err, time.Now())
+			}
+		})
+	}()
+}
+
+func (a *app) finishHomeScoreRank(rows []netease.Ranked, err error, now time.Time) {
+	s := &a.homeSections.weekly
+	s.rankLoading, s.rankFailed = false, err != nil
+	if err != nil {
+		log.Printf("listening: weekly ranking: %v", err)
+		return
+	}
+	s.rank = netease.ScoreRank{}
+	if len(rows) > 0 && rows[0].Track.ID > 0 && rows[0].Plays > 0 {
+		s.rank = netease.ScoreRank{Track: rows[0].Track, PlayCount: rows[0].Plays}
+	}
+	a.publishHomeScore(now)
 }
 
 func (a *app) refreshHomeScoreQuote(now time.Time) {
@@ -226,7 +263,6 @@ type scoreWeek struct {
 	comparedDays   int
 	online         bool
 	top            netease.ScoreRank
-	label          string
 	variant        int
 }
 
@@ -241,7 +277,7 @@ func (w scoreWeek) longestDay() int {
 }
 
 func (a *app) homeScore(now time.Time) scoreWeek {
-	w := scoreWeek{label: "近7天循环最多"}
+	var w scoreWeek
 	today := dayStartOf(now)
 	start := today.AddDate(0, 0, 1-scoreDays)
 	for i := range w.days {
@@ -250,12 +286,12 @@ func (a *app) homeScore(now time.Time) scoreWeek {
 	if a.profile == nil {
 		return w
 	}
+	w.top = a.homeSections.weekly.rank
 
 	memo := a.homeMemoAccount()
 	first := start.AddDate(0, 0, -scoreDays)
 	var previous [scoreDays]float64
 	var compared [scoreDays]bool
-	counts := make(map[int64]netease.ScoreRank)
 	for _, play := range a.scoreCloud().plays {
 		at := play.at().In(beijing)
 		if at.Before(first) || at.After(now) || play.Secs <= 0 {
@@ -272,10 +308,6 @@ func (a *app) homeScore(now time.Time) scoreWeek {
 		d.known = true
 		d.minutes += minutes
 		d.sessions = append(d.sessions, scoreSession{play.Track, at, minutes})
-		rank := counts[play.Track.ID]
-		rank.Track = play.Track
-		rank.PlayCount++
-		counts[play.Track.ID] = rank
 	}
 	for i, d := range w.days {
 		w.online = w.online || d.known
@@ -283,11 +315,6 @@ func (a *app) homeScore(now time.Time) scoreWeek {
 		if i < scoreDays-1 && d.known && compared[i] {
 			w.delta += d.minutes - previous[i]
 			w.comparedDays++
-		}
-	}
-	for _, rank := range counts {
-		if rank.PlayCount > w.top.PlayCount || rank.PlayCount == w.top.PlayCount && rank.Track.ID < w.top.Track.ID {
-			w.top = rank
 		}
 	}
 	w.variant = a.scoreLayout(memo, start, now, w.online)

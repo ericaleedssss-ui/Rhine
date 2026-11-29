@@ -48,14 +48,16 @@ func (a *app) rhineWeekly(c *ui.Context, width, u float32) {
 	w := a.homeScoreForView(c)
 	hasScore := w.online
 	quote := state.quote
+	hasQuote := w.top.Track.ID > 0 && quote.Content != ""
+	syncFailed := state.err != "" || state.rankFailed
 	footer := float32(238)
 	height := footer + 34
-	if w.online && quote.Content != "" {
+	if hasQuote {
 		q := state.quoteMeasure.layout(c, quote.Content, width, u)
 		height = footer + 34 + q.height/u + 8
 	}
 	var statusSpace float32
-	if state.err != "" {
+	if syncFailed {
 		statusSpace = 34
 		height += statusSpace
 	}
@@ -190,10 +192,13 @@ func (a *app) rhineWeekly(c *ui.Context, width, u float32) {
 		}
 		if state.loading && !w.online {
 			ui.Text(c, "正在同步网易云最近播放…").Absolute().Top(145 * u).Left(80 * u).FontSize(12 * u).TextColor(a.pal.muted)
-		} else if state.err != "" {
+		}
+		if syncFailed {
 			ui.Row(c).Absolute().Top(235 * u).Left(0).Gap(14 * u).AlignItems(ui.Center).Children(func() {
 				note := state.err
-				if hasScore {
+				if note == "" {
+					note = "网易云周榜同步失败"
+				} else if hasScore {
 					note = "同步没赶上，先留着上次的谱"
 				}
 				ui.Text(c, note).Font("Long Cang").FontSize(19 * u).TextColor(a.pal.muted).Rotate(-2)
@@ -229,18 +234,18 @@ func (a *app) rhineWeekly(c *ui.Context, width, u float32) {
 			ui.Text(c, message).Absolute().Top(92 * u).Left(0).Right(0).TextAlign(ui.Center).FontSize(12 * u).TextColor(a.pal.muted)
 		}
 		footer += statusSpace
-		if w.online && quote.Content != "" {
+		if hasQuote {
 			a.drawScoreQuote(c.Key("quote"), quote, state.quoteMeasure, w, u, footer+34)
 		}
 		if track := w.top.Track; track.Name != "" {
 			ui.Row(c).Absolute().Top(footer * u).Left(0).Right(0).Gap(5 * u).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, w.label).Font("Long Cang").FontSize(20 * u).TextColor(homeOrange)
+				ui.Text(c, "网易云周榜第一").Font("Long Cang").FontSize(20 * u).TextColor(homeOrange)
 				family, supported := scoreHand(track.Name)
 				size := float32(21)
 				if !supported {
 					size = 13
 				}
-				b := ui.ButtonBase(c.Key("top-song")).Label("播放周谱最多循环：" + track.Name).Tooltip(track.Name).
+				b := ui.ButtonBase(c.Key("top-song")).Label("播放网易云周榜第一：" + track.Name).Tooltip(track.Name).
 					Height(27 * u).MinWidth(0).MaxWidth(278 * u).Shrink(1).PaddingX(18 * u)
 				ink := homeInk
 				if b.Hovered() {
