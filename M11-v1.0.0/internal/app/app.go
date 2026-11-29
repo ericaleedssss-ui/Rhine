@@ -503,7 +503,7 @@ func Run() error {
 		}
 		a.volume = a.settings.Volume
 		a.pl.SetVolume(a.volume)
-		a.win = mygo.NewWindow(mygo.WindowOptions{
+		windowOptions := mygo.WindowOptions{
 			Title:         mygo.App.Name(),
 			Width:         1180,
 			Height:        780,
@@ -523,7 +523,11 @@ func Run() error {
 			Hidden: a.startsHidden(),
 			// Rhine reveals its own caption buttons on Windows.
 			HideWindowButtons: runtime.GOOS == "windows",
-		})
+		}
+		if runtime.GOOS == "windows" {
+			setMainWindowedStart(&windowOptions, mygo.Screen.PrimaryDisplay().WorkArea)
+		}
+		a.win = mygo.NewWindow(windowOptions)
 		a.win.OnFocus(a.win.Invalidate)
 		a.win.OnBlur(a.win.Invalidate)
 		if runtime.GOOS == "windows" {
