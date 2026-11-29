@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Rhine M11 图标方案 v2</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;background:#ECEAE7;color:#222}
+header{padding:20px 40px 6px}
+header h1{font-size:18px;margin:0 0 6px}
+header p{margin:0;color:#666;font-size:13.5px;line-height:1.8}
+.row{display:grid;grid-template-columns:230px 1fr;gap:24px;align-items:center;margin:18px 40px;padding:20px 24px;background:#fff;border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+.row.pick{outline:2px solid #FF6A3D}
+.name h2{font-size:15px;margin:0 0 6px}
+.name p{font-size:12.5px;color:#777;margin:0;line-height:1.7}
+.name button{margin-top:10px;border:1px solid #DDD;background:#fff;border-radius:14px;padding:4px 12px;font:inherit;font-size:12px;cursor:pointer}
+.row.pick .name button{background:#FF6A3D;color:#fff;border-color:#FF6A3D}
+.scenes{display:flex;gap:14px;align-items:stretch;flex-wrap:wrap}
+.big{width:150px;display:grid;place-items:center}
+.desk{width:210px;height:150px;border-radius:10px;position:relative;overflow:hidden;display:flex;gap:6px;align-items:flex-start;justify-content:center;padding-top:22px}
+.desk.l{background:radial-gradient(circle at 20% 30%,#C9D3F2 0,transparent 45%),radial-gradient(circle at 80% 70%,#E9D7C2 0,transparent 45%),linear-gradient(135deg,#B8C3E6,#D9D2E8 60%,#C8D9C9)}
+.desk.d{background:radial-gradient(circle at 70% 30%,#3A4A6A 0,transparent 50%),linear-gradient(135deg,#1E2433,#2C2A38 60%,#1B2A2A)}
+.di{width:64px;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);text-align:center;line-height:1.25}
+.task{width:170px;height:150px;border-radius:10px;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}
+.task.l{background:linear-gradient(135deg,#B8C3E6,#D9D2E8)}
+.task.d{background:linear-gradient(135deg,#1E2433,#2C2A38)}
+.bar{height:44px;display:flex;align-items:center;justify-content:center;gap:16px}
+.task.l .bar{background:rgba(243,243,243,.88)}
+.task.d .bar{background:rgba(32,32,32,.9)}
+.bar span{width:24px;height:24px;border-radius:5px;display:block}
+.task.l .bar span.o{background:#2A7BD4}.task.l .bar span.q{background:#1a1a1a}
+.task.d .bar span.o{background:#2A7BD4}.task.d .bar span.q{background:#e8e8e8}
+.inst{width:210px;height:150px;border-radius:10px;background:linear-gradient(180deg,#FFEDE2,#FFF6F0 45%,#fff 80%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;box-shadow:0 0 0 1px #EEE}
+.inst b{font-size:13px;color:#2B2A2E}
+.inst i{width:120px;height:24px;border-radius:12px;background:linear-gradient(90deg,#FF8A5B,#FF5A36);display:block}
+.sizes{display:flex;flex-direction:column;justify-content:center;gap:8px;padding:0 6px}
+.sizes div{display:flex;align-items:flex-end;gap:10px}
+.sizes .dk{background:#202020;padding:6px 8px;border-radius:6px}
+.lbl{font-size:11px;color:#999;margin-top:6px;text-align:center}
+.cap{display:flex;flex-direction:column;align-items:center}
+svg{display:block}
+</style>
+</head>
+<body>
+<header>
+  <h1>Rhine M11 图标方案</h1>
+  <p>每一行是一种图标，从左到右依次是：大图、浅色壁纸桌面、深色壁纸桌面、浅色任务栏、深色任务栏、安装器 A 方案首屏、小尺寸（32 / 24 / 16px，分别放在浅底和深底上）。<br>
+  第一行是现在的图标（细线条），作为参照。方案 1–4 的 R 全部改成粗线条，在 16–24px 的小尺寸下也能认出来。点「选这个」可以给那一行加上标记。</p>
+</header>
+<div id="list"></div>
+<script src="icon-mockups-v2.js"></script>
+</body>
+</html>

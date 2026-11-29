@@ -1,0 +1,28 @@
+{
+  "name": "RHINE",
+  "identifier": "io.github.rhine.music",
+  "slug": "rhine",
+  "version": "1.0.1",
+  "out": "build",
+  "updates": {
+    "github": "ericaleedssss-ui/smtc-cover-fix",
+    "publicKey": "yObr6lgR3z2mmHHl/TBglbrUdeUryMbbHIaaMd/RZL8=",
+    "deltas": 3
+  },
+  "fileAssociations": [
+    { "ext": ["mp3"], "name": "MP3 音频", "mimeType": "audio/mpeg", "role": "Viewer" },
+    { "ext": ["flac"], "name": "FLAC 音频", "mimeType": "audio/flac", "role": "Viewer" }
+  ],
+  "macos": {
+    "minimumSystemVersion": "13.0"
+  },
+  "linux": {
+    "comment": "RHINE 第三方网易云音乐桌面客户端",
+    "categories": [
+      "AudioVideo",
+      "Audio",
+      "Player"
+    ],
+    "webview": false
+  }
+}

@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Rhine M11 安装器 UI 方案</title>
+<style>
+:root{--o1:#FF8A5B;--o2:#FF5A36}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;background:#ECEAE7;color:#222}
+header{position:sticky;top:0;z-index:10;background:rgba(236,234,231,.92);backdrop-filter:blur(8px);padding:16px 40px;display:flex;align-items:center;gap:24px;border-bottom:1px solid #DDD9D4}
+header h1{font-size:17px;margin:0;font-weight:700}
+.tabs{display:flex;gap:4px;background:#DFDBD6;padding:4px;border-radius:10px}
+.tabs button{border:0;background:none;padding:7px 14px;border-radius:7px;font:inherit;font-size:14px;cursor:pointer;color:#555}
+.tabs button.on{background:#fff;color:#111;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.intro{padding:22px 40px 0;max-width:980px;color:#555;font-size:14px;line-height:1.8}
+.intro b{color:#222}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,560px);gap:36px 36px;padding:24px 40px 80px;align-items:start}
+.cell h3{font-size:13px;font-weight:600;color:#7A7670;margin:0 0 10px}
+
+/* ---------- 窗口通用 ---------- */
+.win{width:560px;border-radius:10px;overflow:hidden;box-shadow:0 14px 40px rgba(0,0,0,.13),0 0 0 1px rgba(0,0,0,.06);position:relative}
+.main{height:350px;position:relative;display:flex;flex-direction:column;align-items:center}
+.close{position:absolute;top:12px;right:12px;width:30px;height:30px;border:0;background:none;border-radius:6px;cursor:pointer;display:grid;place-items:center;z-index:2}
+.close svg{width:13px;height:13px;stroke:currentColor;stroke-width:1.4}
+.hero{display:flex;flex-direction:column;align-items:center;margin-top:60px}
+.logo{width:76px;height:76px;border-radius:18px;display:block}
+.title{font-size:20px;font-weight:700;margin-top:18px;letter-spacing:.3px}
+.sub{font-size:13px;margin-top:6px;min-height:18px}
+.actions{display:flex;gap:14px;margin-top:auto;margin-bottom:22px}
+.btn{height:44px;min-width:240px;padding:0 24px;border-radius:22px;border:0;font:inherit;font-size:15px;font-weight:600;cursor:pointer;transition:filter .15s,transform .1s}
+.btn.p{background:linear-gradient(90deg,var(--o1),var(--o2));color:#fff;box-shadow:0 6px 16px rgba(255,90,54,.28)}
+.btn:hover{filter:brightness(1.05)}
+.btn:active{transform:translateY(1px)}
+.btn.g{background:transparent;border:1px solid}
+.two .btn{min-width:200px}
+.link{background:none;border:0;font:inherit;font-size:13px;cursor:pointer;padding:2px 4px}
+.foot{width:100%;padding:0 34px 26px;display:flex;justify-content:space-between;align-items:center;font-size:12.5px;min-height:46px}
+.foot.c{justify-content:center}
+.toggle{display:flex;align-items:center;gap:4px}
+.toggle svg{width:11px;height:11px;transition:transform .2s;stroke:currentColor;fill:none;stroke-width:1.6}
+.win.open .toggle svg{transform:rotate(180deg)}
+.drawer{height:0;overflow:hidden;transition:height .25s ease}
+.win.open .drawer{height:170px}
+.drawer-in{padding:24px 34px}
+.path{display:flex;gap:14px;align-items:center}
+.field{flex:1;height:36px;border-radius:18px;padding:0 16px;display:flex;align-items:center;font-size:13px;font-family:"Segoe UI","Microsoft YaHei UI",sans-serif;white-space:nowrap;overflow:hidden}
+.space{font-size:12px;margin:9px 4px 18px}
+.checks{display:grid;grid-template-columns:repeat(3,auto);gap:12px 26px;justify-content:start;font-size:13px}
+.ck{display:inline-flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
+.ck i{width:16px;height:16px;border-radius:4px;display:grid;place-items:center;background:linear-gradient(135deg,var(--o1),var(--o2));flex:none}
+.ck i svg{width:10px;height:10px;stroke:#fff;stroke-width:2.2;fill:none}
+.ck.off i{background:none;box-shadow:inset 0 0 0 1.5px currentColor;opacity:.45}
+.ck.off i svg{display:none}
+.ck.round i{border-radius:50%}
+.prog{position:absolute;left:0;right:0;bottom:86px;height:4px}
+.prog b{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--o1),var(--o2));border-radius:0 2px 2px 0;transition:width .25s linear}
+.status{position:absolute;bottom:40px;left:0;right:0;text-align:center;font-size:13.5px}
+.status small{display:block;font-size:11.5px;margin-top:6px;font-family:Consolas,monospace;opacity:.7}
+.pct{font-family:"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.msg{display:none}
+
+/* ---------- A 暖光 ---------- */
+.A .win{background:linear-gradient(180deg,#FFEDE2 0%,#FFF6F0 42%,#FFFFFF 78%);color:#2B2A2E}
+.A .sub,.A .foot,.A .status,.A .link{color:#8A8790}
+.A .close{color:#A3A0A8}.A .close:hover{background:rgba(0,0,0,.05)}
+.A .logo{box-shadow:0 10px 24px rgba(40,20,10,.18)}
+.A .btn.g{border-color:#E6E2DE;color:#3A383D;background:#fff}
+.A .drawer{background:#F6F4F1;box-shadow:inset 0 10px 12px -10px rgba(0,0,0,.12)}
+.A .field{background:#fff;border:1px solid #E8E4DF;color:#444}
+.A .path .link{color:#E8603C}
+.A .space{color:#9A979E}.A .checks{color:#3A383D}
+.A .prog{background:#F1ECE8}
+.A .ck.off{color:#8A8790}
+
+/* ---------- B 夜色 ---------- */
+.B .win{background:radial-gradient(ellipse 75% 60% at 50% 0%,rgba(255,106,61,.22),transparent 72%),#151517;color:#F4F2EF;box-shadow:0 14px 40px rgba(0,0,0,.3),0 0 0 1px rgba(255,255,255,.06)}
+.B .sub,.B .foot,.B .status,.B .link{color:#8D8A92}
+.B .close{color:#8D8A92}.B .close:hover{background:rgba(255,255,255,.07)}
+.B .logo{box-shadow:0 0 0 1px rgba(255,255,255,.1),0 12px 32px rgba(0,0,0,.55)}
+.B .btn.g{border-color:#37373B;color:#E6E4E1}
+.B .drawer{background:#1C1C1F;border-top:1px solid #2A2A2E}
+.B .field{background:#242428;color:#DAD8D5}
+.B .path .link{color:#FF8A5B}
+.B .space{color:#77747C}.B .checks{color:#D4D2CF}
+.B .prog{background:#2A2A2E}
+.B .ck.off{color:#8D8A92}
+
+/* ---------- C 分栏 ---------- */
+.C .win{background:linear-gradient(90deg,#1A1A1C 0 210px,#FFFFFF 210px);color:#2B2A2E}
+.C .main{display:grid;grid-template-columns:210px 1fr;grid-template-rows:1fr auto auto}
+.C .hero{grid-column:1;grid-row:1/4;margin:0;justify-content:center;background:radial-gradient(circle at 20% 100%,rgba(255,106,61,.25),transparent 60%)}
+.C .hero .logo{width:64px;height:64px;border-radius:15px;box-shadow:0 0 0 1px rgba(255,255,255,.1)}
+.C .hero .title{font-size:17px;color:#F4F2EF;margin-top:14px}
+.C .hero .sub{color:#7E7B83;font-size:12px;font-family:"Segoe UI",sans-serif}
+.C .msg{display:block;grid-column:2;grid-row:1;padding:78px 40px 0}
+.C .msg h2{margin:0;font-size:22px;font-weight:700}
+.C .msg p{margin:8px 0 0;font-size:13.5px;color:#8A8790}
+.C .actions{grid-column:2;grid-row:2;justify-self:start;margin:0 0 20px 40px}
+.C .btn{min-width:200px}.C .two .btn{min-width:130px}
+.C .foot{grid-column:2;grid-row:3;padding:0 40px 24px;color:#8A8790}
+.C .foot.c{justify-content:flex-start}
+.C .link{color:#8A8790}
+.C .close{color:#A3A0A8}.C .close:hover{background:rgba(0,0,0,.05)}
+.C .btn.g{border-color:#E6E2DE;color:#3A383D;background:#fff}
+.C .drawer{box-shadow:inset 0 1px 0 #EEEAE6}
+.C .drawer-in{padding:22px 40px 22px 250px}
+.C .checks{grid-template-columns:repeat(2,auto);color:#3A383D}
+.C .field{background:#F4F2EF;color:#444}
+.C .path .link{color:#E8603C}
+.C .space{color:#9A979E}
+.C .prog{left:250px;right:40px;bottom:150px;height:6px;border-radius:3px;overflow:hidden;background:#F1ECE8}
+.C .prog b{border-radius:3px}
+.C .status{left:250px;text-align:left;bottom:96px;color:#8A8790}
+.C .ck.off{color:#8A8790}
+</style>
+</head>
+<body>
+<header>
+  <h1>Rhine M11 安装器 · UI 方案</h1>
+  <div class="tabs" id="tabs">
+    <button data-s="A" class="on">A 暖光</button>
+    <button data-s="B">B 夜色</button>
+    <button data-s="C">C 分栏</button>
+  </div>
+</header>
+<div class="intro" id="intro"></div>
+<div class="grid" id="grid"></div>
+<script>
+const INTRO={
+A:'<b>A 暖光</b>：最接近网易云的结构。顶部一层很淡的橙色暖光渐变到白，无标题栏、无边框，只留右上角关闭。选项向下展开成灰色抽屉。浅色、安静，和 Rhine 的米白品牌色一致。',
+B:'<b>B 夜色</b>：同样的居中结构，换成深色底。Logo 本身是黑色，放在深底上更融合；顶部一团橙色光晕呼应 Logo 上的橙点。更有"音乐播放器"的氛围。',
+C:'<b>C 分栏</b>：左侧深色品牌栏固定放 Logo 和版本，右侧白底放标题、按钮和进度。信息层次更清楚，适合以后加更多提示文字（比如更新说明）。'
+};
+const X='<svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11"/></svg>';
+const CHK='<svg viewBox="0 0 10 10"><path d="M2 5.2l2 2 4-4.4"/></svg>';
+const ARR='<svg viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3"/></svg>';
+const LOGO='<svg class="logo" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="#1B1B1D"/><g fill="none" stroke="#EDEBE7" stroke-width="1.1"><path d="M22 92 L36 16 H62 C78 16 84 26 82 38 C80 50 70 56 56 56 H44 L36 92"/><path d="M28 92 L42 22 H60 C72 22 77 30 75 39 C73 48 66 51 56 51 H43"/><path d="M52 56 C60 70 62 84 62 100"/><path d="M58 56 C68 70 72 84 74 100"/><path d="M14 18 H40"/></g><circle cx="83" cy="80" r="6" fill="#FF6A3D"/></svg>';
+const ck=(t,on=true,round=false)=>`<span class="ck${on?'':' off'}${round?' round':''}"><i>${CHK}</i>${t}</span>`;
+
+function screen(s,k){
+  const C=s==='C';
+  const hero=(title,sub)=>`<div class="hero">${LOGO}<div class="title">${C?'Rhine M11':title}</div><div class="sub">${C?'v1.0.0 · Windows x64':sub}</div></div>`;
+  const msg=(h,p)=>C?`<div class="msg"><h2>${h}</h2><p>${p}</p></div>`:'';
+  const drawer=`<div class="drawer"><div class="drawer-in">
+      <div class="path"><div class="field">%LOCALAPPDATA%\\Programs\\Rhine-M11</div><button class="link">更改位置</button></div>
+      <div class="space">所需空间 186.4 MB　·　可用空间 216.2 GB</div>
+      <div class="checks">${ck('创建桌面快捷方式')}${ck('添加到开始菜单')}${ck('安装完成后启动',false)}</div>
+    </div></div>`;
+  switch(k){
+  case 'install': return {t:'安装 · 首屏（点"安装选项"展开）',h:`<div class="main">${hero('Rhine M11','')}${msg('欢迎使用 Rhine','一键安装，几秒就好。')}
+      <div class="actions"><button class="btn p">立即安装</button></div>
+      <div class="foot"><span>${C?'':'v1.0.0 · Windows x64'}</span><button class="link toggle">安装选项 ${ARR}</button></div></div>${drawer}`,open:k};
+  case 'progress': return {t:'安装 · 进度（替换现在的绿色进度条页）',h:`<div class="main">${hero('Rhine M11','正在安装，请稍候')}${msg('正在安装','正在写入应用文件，请稍候。')}
+      <div class="prog"><b data-anim></b></div>
+      <div class="status">正在安装 <span class="pct">0%</span><small>解压: Rhine-M11.exe</small></div></div>`};
+  case 'done': return {t:'安装 · 完成',h:`<div class="main">${hero('安装完成','Rhine M11 已准备就绪')}${msg('安装完成','Rhine M11 已准备就绪。')}
+      <div class="actions"><button class="btn p">打开 Rhine</button></div>
+      <div class="foot c"><button class="link">完成</button></div></div>`};
+  case 'un': return {t:'卸载 · 确认',h:`<div class="main">${hero('确定要卸载 Rhine M11 吗？','你的歌单和设置可以保留')}${msg('卸载 Rhine M11','你的歌单和设置可以保留，下次安装直接恢复。')}
+      <div class="actions two"><button class="btn g">再想想</button><button class="btn p">卸载</button></div>
+      <div class="foot c">${ck('保留我的用户数据',true,true)}</div></div>`};
+  case 'unprog': return {t:'卸载 · 进度',h:`<div class="main">${hero('正在卸载','')}${msg('正在卸载','正在移除应用文件。')}
+      <div class="prog"><b data-anim></b></div>
+      <div class="status">正在卸载 <span class="pct">0%</span><small>删除: resources\\app.asar</small></div></div>`};
+  case 'undone': return {t:'卸载 · 完成',h:`<div class="main">${hero('已卸载','感谢你使用 Rhine')}${msg('已卸载','感谢你使用 Rhine，期待再见。')}
+      <div class="actions"><button class="btn p">完成</button></div>
+      <div class="foot c"></div></div>`};
+  }
+}
+const KEYS=['install','progress','done','un','unprog','undone'];
+function render(s){
+  document.getElementById('intro').innerHTML=INTRO[s];
+  document.getElementById('grid').innerHTML=KEYS.map(k=>{const r=screen(s,k);
+    return `<div class="cell ${s}"><h3>${r.t}</h3><div class="win${k==='install'?' expandable':''}"><button class="close">${X}</button>${r.h}</div></div>`}).join('');
+  document.querySelectorAll('[data-s]').forEach(b=>b.classList.toggle('on',b.dataset.s===s));
+}
+document.addEventListener('click',e=>{
+  const tab=e.target.closest('[data-s]'); if(tab){render(tab.dataset.s);return}
+  const tg=e.target.closest('.toggle'); if(tg){tg.closest('.win').classList.toggle('open');return}
+  const c=e.target.closest('.ck'); if(c){c.classList.toggle('off')}
+});
+let p=0;
+setInterval(()=>{p=(p+0.6)%112;const v=Math.min(100,Math.round(p));
+  document.querySelectorAll('[data-anim]').forEach(b=>{b.style.width=v+'%';const pc=b.closest('.main').querySelector('.pct');if(pc)pc.textContent=v+'%'})},60);
+render('A');
+</script>
+</body>
+</html>

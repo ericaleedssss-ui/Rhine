@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Rhine M11 图标方案</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;background:#ECEAE7;color:#222}
+header{padding:20px 40px 6px}
+header h1{font-size:18px;margin:0 0 6px}
+header p{margin:0;color:#666;font-size:13.5px;line-height:1.8}
+.row{display:grid;grid-template-columns:230px 1fr;gap:24px;align-items:center;margin:18px 40px;padding:20px 24px;background:#fff;border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+.row.pick{outline:2px solid #FF6A3D}
+.name h2{font-size:15px;margin:0 0 6px}
+.name p{font-size:12.5px;color:#777;margin:0;line-height:1.7}
+.name button{margin-top:10px;border:1px solid #DDD;background:#fff;border-radius:14px;padding:4px 12px;font:inherit;font-size:12px;cursor:pointer}
+.row.pick .name button{background:#FF6A3D;color:#fff;border-color:#FF6A3D}
+.scenes{display:flex;gap:14px;align-items:stretch;flex-wrap:wrap}
+.big{width:150px;display:grid;place-items:center}
+.desk{width:210px;height:150px;border-radius:10px;position:relative;overflow:hidden;display:flex;gap:6px;align-items:flex-start;justify-content:center;padding-top:22px}
+.desk.l{background:radial-gradient(circle at 20% 30%,#C9D3F2 0,transparent 45%),radial-gradient(circle at 80% 70%,#E9D7C2 0,transparent 45%),linear-gradient(135deg,#B8C3E6,#D9D2E8 60%,#C8D9C9)}
+.desk.d{background:radial-gradient(circle at 70% 30%,#3A4A6A 0,transparent 50%),linear-gradient(135deg,#1E2433,#2C2A38 60%,#1B2A2A)}
+.di{width:64px;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);text-align:center;line-height:1.25}
+.task{width:170px;height:150px;border-radius:10px;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}
+.task.l{background:linear-gradient(135deg,#B8C3E6,#D9D2E8)}
+.task.d{background:linear-gradient(135deg,#1E2433,#2C2A38)}
+.bar{height:44px;display:flex;align-items:center;justify-content:center;gap:16px}
+.task.l .bar{background:rgba(243,243,243,.88)}
+.task.d .bar{background:rgba(32,32,32,.9)}
+.bar span{width:24px;height:24px;border-radius:5px;display:block}
+.task.l .bar span.o{background:#2A7BD4}.task.l .bar span.q{background:#1a1a1a}
+.task.d .bar span.o{background:#2A7BD4}.task.d .bar span.q{background:#e8e8e8}
+.inst{width:210px;height:150px;border-radius:10px;background:linear-gradient(180deg,#FFEDE2,#FFF6F0 45%,#fff 80%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;box-shadow:0 0 0 1px #EEE}
+.inst b{font-size:13px;color:#2B2A2E}
+.inst i{width:120px;height:24px;border-radius:12px;background:linear-gradient(90deg,#FF8A5B,#FF5A36);display:block}
+.sizes{display:flex;flex-direction:column;justify-content:center;gap:8px;padding:0 6px}
+.sizes div{display:flex;align-items:flex-end;gap:10px}
+.sizes .dk{background:#202020;padding:6px 8px;border-radius:6px}
+.lbl{font-size:11px;color:#999;margin-top:6px;text-align:center}
+.cap{display:flex;flex-direction:column;align-items:center}
+svg{display:block}
+</style>
+</head>
+<body>
+<header>
+  <h1>Rhine M11 图标方案</h1>
+  <p>每一行是一种图标，从左到右依次是：大图、浅色壁纸桌面、深色壁纸桌面、浅色任务栏、深色任务栏、安装器 A 方案首屏、小尺寸（32 / 24 / 16px，分别放在浅底和深底上）。<br>
+  第一行是现在的图标（细线条），作为参照。方案 1–4 的 R 全部改成粗线条，在 16–24px 的小尺寸下也能认出来。点「选这个」可以给那一行加上标记。</p>
+</header>
+<div id="list"></div>
+<script>
+// R 字形：斜体竖笔 + 字碗 + 斜腿，100×100 坐标
+const R_PATH='M31 80 L41 22 H59 C72 22 78 30 76 39 C74 49 66 53 55 53 H37 M54 53 L66 80';
+const V=[
+ {id:'now',name:'现状',desc:'黑底、细线条 R、橙点。在桌面上又暗又重，16–24px 时线条几乎看不见。',
+  bg:'#1B1B1D',r:'#EDEBE7',w:2.2,dot:'#FF6A3D',thin:true},
+ {id:'cream',name:'方案 1 · 米白',desc:'米白底、深色粗线 R、橙点。和安装器暖光底色、Cloudy 的图标是同一个调子，最温和。',
+  bg:'url(#gCream)',r:'#1F1D1C',w:9,dot:'#FF6A3D'},
+ {id:'orange',name:'方案 2 · 橙色',desc:'用安装按钮的橙色渐变当底、白色 R、米白点。桌面上最显眼，品牌色最强。',
+  bg:'url(#gOrange)',r:'#FFFFFF',w:9,dot:'#FFE9DC'},
+ {id:'white',name:'方案 3 · 白底橙 R',desc:'纯白底、橙色渐变 R、深色点。最干净，接近网易云、QQ 那类白底图标；深色任务栏上也清楚。',
+  bg:'#FFFFFF',r:'url(#gOrangeStroke)',w:9.5,dot:'#1F1D1C',border:true},
+ {id:'warm',name:'方案 4 · 暖深灰',desc:'保留深色，但从纯黑改成带暖调的深灰渐变，R 改成米白粗线。如果想保留原来的感觉，这个改动最小。',
+  bg:'url(#gWarm)',r:'#F6EFE6',w:8.5,dot:'#FF6A3D'}
+];
+const DEFS=`<defs>
+<linearGradient id="gCream" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF8F0"/><stop offset="1" stop-color="#F3E8DA"/></linearGradient>
+<linearGradient id="gOrange" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF9466"/><stop offset="1" stop-color="#FF5233"/></linearGradient>
+<linearGradient id="gOrangeStroke" gradientUnits="userSpaceOnUse" x1="30" y1="20" x2="76" y2="82"><stop offset="0" stop-color="#FF8A5B"/><stop offset="1" stop-color="#FF4F30"/></linearGradient>
+<linearGradient id="gWarm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A3431"/><stop offset="1" stop-color="#24201E"/></linearGradient>
+</defs>`;
+function icon(v,size){
+  // 小尺寸再加粗一点，模拟按尺寸单独出图
+  let w=v.w; if(!v.thin&&size<=24) w+=2;
+  const R=v.thin
+    ? `<path d="M22 92 L36 16 H62 C78 16 84 26 82 38 C80 50 70 56 56 56 H44 L36 92 M52 56 C60 70 62 84 62 100 M14 18 H40" fill="none" stroke="${v.r}" stroke-width="${size<40?3:1.4}"/>`
+    : `<path d="${R_PATH}" fill="none" stroke="${v.r}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const dotR=v.thin?6:(size<=24?8:7);
+  return `<svg width="${size}" height="${size}" viewBox="0 0 100 100">${DEFS}
+    <rect width="100" height="100" rx="22" fill="${v.bg}"/>
+    ${v.border?'<rect x=".75" y=".75" width="98.5" height="98.5" rx="21.5" fill="none" stroke="#000" stroke-opacity=".08" stroke-width="1.5"/>':''}
+    ${R}<circle cx="${v.thin?83:82}" cy="${v.thin?80:79}" r="${dotR}" fill="${v.dot}"/></svg>`;
+}
+const fake=(c)=>`<svg width="48" height="48" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="${c}"/></svg>`;
+function row(v){
+  const desk=c=>`<div class="desk ${c}">
+      <div class="di">${fake('#F3E3D3')}Cloudy</div>
+      <div class="di">${icon(v,48)}Rhine M11</div>
+      <div class="di">${fake('#1a1a1a')}Logicool G HUB</div></div>`;
+  const task=c=>`<div class="task ${c}"><div class="bar"><span class="o"></span><span class="q"></span>${icon(v,24)}</div></div>`;
+  return `<div class="row" data-id="${v.id}">
+    <div class="name"><h2>${v.name}</h2><p>${v.desc}</p>${v.id==='now'?'':'<button>选这个</button>'}</div>
+    <div class="scenes">
+      <div class="cap"><div class="big">${icon(v,128)}</div><div class="lbl">128px</div></div>
+      <div class="cap">${desk('l')}<div class="lbl">浅色壁纸</div></div>
+      <div class="cap">${desk('d')}<div class="lbl">深色壁纸</div></div>
+      <div class="cap">${task('l')}<div class="lbl">浅色任务栏</div></div>
+      <div class="cap">${task('d')}<div class="lbl">深色任务栏</div></div>
+      <div class="cap"><div class="inst">${icon(v,56)}<b>Rhine M11</b><i></i></div><div class="lbl">安装器首屏</div></div>
+      <div class="cap"><div class="sizes">
+        <div>${icon(v,32)}${icon(v,24)}${icon(v,16)}</div>
+        <div class="dk">${icon(v,32)}${icon(v,24)}${icon(v,16)}</div></div><div class="lbl">32 / 24 / 16px</div></div>
+    </div></div>`;
+}
+document.getElementById('list').innerHTML=V.map(row).join('');
+document.addEventListener('click',e=>{const b=e.target.closest('.name button');if(!b)return;
+  const r=b.closest('.row');const was=r.classList.contains('pick');
+  document.querySelectorAll('.row').forEach(x=>x.classList.remove('pick'));if(!was)r.classList.add('pick')});
+</script>
+</body>
+</html>
