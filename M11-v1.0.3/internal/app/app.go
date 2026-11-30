@@ -206,10 +206,7 @@ type app struct {
 	support           supportState
 	npPane            int     // paneLyrics, paneQueue, paneStage, paneComments, paneProgram or paneCaptions
 	npPaneTop         float32 // how far the cover beside the pane starts below its top
-	lyricScroll       ui.ScrollState
-	lyricGlide        lyricGlide
-	lyricAt           int
-	lyricTrack        int64
+	timedLyrics       timedLyricsState
 	queueList         ui.ListState
 	queueAt           int             // the row of the queue pane last scrolled to, -1 while it is hidden
 	loginKnown        *bool           // whether the app starts at login, once asked
@@ -419,19 +416,19 @@ func Run() error {
 	}
 	importDir, downloadDir := legacyImportArgs(os.Args[1:])
 	a := &app{
-		playlists:  map[int64]*netease.Playlist{},
-		loadingPl:  map[int64]bool{},
-		plErr:      map[int64]string{},
-		artists:    map[int64]*artistData{},
-		albums:     map[int64]*albumData{},
-		users:      map[int64]*userData{},
-		podcasts:   map[int64]*podcastData{},
-		podcastTab: &podcastTab{},
-		searches:   map[route]*searchData{},
-		lyricAt:    -1,
-		queueAt:    -1,
-		cacheUsed:  -1,
-		otherUsed:  -1,
+		playlists:   map[int64]*netease.Playlist{},
+		loadingPl:   map[int64]bool{},
+		plErr:       map[int64]string{},
+		artists:     map[int64]*artistData{},
+		albums:      map[int64]*albumData{},
+		users:       map[int64]*userData{},
+		podcasts:    map[int64]*podcastData{},
+		podcastTab:  &podcastTab{},
+		searches:    map[route]*searchData{},
+		timedLyrics: timedLyricsState{at: -1},
+		queueAt:     -1,
+		cacheUsed:   -1,
+		otherUsed:   -1,
 	}
 	// One Rhine at a time: launched again, it shows the window of the one
 	// running, from the tray too, and goes. An update starts the new

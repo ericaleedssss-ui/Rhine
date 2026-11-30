@@ -170,7 +170,7 @@ func (a *app) lyricsChanged(t netease.Track) {
 	}
 	a.pl.InvalidateNextLyrics(func(next netease.Track) bool { return ownLyricsKey(next) == key })
 	if cur := a.pl.Current(); cur != nil && ownLyricsKey(*cur) == key {
-		a.lyricAt = -2
+		a.timedLyrics.reanchor()
 		a.pl.ReloadLyrics()
 	}
 }
