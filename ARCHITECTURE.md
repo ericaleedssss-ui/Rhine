@@ -58,7 +58,7 @@ wordlyrics → lyrics
 
 ## 第二轮交接
 
-分支 `refactor/architecture-governance`，从第一轮 `032b417` 接续；本轮范围已收尾。不改发布版、底层框架、动效参数、用户数据格式；无新安装/手测包。
+分支 `refactor/architecture-governance`，从第一轮 `032b417` 接续；本轮不再扩大重构范围。不改发布版、底层框架、动效参数或用户数据格式；手测用独立便携候选，不做安装包。
 
 | 独立提交 | 范围与验证 |
 | --- | --- |
@@ -67,8 +67,9 @@ wordlyrics → lyrics
 | `82c4559` 旧迁移 | 全平台引用检索后删除无生产入口的 `moveOldData` / `copyFormerData` 链和仅测这段死代码的用例。现行 `settings.migrate` 和 `import_rhine.go` 未改，关联验证通过。 |
 | `c164623` 侧栏 | 旧渲染链只保留为 `legacy_sidebar_fixture_test.go`，不再编入生产；去掉只写不读的 `sideEdge`。现用侧栏和共享菜单不改；侧栏/托盘定向验证仅旧 fixture 的 `TestSidebarPlaylistCollapse/mine`、`/saved` 失败，与 `QA/cloudy141-complete/baseline.log` 一致。 |
 
-- **最终整体验证（2026-11-30，Windows）**：用 `release.mod` / `mygo_noinspector`，隔离用户目录，未开启 `LIVE` / `NM_FRAMES`。`go test ./... -count=1 -timeout=180s` 只跑一次：12 个包通过，`internal/app` 未通过。`TestHomeDiscoveryRotationSleepsAndWakes` 的 120 次空闲刷新与既有基线一致；随后在 `TestListeningFrameLifecycle` 运行时触及整包 180 秒超时，后续用例未完成。第一轮在同模块的 `TestListeningEntriesAndReturn/chip` 也有整包超时，但本次不是同一用例，未单跑溯源，不能确认有无新增问题。
-- **构建**：`go build -modfile=release.mod -tags=mygo_noinspector ./...` 成功；未启动实机或测新帧率。后续按 [CODEMAP.md](CODEMAP.md) 定位，不为本次治理追加试验；若专门治理测试耗时，先用第一轮分支对照 `listening_test.go`，避免先改断言或动效。
+- **最终整体验证（2026-11-30，Windows）**：用 `release.mod` / `mygo_noinspector`，隔离用户目录，未开启 `LIVE` / `NM_FRAMES`。`go test ./... -count=1 -timeout=180s` 只跑一次：12 个包通过，`internal/app` 未通过。`TestHomeDiscoveryRotationSleepsAndWakes` 的 120 次空闲刷新与既有基线一致；随后在 `TestListeningFrameLifecycle` 执行约 17 秒时触及整包 180 秒上限，后续用例未完成。
+- **超时复核**：同机、同正式配置，各单跑一次 `-run '^TestListeningFrameLifecycle$' -count=1 -timeout=90s`。第二轮 `557b9ad` 通过（22.60 秒，带 CPU 采样），第一轮 `032b417` 通过（23.27 秒，用 Go overlay 还原本轮修改过的 20 个 Go 文件）。该用例直接驱动在听图谱，不经过重构的歌词、侧栏或弹窗入口。`ui.NewTester.Advance` 会求值动画期间到期的帧，约 85% 的 CPU 样本累计在软件光栅化的 shader 解释器 `Program.Color` 路径。全量套件的剩余预算比该用例正常耗时短；未发现第二轮引入该超时的证据。这不是实机掉帧数据，也不代表其余用例已通过。
+- **构建与交付**：正式配置 `go build … ./...` 已通过。手测候选从同一治理分支构建，隔离名称、文件关联、默认下载目录和 MCP 管道，不接正式更新源；不修改分支产品代码。未重复跑全量测试，也没有新的实机帧率结论。
 
 ## 后续治理（随功能需求介入）
 
