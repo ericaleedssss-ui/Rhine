@@ -1,0 +1,24 @@
+# Rhine M11 源码导航
+
+先按需求选一行，读入口、状态归属和对应测试；涉及交接的模块才向下一层追。下表文件名默认相对 `M11-v1.0.3/internal/app/`；`internal/` 或 `cmd/` 路径相对应用目录。目录关系和状态契约见 [ARCHITECTURE.md](ARCHITECTURE.md)，命令见 [应用 AGENTS.md](M11-v1.0.3/AGENTS.md)。
+
+| 要改什么 | 首读入口、状态和必要依赖 | 定向验证 |
+| --- | --- | --- |
+| 启动、路由、窗口、托盘 | `app.go`：`Run`、`post`、`redraw`；`ui_main.go`：`view`、`content`、`open`、`show`。`app` 持有路由、滚动恢复和窗口；窗口状态同步查 `ui_notch.go:syncWindows`、`window_motion.go`，托盘入口 `ui_tray.go:toggleTrayPopup`。 | `window_motion_test.go:TestWindowMotionSettlesInput`；按需求补查导航或托盘测试。 |
+| 首页模块、推荐、周谱 | `ui_pages.go:homePage` → `ui_home_rhine.go:rhineHomeLead/rhineHomeRecent/rhineHomePlaylists`。数据加载及账号重置在 `home_sections.go`，推荐起播在 `home_discovery_playback.go`；周谱查询/发布在 `home_week.go:homeScoreForView/publishHomeScore`，绘制在 `ui_home_week.go` / `ui_home_guest_score.go`，账本在 `listen_log.go`。 | `home_discovery_test.go`、`home_week_test.go`；查目标入口的行为测试，跑帧预算时留意 [已知基线](ARCHITECTURE.md#第二轮交接)。 |
+| 登录票、落音符、账号换代 | `ui_home_login.go` + `ui_home_admission.go` 持有首页票据的入场状态；`ui_home_score_drop.go:scoreDrop` 管落音符时钟。不从动画代码改账号；真实切换入口是 `ui_account.go:signedIn`，`internal/accountscope` 管账号世代及取消信号。 | `home_admission_perf_test.go:TestHomeAdmissionSwapRepaintsWithoutRebuilding`、`ui_home_login_test.go`；改账号再跑 `internal/accountscope` 及相关晚回用例。 |
+| 播放详情、控件、展开和合拢 | `ui_nowplaying.go:nowPlayingLayer/nowPlayingBody/choosePane` 持有详情层挂载和页签选择；控件在 `ui_np_controls.go`，静置节奏在 `np_calm.go`，封面飞行动画在 `ui_expand.go:coverFlightView`，背景在 `backdrop.go`。播放数据从 `internal/player` 读。 | `perf_test.go:TestNowPlayingFrameBudget/TestNowPlayingTabSettles`；按改动跑详情里的控件交互。 |
+| 当前侧栏、固定/悬浮、导航飞行 | `ui_collection_sidebar.go:sidebar` 是当前入口；`side_interaction.go:sideTogglePin/sideObserve/sideBodyInset` 管交互和占位；`ui_sidebar_nav.go` 管捕获和飞行，`ui_sidebar_covers.go:sideList` 管封面列表，偏好在 `side_custom.go`。天气刷新单独看 `sidebar_weather.go`。`legacy_sidebar_fixture_test.go` 不是现行 UI。 | `ui_collection_sidebar_test.go`、`ui_sidebar_nav_test.go`、`ui_sidebar_ticket_test.go`、`sidebar_hold_perf_test.go`；天气看 `sidebar_weather_test.go`。 |
+| 歌词、字幕、舞台/桌面歌词 | `ui_lyrics_timed.go:lyricsPane/timedLines` 与 `ui_captions.go:captionsPane` 共用 `timedLyricsState`（视口、拖动和滑移）；筛选缓存 `lyrics_shown.go:shownLyrics`，用户歌词更新 `own_lyrics.go:lyricsChanged`。解析走 `internal/lyrics` / `wordlyrics`，字幕任务在 `captions.go`；`ui_stage.go`、`desk_fly.go` / `desk_watch.go` 不共用详情视口。 | `ui_lyrics_timed_test.go:TestTimedLyricsViewportLifetime`、`lyrics_settings_test.go`、`captions_test.go` / `captions_worker_test.go`；桌面/舞台只在改动对应入口时验证。 |
+| 设置、字体、用户数据 | `ui_settings.go:openSettingsAt/settingsPanel` → `ui_settings_pages.go`；`settings.go` 拥有数据、兼容迁移和保存，`settings_fonts.go` 管字体偏好。旧 Rhine 输入走 `import_rhine.go`，不是已删除的上游旧目录迁移。 | `settings_alignment_test.go`、`settings_test.go`；涉及歌词设置或旧数据，补对应 `lyrics_settings_test.go` / `import_rhine_test.go`。 |
+| 起播、队列、FM/播客、私信 | `play_request.go` 是应用级起播入口；`internal/playintent` 管起播意图，`internal/player` 管队列、媒体和音频设备。电台/播客：`ui_radio.go` / `ui_podcast.go`；私信：`private_messages.go` / `private_inbox.go`，额外检查会话和面板有效性。 | `play_request_test.go`、`internal/playintent`、`internal/player`；改来源时优先跑对应的晚回/切换行为。 |
+| 下载、媒体库、云盘、识曲 | `downloads.go` / `ui_download_*` 用 `internal/download` 的索引和文件元数据；`ui_local_library.go` / `local_match.go` 管本地视图；`ui_cloud.go` / `cloud_upload.go` 管账号云盘与上传。公共删除按钮不共享删除任务。识曲入口 `ui_recognition.go`，本机记录 `recognition_history.go`、服务 `internal/recognition`。 | `download_delete_test.go`、`cloudy141_followup_test.go:TestCloudy141CloudDeleteConfirmation`、`cloud_upload_test.go`、`internal/download`；涉及请求查 `internal/netease`，涉及识曲查 `recognition*test.go` / `internal/recognition`。 |
+| 公共弹窗、菜单、封面、动画 | `ui_dialog_kit.go`（含 `deleteDialogFooter`）、`ui_expand.go:dialogProgress`、`menu.go`、`motion_kit.go`。封面入口 `ui_kit.go:coverBitmap`，内存状态 `artwork.go:artCache`，磁盘层 `art_disk.go`；空闲回收在 `view_memory.go` / `cache_trim.go`。 | 用现有调用方的事件/帧预算验证交互；封面缓存看 `artwork_test.go`。 |
+| 平台、自动化、正式构建 | 系统专用入口沿现有 `*_windows.go` / `*_other.go`；自动化 `automation*.go` → `internal/automationpipe` ↔ `cmd/rhine-mcp`。`release.mod` 使用同级 MyGo fork；构建/签名入口见 [构建说明](M11-v1.0.3/BUILD-WINDOWS.md) / [发布说明](M11-v1.0.3/RELEASING.md)。 | 自动化改动跑关联 `internal/app`、`internal/automationpipe` / `cmd/rhine-mcp`；只有涉及框架或安装契约才读并验证对应工程。 |
+
+## 改动前先确认的性能契约
+
+- **首页**：入场翻票冻结 `homeAdmission.faces` 位图，`c.After` 只在阶段边界唤醒视图，翻转 Painter 局部最高 120 Hz；音符 Painter 最高 60 Hz，未到下一段用 `p.After`。不能换成全窗逐帧重建，也不要把局部上限当实测帧率。
+- **详情和窗口**：`npPageBackground` / `npSettle` 区分背景过渡和页面挂载阶段。保留窗口同步、原生窗口运动及输入恢复的顺序。侧栏同时保留内容占位、视觉位移和输入命中；固定与悬浮不能只看截图判断等价。
+- **歌词**：保留下一行的定时唤醒、手势后短暂停跟随、弹簧轨迹和逐字高亮。平面逐行淡化与透视位图边缘渐变不是同一渲染策略；不要把平面歌词换成整视口位图，缩放时重建成本高。
+- **封面与异步**：先复用已有缓存的并发去重、屏幕驻留、回退和 LRU，保留忙时回收保护；不把头像、动贴与封面混进同一生命周期。异步结果回到 `app.post` 后按账号、任务、视图或播放选择各自验收，取消不能代替验收。
