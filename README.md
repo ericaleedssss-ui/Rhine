@@ -13,6 +13,7 @@ Rhine M11 是基于 Cloudy 和 MyGo 的 Windows 网易云音乐客户端。当�
 ## 源码与构建
 
 - [应用源码](M11-v1.0.3)和 [Windows 构建说明](M11-v1.0.3/BUILD-WINDOWS.md)
+- [架构与维护指南](ARCHITECTURE.md) · [开发约定](AGENTS.md)
 - [配套 MyGo 源码](mygo-v1.0.0-brand)
 - [暖光安装器源码与构建说明](M11-v1.0.3-warm-installer)
 

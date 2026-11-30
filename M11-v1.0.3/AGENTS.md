@@ -37,10 +37,13 @@ From this application directory, use Go matching `release.mod` and set `GOWORK=o
 
 ```powershell
 go test '-modfile=release.mod' '-tags=mygo_noinspector' ./internal/app -run '<directly affected tests>'
+# Final integration pass, not after every edit:
+go test '-modfile=release.mod' '-tags=mygo_noinspector' ./... -count=1 -timeout 120s
 go build '-modfile=release.mod' '-tags=mygo_noinspector' ./...
 ```
 
 - Start with the owning package or feature files listed in the architecture map. Use feature methods/commands and avoid writing another feature's fields.
 - Keep feature I/O out of the paint path; apply background results through `app.post`. Check the relevant lifetime (account, view, task or playback selection) before applying a response.
 - Use temp directories and fakes for persistence, network, capture and playback effects. Preserve existing file formats, permissions, and migration rules unless the task explicitly changes them.
-- Reuse the existing dialog, paint and motion primitives; keep idle views idle. Don't run an installed build against the user's live profile just to verify an internal refactor.
+- Reuse the existing dialog, paint and motion primitives; keep idle views idle. Treat current timing, easing, rendering, refresh rates and interaction as contracts, not incidental details. Don't run an installed build against the user's live profile just to verify an internal refactor.
+- For a whole-app test on Windows, use temporary `APPDATA`, `LOCALAPPDATA` and `USERPROFILE` for the test process; resolve and reuse the existing `GOCACHE` and `GOMODCACHE` before changing those variables. Clean only the verified temporary test profile afterward.
