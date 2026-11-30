@@ -2,7 +2,7 @@
   "name": "RHINE",
   "identifier": "io.github.rhine.music",
   "slug": "rhine",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "out": "build",
   "updates": {
     "github": "ericaleedssss-ui/smtc-cover-fix",
