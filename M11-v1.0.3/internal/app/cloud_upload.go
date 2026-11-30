@@ -107,7 +107,7 @@ func (a *app) pickUploads() {
 		a.redraw()
 		return
 	}
-	win, account := a.win, a.accountGen
+	win, account := a.win, a.accountScope.Current()
 	go func() {
 		paths, err := chooseUploadFiles(win)
 		if err != nil || len(paths) == 0 {
@@ -128,7 +128,7 @@ func (a *app) pickUploads() {
 			items = append(items, u)
 		}
 		a.post(func() {
-			if account == a.accountGen && a.profile != nil {
+			if account == a.accountScope.Current() && a.profile != nil {
 				a.queueUploads(items, skipped)
 			}
 		})

@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo/ui"
+	"netease-music-mygo/internal/accountscope"
 	"netease-music-mygo/internal/netease"
 	"time"
 )
@@ -206,7 +207,7 @@ func (a *app) loadHomeDaily() {
 		return
 	}
 	s.dailyLoading, s.dailyErr = true, ""
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	fetch := homeDailySongs
 	go func() {
 		songs, err := fetch()
@@ -214,8 +215,8 @@ func (a *app) loadHomeDaily() {
 	}()
 }
 
-func (a *app) homeDailyAnswered(gen int, songs []netease.Track, err error) {
-	if gen != a.accountGen {
+func (a *app) homeDailyAnswered(gen accountscope.Token, songs []netease.Track, err error) {
+	if gen != a.accountScope.Current() {
 		return
 	}
 	s := &a.homeSections
@@ -232,11 +233,11 @@ func readHomeSection[T any](a *app, section *homeSection[T], fetch func() ([]T, 
 		return
 	}
 	section.loading, section.err = true, ""
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		items, err := fetch()
 		a.post(func() {
-			if gen != a.accountGen {
+			if gen != a.accountScope.Current() {
 				return
 			}
 			section.loading = false
@@ -259,11 +260,11 @@ func (a *app) loadHomeModes() {
 		return
 	}
 	s.modes.loading, s.modes.err = true, ""
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		items, err := netease.RadarPlaylists()
 		a.post(func() {
-			if gen != a.accountGen {
+			if gen != a.accountScope.Current() {
 				return
 			}
 			s.modes.loading = false

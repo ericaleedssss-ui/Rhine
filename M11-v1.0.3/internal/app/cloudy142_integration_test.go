@@ -13,17 +13,17 @@ import (
 // A failed refresh after changing sessions must not keep the previous listener's daily songs.
 func TestHomeAccountDropsPriorDaily(t *testing.T) {
 	a := newTestApp()
-	old := a.accountGen
+	old := a.accountScope.Current()
 	a.daily = []netease.Track{{ID: 42}}
 	a.featured = []netease.Playlist{{ID: 43}}
-	a.nextLogin()
+	a.accountScope.Advance()
 	a.resetHomeForAccount()
 	a.homeDailyAnswered(old, []netease.Track{{ID: 99}}, nil)
-	a.homeDailyAnswered(a.accountGen, nil, errors.New("offline"))
+	a.homeDailyAnswered(a.accountScope.Current(), nil, errors.New("offline"))
 	if len(a.daily) != 0 || len(a.featured) != 0 || a.homeSections.dailyErr == "" {
 		t.Fatalf("previous recommendations remained: songs=%v, lists=%v", a.daily, a.featured)
 	}
-	a.homeDailyAnswered(a.accountGen, []netease.Track{{ID: 7}}, nil)
+	a.homeDailyAnswered(a.accountScope.Current(), []netease.Track{{ID: 7}}, nil)
 	if len(a.daily) != 1 || a.daily[0].ID != 7 {
 		t.Fatalf("current recommendations: %v", a.daily)
 	}

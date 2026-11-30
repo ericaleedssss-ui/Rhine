@@ -46,11 +46,11 @@ func (a *app) askRedCount(id int64) *redCountState {
 		return s
 	}
 	s.busy, s.at = true, time.Now()
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		value, err := fetchRedCount(id)
 		a.post(func() {
-			if gen != a.accountGen || a.redCounts[id] != s {
+			if gen != a.accountScope.Current() || a.redCounts[id] != s {
 				return
 			}
 			a.redCountAnswered(id, s, value, err)

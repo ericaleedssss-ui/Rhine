@@ -273,7 +273,7 @@ func TestPrivateMessagesComposerKeys(t *testing.T) {
 	if chat.draft != "继续输入" || len(chat.outgoing) != 1 {
 		t.Fatal("in-flight Enter changed the draft or sent again")
 	}
-	a.privateSendAnswered(a.accountGen, a.dm.epoch, 90002, chat.outgoing[0].key, errors.New("offline"))
+	a.privateSendAnswered(a.accountScope.Current(), a.dm.epoch, 90002, chat.outgoing[0].key, errors.New("offline"))
 	tt.Frame()
 	if chat.draft != "继续输入" || !chat.outgoing[0].failed {
 		t.Fatal("failure lost new input or the local failed message")
@@ -289,7 +289,7 @@ func TestPrivateMessagesComposerKeys(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("button did not send")
 	}
-	a.privateSendAnswered(a.accountGen, a.dm.epoch, 90002, chat.outgoing[1].key, nil)
+	a.privateSendAnswered(a.accountScope.Current(), a.dm.epoch, 90002, chat.outgoing[1].key, nil)
 	tt.Type("  ")
 	tt.Key(0, ui.KeyEnter)
 	if chat.draft != "  " || chat.sending || len(chat.outgoing) != 2 || !tt.Focused("私信内容") {
@@ -343,11 +343,11 @@ func TestPrivateMessagesSwitchAndSend(t *testing.T) {
 	default:
 	}
 	chat := a.dm.chats[90002]
-	a.privateSendAnswered(a.accountGen, a.dm.epoch, 90002, chat.outgoing[0].key, errors.New("offline"))
+	a.privateSendAnswered(a.accountScope.Current(), a.dm.epoch, 90002, chat.outgoing[0].key, errors.New("offline"))
 	if chat.draft != "" || chat.sending || !chat.outgoing[0].failed {
 		t.Fatal("failed send lost its local text or stayed busy")
 	}
-	a.privateSendAnswered(a.accountGen, a.dm.epoch, 90002, chat.outgoing[0].key, nil)
+	a.privateSendAnswered(a.accountScope.Current(), a.dm.epoch, 90002, chat.outgoing[0].key, nil)
 	if chat.draft != "" || a.dm.chats[90003].draft != "另一份草稿" {
 		t.Fatal("acknowledgement cleared the wrong draft")
 	}
@@ -361,7 +361,7 @@ func TestPrivateMessagesRejected250KeepsMessage(t *testing.T) {
 	chat := a.dm.chats[90002]
 	out := chat.addOutgoing("synthetic draft", time.UnixMilli(100), 90001)
 	chat.sending, chat.activeOutgoing = true, out
-	a.privateSendAnswered(a.accountGen, a.dm.epoch, 90002, out.key, &netease.PrivateMessageStatusError{Code: 250})
+	a.privateSendAnswered(a.accountScope.Current(), a.dm.epoch, 90002, out.key, &netease.PrivateMessageStatusError{Code: 250})
 	if out.confirmed != nil || chat.sending || !chat.loaded || !out.failed || !strings.Contains(out.detail, "250") || !strings.Contains(out.detail, "服务器拒绝") {
 		t.Fatal("250 lost draft, acknowledged delivery or misclassified failure")
 	}
@@ -377,7 +377,7 @@ func TestPrivateMessagesStaleAndPagination(t *testing.T) {
 	a, _ := privateTestApp(t)
 	a.openPrivateMessages(nil)
 	a.dm.selected = 90003
-	account, epoch := a.accountGen, a.dm.epoch
+	account, epoch := a.accountScope.Current(), a.dm.epoch
 	m1 := netease.PrivateMessage{ID: 1, Time: 100, Raw: `{"type":1,"msg":"虚构旧消息"}`}
 	m2 := netease.PrivateMessage{ID: 2, Time: 200, Raw: `{"type":1,"msg":"虚构新消息"}`}
 	page := netease.PrivateHistoryPage{Items: []netease.PrivateMessage{m2, m1}, More: true, Before: 100}
@@ -404,7 +404,7 @@ func TestPrivateMessagesStaleAndPagination(t *testing.T) {
 	if chat.draft != "待确认" || !out.failed || out.confirmed != nil {
 		t.Fatal("closed request cleared pending input")
 	}
-	a.accountGen++
+	a.accountScope.Advance()
 	a.resetPrivateMessages()
 	a.privateContactsAnswered(account, epoch, 0, netease.PrivateConversationPage{Items: []netease.PrivateConversation{{User: netease.MessageUser{UserID: 90004}}}}, nil)
 	if len(a.dm.contacts) != 0 || len(a.dm.chats) != 0 || a.dm.open {

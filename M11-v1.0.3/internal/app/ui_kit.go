@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/accountscope"
 	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/player"
 )
@@ -186,17 +187,17 @@ func paintedPillButton(c *ui.Context, icon *ui.SVG, label string, paint pillPain
 }
 
 type trackCoverKey struct {
-	account int
+	account accountscope.Token
 	id      int64
 	local   string
 }
 
 func (a *app) trackCoverIdentity(tr *netease.Track) any {
 	if tr.ID != 0 {
-		return trackCoverKey{account: a.accountGen, id: tr.ID}
+		return trackCoverKey{account: a.accountScope.Current(), id: tr.ID}
 	}
 	if tr.LocalPath != "" {
-		return trackCoverKey{account: a.accountGen, local: tr.LocalPath}
+		return trackCoverKey{account: a.accountScope.Current(), local: tr.LocalPath}
 	}
 	return nil
 }

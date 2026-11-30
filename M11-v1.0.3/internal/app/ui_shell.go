@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/accountscope"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -283,7 +284,7 @@ type shellAccountState struct {
 	captionHideAt                 time.Time
 	revealAt, leaveAt             time.Time
 	overAvatar, pinned, switching bool
-	detailsGen                    int
+	detailsGen                    accountscope.Token
 	detailsRequested              bool
 	level                         netease.AccountLevel
 	member                        netease.AccountMembership
@@ -371,20 +372,20 @@ func (a *app) shellWindowControls(c *ui.Context, hotZone, avatar ui.Element, u f
 
 func (a *app) loadAccountPanelDetails() {
 	state := &a.accountPanel
-	if state.detailsGen != a.accountGen {
-		state.detailsGen, state.detailsRequested = a.accountGen, false
+	if state.detailsGen != a.accountScope.Current() {
+		state.detailsGen, state.detailsRequested = a.accountScope.Current(), false
 		state.level = netease.AccountLevel{}
 	}
 	if state.detailsRequested || a.win == nil {
 		return
 	}
 	state.detailsRequested = true
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		level, err := netease.ReadAccountLevel()
 		if err == nil {
 			a.post(func() {
-				if a.accountGen == gen {
+				if a.accountScope.Current() == gen {
 					a.accountPanel.level = level
 				}
 			})
@@ -713,11 +714,11 @@ func (a *app) shellAccountSwitch(c *ui.Context) {
 				}
 				a.login.gen++
 				a.signedIn(nil)
-				gen := a.accountGen
+				gen := a.accountScope.Current()
 				go func() {
 					netease.Logout()
 					a.post(func() {
-						if a.accountGen == gen {
+						if a.accountScope.Current() == gen {
 							a.openLogin()
 						}
 					})

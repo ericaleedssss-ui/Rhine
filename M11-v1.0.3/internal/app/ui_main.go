@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/accountscope"
 	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/player"
 )
@@ -651,11 +652,11 @@ func (a *app) loadHomeFeatured() {
 		return
 	}
 	a.homeLoading, a.homeErr = true, ""
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		featured, err := netease.FeaturedPlaylists(30)
 		a.post(func() {
-			if gen != a.accountGen {
+			if gen != a.accountScope.Current() {
 				return
 			}
 			a.homeLoading = false
@@ -674,11 +675,11 @@ func (a *app) loadHomeChartCatalog() {
 		return
 	}
 	s.catalogLoading, s.err = true, ""
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		charts, err := netease.Charts()
 		a.post(func() {
-			if gen != a.accountGen {
+			if gen != a.accountScope.Current() {
 				return
 			}
 			s.catalogLoading = false
@@ -729,7 +730,7 @@ func (a *app) loadPlaylist(id int64, thenPlay bool) {
 	}
 	a.loadingPl[id] = true
 	delete(a.plErr, id)
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		pl, err := netease.PlaylistDetail(id)
 		a.post(func() { a.playlistAnswered(gen, id, pl, err) })
@@ -746,8 +747,8 @@ func firstPlayable(tracks []netease.Track) int {
 }
 
 // playlistAnswered applies a reply only to the login that requested it.
-func (a *app) playlistAnswered(gen int, id int64, pl *netease.Playlist, err error) {
-	if gen != a.accountGen {
+func (a *app) playlistAnswered(gen accountscope.Token, id int64, pl *netease.Playlist, err error) {
+	if gen != a.accountScope.Current() {
 		return
 	}
 	delete(a.loadingPl, id)

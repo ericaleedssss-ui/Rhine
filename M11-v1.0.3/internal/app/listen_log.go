@@ -400,7 +400,7 @@ func (a *app) syncListening(force bool) {
 	state.loading, state.err = true, ""
 	a.keepHomeScorePlays(l.plays, nil, now)
 	a.publishHomeScore(now)
-	uid, gen := l.uid, a.accountGen
+	uid, gen := l.uid, a.accountScope.Current()
 	a.syncHomeScoreRank(uid, gen)
 	if l.syncTimer != nil {
 		l.syncTimer.Stop()
@@ -409,7 +409,7 @@ func (a *app) syncListening(force bool) {
 	go func() {
 		recent, err := recentPlaysFor()
 		a.post(func() {
-			if gen == a.accountGen && a.listen.uid == uid {
+			if gen == a.accountScope.Current() && a.listen.uid == uid {
 				a.finishListeningSync(recent, err, time.Now())
 			}
 		})
@@ -420,10 +420,10 @@ func (a *app) finishListeningSync(recent []netease.Play, err error, now time.Tim
 	l := &a.listen
 	l.syncing = false
 	if a.win != nil {
-		gen := a.accountGen
+		gen := a.accountScope.Current()
 		l.syncTimer = time.AfterFunc(listenSyncEvery, func() {
 			a.post(func() {
-				if gen == a.accountGen {
+				if gen == a.accountScope.Current() {
 					a.syncListening(false)
 				}
 			})
@@ -515,13 +515,13 @@ func (a *app) loadAllListening() {
 		return
 	}
 	l.allLoading, l.allAt = true, time.Now()
-	uid, gen := a.profile.UserID, a.accountGen
+	uid, gen := a.profile.UserID, a.accountScope.Current()
 	go func() {
 		all, err := allRanking(uid)
 		total, totalErr := listenTotals(uid)
 		a.post(func() {
 			l := &a.listen
-			if gen != a.accountGen || l.uid != uid {
+			if gen != a.accountScope.Current() || l.uid != uid {
 				return
 			}
 			l.allLoading = false

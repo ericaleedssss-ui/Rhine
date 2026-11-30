@@ -55,11 +55,11 @@ func (a *app) dislikeDaily(song netease.Track) {
 	a.daily = slices.Delete(slices.Clone(a.daily), at, at+1)
 	a.toast = "已减少推荐：" + song.Name
 	a.redraw()
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		next, ok, err := dailyDislike(song.ID)
 		a.post(func() {
-			if gen == a.accountGen {
+			if gen == a.accountScope.Current() {
 				a.dailyReplaced(at, next, ok, err)
 			}
 		})

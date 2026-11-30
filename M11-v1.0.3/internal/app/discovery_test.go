@@ -55,7 +55,7 @@ func TestPlaylistFilterNavigation(t *testing.T) {
 			t.Fatal("the category did not request playlists")
 		}
 		list := netease.Playlist{ID: int64(100 + filter), Name: fmt.Sprintf("分类歌单 %d", filter)}
-		a.playlistFilterAnswered(a.accountGen, filter, a.filteredPlaylists[filter], []netease.Playlist{list}, nil)
+		a.playlistFilterAnswered(a.accountScope.Current(), filter, a.filteredPlaylists[filter], []netease.Playlist{list}, nil)
 		tt.Frame()
 		if a.playlistFilter != filter {
 			t.Fatal("the category selection changed while its response arrived")
@@ -92,7 +92,7 @@ func TestPlaylistFilterReplyOwnership(t *testing.T) {
 	other := &playlistBrowseData{loading: true}
 	a.filteredPlaylists[2], a.filteredPlaylists[3] = old, other
 	a.playlistFilter = 3
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	a.playlistFilterAnswered(gen, 2, old, []netease.Playlist{{ID: 42}}, nil)
 	if a.playlistFilter != 3 || !other.loading || old.loading || old.lists[0].ID != 42 {
 		t.Fatal("a late response changed the selected category")
@@ -103,7 +103,7 @@ func TestPlaylistFilterReplyOwnership(t *testing.T) {
 	if !fresh.loading || fresh.err != "" {
 		t.Fatal("a superseded request changed its replacement")
 	}
-	a.accountGen++
+	a.accountScope.Advance()
 	a.playlistFilterAnswered(gen, 2, fresh, []netease.Playlist{{ID: 43}}, nil)
 	if !fresh.loading || len(fresh.lists) != 0 {
 		t.Fatal("a previous login supplied the current category")
@@ -135,7 +135,7 @@ func TestPlaylistFilterRetry(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("retry did not request playlists")
 	}
-	a.playlistFilterAnswered(a.accountGen, 7, a.filteredPlaylists[7], nil, nil)
+	a.playlistFilterAnswered(a.accountScope.Current(), 7, a.filteredPlaylists[7], nil, nil)
 	tt.Frame()
 	tt.Frame()
 	select {
@@ -233,7 +233,7 @@ func TestPlaylistSquareNavigation(t *testing.T) {
 	}
 	data := a.playlistSquare.pages[0]
 	// A headless app has no window to post to. Deliver the fixture on the test thread.
-	a.playlistSquareAnswered(a.accountGen, 0, data, netease.PlaylistPage{Playlists: lists, More: true}, nil)
+	a.playlistSquareAnswered(a.accountScope.Current(), 0, data, netease.PlaylistPage{Playlists: lists, More: true}, nil)
 	tt.Frame()
 	tt.Frame()
 	if data.loading {
@@ -243,7 +243,7 @@ func TestPlaylistSquareNavigation(t *testing.T) {
 	tt.Frame()
 	wantRequest(len(lists))
 	last := netease.Playlist{ID: 1000, Name: "下一页歌单"}
-	a.playlistSquareAnswered(a.accountGen, 0, data, netease.PlaylistPage{Playlists: []netease.Playlist{last}}, nil)
+	a.playlistSquareAnswered(a.accountScope.Current(), 0, data, netease.PlaylistPage{Playlists: []netease.Playlist{last}}, nil)
 	a.playlists[last.ID] = &last
 	tt.Frame()
 	tt.Scroll(620, 420, 0, 5000)

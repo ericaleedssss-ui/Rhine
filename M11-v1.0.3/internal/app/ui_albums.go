@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/accountscope"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -21,12 +22,12 @@ var (
 
 // loadMyAlbums loads the albums the listener saved.
 func (a *app) loadMyAlbums() {
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	a.myAlbumsBusy, a.myAlbumsErr = true, ""
 	go func() {
 		albums, err := subscribedAlbums()
 		a.post(func() {
-			if gen != a.accountGen {
+			if gen != a.accountScope.Current() {
 				return
 			}
 			a.myAlbumsBusy = false
@@ -95,7 +96,7 @@ func (a *app) toggleAlbum(al netease.AlbumProfile) {
 		return
 	}
 	saved := a.albumSaved(al.ID)
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		err := subscribeAlbum(al.ID, !saved)
 		a.post(func() { a.albumToggled(gen, al, saved, err) })
@@ -103,8 +104,8 @@ func (a *app) toggleAlbum(al netease.AlbumProfile) {
 }
 
 // albumToggled applies what NetEase said of saving al, or of unsaving it.
-func (a *app) albumToggled(gen int, al netease.AlbumProfile, saved bool, err error) {
-	if gen != a.accountGen {
+func (a *app) albumToggled(gen accountscope.Token, al netease.AlbumProfile, saved bool, err error) {
+	if gen != a.accountScope.Current() {
 		return
 	}
 	if err != nil {

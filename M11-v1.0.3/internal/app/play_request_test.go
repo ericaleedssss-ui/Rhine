@@ -38,7 +38,7 @@ func TestLatePlaylistKeepsLaterChoice(t *testing.T) {
 			delete(a.playlists, 7)
 			a.loadPlaylist(7, true)
 			choose()
-			a.playlistAnswered(a.accountGen, 7, late, nil)
+			a.playlistAnswered(a.accountScope.Current(), 7, late, nil)
 			if playsNow(a) != -20 {
 				t.Fatalf("plays %d, the playlist replaced the later choice", playsNow(a))
 			}
@@ -48,8 +48,8 @@ func TestLatePlaylistKeepsLaterChoice(t *testing.T) {
 	delete(a.playlists, 7)
 	a.loadPlaylist(7, true)
 	a.loadPlaylist(8, true)
-	a.playlistAnswered(a.accountGen, 8, &netease.Playlist{ID: 8, Tracks: []netease.Track{missing(t, -40)}}, nil)
-	a.playlistAnswered(a.accountGen, 7, late, nil)
+	a.playlistAnswered(a.accountScope.Current(), 8, &netease.Playlist{ID: 8, Tracks: []netease.Track{missing(t, -40)}}, nil)
+	a.playlistAnswered(a.accountScope.Current(), 7, late, nil)
 	if playsNow(a) != -40 {
 		t.Fatalf("plays %d, not the playlist asked for last", playsNow(a))
 	}
@@ -62,7 +62,7 @@ func TestLatePlaylistPlaysAfterSkip(t *testing.T) {
 	a.pl.PlayQueue([]netease.Track{missing(t, -20), missing(t, -30)}, 0)
 	a.loadPlaylist(7, true)
 	a.pl.Next()
-	a.playlistAnswered(a.accountGen, 7, &netease.Playlist{ID: 7, Tracks: []netease.Track{missing(t, -10)}}, nil)
+	a.playlistAnswered(a.accountScope.Current(), 7, &netease.Playlist{ID: 7, Tracks: []netease.Track{missing(t, -10)}}, nil)
 	if playsNow(a) != -10 {
 		t.Fatalf("plays %d, not the playlist", playsNow(a))
 	}
@@ -74,12 +74,12 @@ func TestPlaylistLoadingToShowPlays(t *testing.T) {
 	a.loadingPl[7] = true
 	a.loadPlaylist(7, true)
 	pl := &netease.Playlist{ID: 7, Tracks: []netease.Track{missing(t, -10)}}
-	a.playlistAnswered(a.accountGen, 7, pl, nil)
+	a.playlistAnswered(a.accountScope.Current(), 7, pl, nil)
 	if playsNow(a) != -10 {
 		t.Fatal("the press was lost")
 	}
 	a.pl.PlayQueue([]netease.Track{missing(t, -20)}, 0)
-	a.playlistAnswered(a.accountGen, 7, pl, nil)
+	a.playlistAnswered(a.accountScope.Current(), 7, pl, nil)
 	if playsNow(a) != -20 {
 		t.Fatal("a refresh played the playlist again")
 	}
@@ -87,8 +87,8 @@ func TestPlaylistLoadingToShowPlays(t *testing.T) {
 	delete(a.playlists, 7)
 	a.loadingPl[7] = true
 	a.loadPlaylist(7, true)
-	a.playlistAnswered(a.accountGen, 7, nil, errors.New("offline"))
-	a.playlistAnswered(a.accountGen, 7, pl, nil)
+	a.playlistAnswered(a.accountScope.Current(), 7, nil, errors.New("offline"))
+	a.playlistAnswered(a.accountScope.Current(), 7, pl, nil)
 	if playsNow(a) != -20 {
 		t.Fatal("a load that failed played later")
 	}
@@ -101,7 +101,7 @@ func TestPlaylistAndRadioLaterWins(t *testing.T) {
 	pl := &netease.Playlist{ID: 7, Tracks: []netease.Track{missing(t, -10)}}
 	a.loadPlaylist(7, true)
 	req := a.requestRadio(heartRadio)
-	a.playlistAnswered(a.accountGen, 7, pl, nil)
+	a.playlistAnswered(a.accountScope.Current(), 7, pl, nil)
 	if playsNow(a) != 0 || !a.acceptRadio(req) {
 		t.Fatal("the radio asked for last lost to the playlist")
 	}
@@ -112,7 +112,7 @@ func TestPlaylistAndRadioLaterWins(t *testing.T) {
 	if a.radioStarting != "" || a.acceptRadio(req) {
 		t.Fatal("the playlist asked for last did not take the radio's place")
 	}
-	a.playlistAnswered(a.accountGen, 7, pl, nil)
+	a.playlistAnswered(a.accountScope.Current(), 7, pl, nil)
 	if playsNow(a) != -10 {
 		t.Fatal("the playlist asked for last did not play")
 	}
@@ -125,7 +125,7 @@ func TestExitRadioKeepsPlaylistAsked(t *testing.T) {
 	a.loadingPl[7] = true
 	a.loadPlaylist(7, true)
 	a.exitRadio()
-	a.playlistAnswered(a.accountGen, 7, &netease.Playlist{ID: 7, Tracks: []netease.Track{missing(t, -10)}}, nil)
+	a.playlistAnswered(a.accountScope.Current(), 7, &netease.Playlist{ID: 7, Tracks: []netease.Track{missing(t, -10)}}, nil)
 	if playsNow(a) != -10 {
 		t.Fatal("the playlist was dropped")
 	}
@@ -153,7 +153,7 @@ func TestLatePodcastKeepsLaterChoice(t *testing.T) {
 			a.podcasts[6] = &podcastData{loading: true, page: paged{loading: true}}
 			a.playPodcast(6)
 		}, false},
-		{"login", func(a *app) { a.accountGen++ }, false},
+		{"login", func(a *app) { a.accountScope.Advance() }, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a := newTestApp()

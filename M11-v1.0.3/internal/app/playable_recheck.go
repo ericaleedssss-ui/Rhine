@@ -15,7 +15,7 @@ func looksUnplayable(tr *netease.Track) bool {
 }
 
 func (a *app) askPrivileges(ids []int64, done func(map[int64]netease.Privilege)) {
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		byID := make(map[int64]netease.Privilege, len(ids))
 		// Keep requests small and serial even for a large restored queue.
@@ -30,7 +30,7 @@ func (a *app) askPrivileges(ids []int64, done func(map[int64]netease.Privilege))
 			}
 		}
 		a.post(func() {
-			if gen == a.accountGen {
+			if gen == a.accountScope.Current() {
 				a.pl.SetPrivileges(byID)
 				if done != nil {
 					done(byID)

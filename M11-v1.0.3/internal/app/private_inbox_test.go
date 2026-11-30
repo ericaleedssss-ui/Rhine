@@ -36,7 +36,7 @@ func TestPrivateInboxConcurrencyAndYield(t *testing.T) {
 	}
 	firstGen := in.gen
 	// A newer Conversations snapshot arrives while History for 2000 is still in flight.
-	a.privateContactsAnswered(a.accountGen, a.dm.epoch, 0, netease.PrivateConversationPage{
+	a.privateContactsAnswered(a.accountScope.Current(), a.dm.epoch, 0, netease.PrivateConversationPage{
 		Items: []netease.PrivateConversation{{User: a.dm.chats[90002].user, Time: 3000, Summary: "msg-2", Unread: 1, UnreadKnown: true}},
 	}, nil)
 	if !in.busy || in.gen != firstGen || in.pending == nil || a.dm.chats[90002].contactAt != 3000 {
@@ -44,7 +44,7 @@ func TestPrivateInboxConcurrencyAndYield(t *testing.T) {
 	}
 	// The older History response merges @2000 without consuming the newer @3000 pending check.
 	msg2000 := netease.PrivateMessage{ID: 1, Time: 2000, From: a.dm.chats[90002].user, Raw: `{"msg":"msg-1"}`}
-	a.privateInboxAnswered(in, a.accountGen, firstGen, firstTarget, netease.PrivateConversationPage{},
+	a.privateInboxAnswered(in, a.accountScope.Current(), firstGen, firstTarget, netease.PrivateConversationPage{},
 		netease.PrivateHistoryPage{Items: []netease.PrivateMessage{msg2000}, Before: 2000, Authoritative: true}, nil, now)
 	if in.busy || len(a.dm.chats[90002].messages) != 1 || in.pending == nil {
 		t.Fatalf("older History consumed newer pending check: pending=%+v msgs=%d", in.pending, len(a.dm.chats[90002].messages))
@@ -62,7 +62,7 @@ func TestPrivateInboxConcurrencyAndYield(t *testing.T) {
 	}
 	// Delivering the cancelled auto reply must have zero effect.
 	msg3000 := netease.PrivateMessage{ID: 2, Time: 3000, From: a.dm.chats[90002].user, Raw: `{"msg":"msg-2"}`}
-	if a.privateInboxAnswered(in, a.accountGen, autoGen, req2, netease.PrivateConversationPage{},
+	if a.privateInboxAnswered(in, a.accountScope.Current(), autoGen, req2, netease.PrivateConversationPage{},
 		netease.PrivateHistoryPage{Items: []netease.PrivateMessage{msg2000, msg3000}}, nil, now) || len(a.dm.chats[90002].messages) != 1 {
 		t.Fatal("cancelled automatic reply mutated chat state")
 	}
@@ -265,15 +265,15 @@ func TestPrivateInboxScheduleAndWindowLifecycle(t *testing.T) {
 	first, other := a.dm.contacts[0], a.dm.contacts[1]
 	first.Time, first.Unread, first.UnreadKnown = 1000, 0, true
 	other.Time, other.Unread, other.UnreadKnown = 1000, 2, true
-	a.privateContactsAnswered(a.accountGen, a.dm.epoch, 0, netease.PrivateConversationPage{Items: []netease.PrivateConversation{first, other}, More: true, Next: 2}, nil)
-	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, 90002, a.dm.chats[90002].gen, 0,
+	a.privateContactsAnswered(a.accountScope.Current(), a.dm.epoch, 0, netease.PrivateConversationPage{Items: []netease.PrivateConversation{first, other}, More: true, Next: 2}, nil)
+	a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, 90002, a.dm.chats[90002].gen, 0,
 		netease.PrivateHistoryPage{Items: []netease.PrivateMessage{{ID: 1, Time: 1000, From: first.User}}}, nil)
 	if a.toast != "" {
 		t.Fatal("cold open fired an incoming Toast")
 	}
 	// Manual pagination (offset > 0) merges contacts without overwriting the offset=0 contactAt.
 	third := netease.PrivateConversation{User: netease.MessageUser{UserID: 90004, Nickname: "翻页联系人"}, Time: 500}
-	a.privateContactsAnswered(a.accountGen, a.dm.epoch, 2, netease.PrivateConversationPage{Items: []netease.PrivateConversation{third}}, nil)
+	a.privateContactsAnswered(a.accountScope.Current(), a.dm.epoch, 2, netease.PrivateConversationPage{Items: []netease.PrivateConversation{third}}, nil)
 	if a.dm.chats[90004] != nil || a.dm.chats[90002].contactAt != 1000 {
 		t.Fatal("offset>0 pagination overwrote the first-page snapshot contactAt")
 	}
@@ -292,7 +292,7 @@ func TestPrivateInboxScheduleAndWindowLifecycle(t *testing.T) {
 	// Background snapshot advances non-selected peer unread while focused: foreground Toast fires!
 	other.Time, other.Unread = 2000, 3
 	a.dm.presentation.chat = true
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{},
+	a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{},
 		netease.PrivateConversationPage{Items: []netease.PrivateConversation{other, first}},
 		netease.PrivateHistoryPage{}, nil, now)
 	if a.toast != "收到新私信" || a.toastAs != "private-inbox" {
@@ -313,7 +313,7 @@ func TestPrivateInboxScheduleAndWindowLifecycle(t *testing.T) {
 	a.tickPrivateInbox(now)
 	receivePrivateRequest(t, backend.contacts)
 	other.Time, other.Unread = 3000, 4
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{},
+	a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{},
 		netease.PrivateConversationPage{Items: []netease.PrivateConversation{other, first}},
 		netease.PrivateHistoryPage{}, nil, now)
 	if a.toast != "" {
@@ -346,7 +346,7 @@ func TestPrivateInboxScheduleAndWindowLifecycle(t *testing.T) {
 	if len(backend.contacts) != 0 {
 		t.Fatal("OnRestore + OnFocus sent duplicate Conversations(0) requests")
 	}
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{},
+	a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{},
 		netease.PrivateConversationPage{Items: []netease.PrivateConversation{other, first}},
 		netease.PrivateHistoryPage{}, nil, wokeAt.Add(200*time.Millisecond))
 	a.privateWindowFocused(wokeAt.Add(privateWakeThrottle - time.Millisecond))
@@ -358,7 +358,7 @@ func TestPrivateInboxScheduleAndWindowLifecycle(t *testing.T) {
 	failedAt := wokeAt.Add(privateWakeThrottle)
 	a.privateWindowFocused(failedAt)
 	receivePrivateRequest(t, backend.contacts)
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{},
+	a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{},
 		netease.PrivateConversationPage{}, netease.PrivateHistoryPage{}, &netease.PrivateMessageHTTPError{StatusCode: http.StatusTooManyRequests}, failedAt)
 	a.privateWindowFocused(failedAt.Add(10 * time.Second))
 	a.tickPrivateInbox(failedAt.Add(privateRateLimitBackoff - time.Millisecond))
@@ -399,7 +399,7 @@ func TestPrivateInboxManualOverlapAndBackoff(t *testing.T) {
 				a.loadPrivateContacts(false)
 				receivePrivateRequest(t, backend.contacts)
 				beforeReply := time.Now()
-				a.privateContactsAnswered(a.accountGen, a.dm.epoch, 0, netease.PrivateConversationPage{}, tc.err)
+				a.privateContactsAnswered(a.accountScope.Current(), a.dm.epoch, 0, netease.PrivateConversationPage{}, tc.err)
 				afterReply := time.Now()
 				deadline := a.dm.retryAt
 				if deadline.Before(beforeReply.Add(tc.backoff)) || deadline.After(afterReply.Add(tc.backoff)) {
@@ -434,7 +434,7 @@ func TestPrivateInboxManualOverlapAndBackoff(t *testing.T) {
 			if tc.err == nil {
 				page.Items = []netease.PrivateMessage{{ID: 1, Time: 200, From: chat.user}}
 			}
-			a.privateHistoryAnswered(a.accountGen, a.dm.epoch, a.dm.selected, chat.gen, 0, page, tc.err)
+			a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, a.dm.selected, chat.gen, 0, page, tc.err)
 			afterReply := time.Now()
 			if tc.err == nil {
 				if in.pending != nil {
@@ -448,7 +448,7 @@ func TestPrivateInboxManualOverlapAndBackoff(t *testing.T) {
 			}
 			if rateLimited {
 				// An earlier in-flight Contacts 200 reply must NOT erase the newer 429 backoff.
-				a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{},
+				a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{},
 					netease.PrivateConversationPage{}, netease.PrivateHistoryPage{}, nil, afterReply)
 				if !a.dm.retryAt.Equal(deadline) {
 					t.Fatal("earlier 200 reply erased newer manual 429 backoff")
@@ -482,7 +482,7 @@ func TestPrivateInboxRedrawOnChange(t *testing.T) {
 	contactPage := netease.PrivateConversationPage{Items: []netease.PrivateConversation{item}}
 	contactReply := func(err error) bool {
 		in.busy = true
-		return a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{}, contactPage, netease.PrivateHistoryPage{}, err, now)
+		return a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{}, contactPage, netease.PrivateHistoryPage{}, err, now)
 	}
 	if contactReply(nil) || in.busy {
 		t.Fatal("an identical contact reply redrew the window or left the inbox busy")
@@ -500,7 +500,7 @@ func TestPrivateInboxRedrawOnChange(t *testing.T) {
 	message := netease.PrivateMessage{ID: 1, Time: item.Time + 1, From: contactPage.Items[0].User, Raw: `{"msg":"合成新来信"}`}
 	page := netease.PrivateHistoryPage{Items: []netease.PrivateMessage{message}}
 	historyReply := func(gen int) bool {
-		return a.privateInboxAnswered(in, a.accountGen, gen, request, netease.PrivateConversationPage{}, page, nil, now)
+		return a.privateInboxAnswered(in, a.accountScope.Current(), gen, request, netease.PrivateConversationPage{}, page, nil, now)
 	}
 	if historyReply(in.gen-1) || chat.unread != 0 || len(chat.messages) != 0 {
 		t.Fatal("a stale reply changed the inbox")
@@ -536,7 +536,7 @@ func TestPrivateInboxStableContactPreviews(t *testing.T) {
 	reply := func(item netease.PrivateConversation) bool {
 		in.busy = true
 		page := netease.PrivateConversationPage{Items: []netease.PrivateConversation{item}}
-		return a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{}, page, netease.PrivateHistoryPage{}, nil, now)
+		return a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{}, page, netease.PrivateHistoryPage{}, nil, now)
 	}
 	if reply(first) {
 		t.Fatal("an identical snapshot triggered a redraw")
@@ -575,7 +575,7 @@ func TestPrivateInboxStableContactPreviews(t *testing.T) {
 		ID: 1, Time: first.Time, From: alternate.User, Raw: `{"msg":"历史中的原文"}`,
 	}
 	history := netease.PrivateHistoryPage{Items: []netease.PrivateMessage{message}}
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{id: first.User.UserID, after: -1}, netease.PrivateConversationPage{}, history, nil, now)
+	a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{id: first.User.UserID, after: -1}, netease.PrivateConversationPage{}, history, nil, now)
 	if a.dm.contacts[0].Summary != message.Text() || reply(alternate) || in.pending != nil {
 		t.Fatal("a same-time snapshot overrode authoritative message history or queued redundant History")
 	}
@@ -599,7 +599,7 @@ func TestPrivateInboxLifecycleAndBaseline(t *testing.T) {
 	now := time.Unix(100, 0)
 	answer := func(request privateInboxChange, contacts netease.PrivateConversationPage, history netease.PrivateHistoryPage) {
 		in.gen++
-		a.privateInboxAnswered(in, a.accountGen, in.gen, request, contacts, history, nil, now)
+		a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, request, contacts, history, nil, now)
 	}
 	user := a.dm.contacts[0].User
 	chat := a.dm.chats[90002]
@@ -642,7 +642,7 @@ func TestPrivateInboxLifecycleAndBaseline(t *testing.T) {
 	if chat.unread != 1 || len(chat.messages) != 3 {
 		t.Fatal("history merge lost rows or invented unread")
 	}
-	account, gen := a.accountGen, in.gen
+	account, gen := a.accountScope.Current(), in.gen
 	a.resetPrivateMessages()
 	if in.ctx.Err() == nil || a.dm.inbox != nil {
 		t.Fatal("account reset did not cancel its inbox")
@@ -700,7 +700,7 @@ func TestPrivateIncomingUI(t *testing.T) {
 	tt.Advance(time.Second)
 	newMessage := netease.PrivateMessage{ID: 100, Time: 2000, From: chat.user, Raw: `{"msg":"合成自然来信"}`}
 	in := a.dm.inbox
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{id: 90002, after: 1059}, netease.PrivateConversationPage{}, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{newMessage}}, nil, time.Now())
+	a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{id: 90002, after: 1059}, netease.PrivateConversationPage{}, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{newMessage}}, nil, time.Now())
 	entrance := chat.arriving[privateMessageID(newMessage)]
 	if entrance == nil || !entrance.at.IsZero() || chat.unread != 0 || a.toast != "" {
 		t.Fatal("active reader was notified or incoming entrance was not prepared")
@@ -727,7 +727,7 @@ func TestPrivateIncomingUI(t *testing.T) {
 	synced := netease.PrivateMessage{ID: 101, Time: 1021, From: netease.MessageUser{UserID: a.profile.UserID}, Raw: `{"msg":"合成跨端同步"}`}
 	second := netease.PrivateMessage{ID: 102, Time: 1022, From: chat.user, Raw: `{"msg":"合成对方同步"}`}
 	syncedPage := netease.PrivateHistoryPage{Items: []netease.PrivateMessage{synced, second}}
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{id: 90002, after: 2000}, netease.PrivateConversationPage{}, syncedPage, nil, time.Now())
+	a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{id: 90002, after: 2000}, netease.PrivateConversationPage{}, syncedPage, nil, time.Now())
 	own := chat.arriving[privateMessageID(synced)]
 	other := chat.arriving[privateMessageID(second)]
 	if own == nil || other == nil || !own.at.IsZero() || chat.unread != 0 {
@@ -749,7 +749,7 @@ func TestPrivateIncomingUI(t *testing.T) {
 		t.Fatal("duplicate history replayed an entrance")
 	}
 	newMessage.ID, newMessage.Time = 104, 2003
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{id: 90002, after: 2000}, netease.PrivateConversationPage{}, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{newMessage}}, nil, time.Now())
+	a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{id: 90002, after: 2000}, netease.PrivateConversationPage{}, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{newMessage}}, nil, time.Now())
 	waiting := chat.arriving[privateMessageID(newMessage)]
 	tt.Frame()
 	if current, ok := tt.Find("合成历史 20"); !ok || current != anchor || chat.unread != 1 || chat.history.AtEnd() || waiting == nil || !waiting.at.IsZero() {
@@ -778,7 +778,7 @@ func TestPrivateIncomingUI(t *testing.T) {
 	}
 	a.selectPrivateChat(chat.user)
 	synced.ID, synced.Time = 105, 2004
-	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, 90002, chat.gen, 0, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{synced}}, nil)
+	a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, 90002, chat.gen, 0, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{synced}}, nil)
 	if len(chat.arriving) != 0 {
 		t.Fatal("history loaded on conversation switch started a live entrance")
 	}
@@ -790,7 +790,7 @@ func TestPrivateIncomingUI(t *testing.T) {
 	tt.Advance(time.Second)
 	// An opening refresh may return after the pane is already fully visible.
 	synced.ID, synced.Time = 106, 2005
-	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, 90002, chat.gen, 0, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{synced}}, nil)
+	a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, 90002, chat.gen, 0, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{synced}}, nil)
 	if len(chat.arriving) != 0 {
 		t.Fatal("opening history was animated as a live sync")
 	}
@@ -827,7 +827,7 @@ func TestPrivateOutgoingFirstVisible(t *testing.T) {
 			t.Fatal("local entrance did not settle")
 		}
 		started := out.entrance.at
-		a.privateSendAnswered(a.accountGen, a.dm.epoch, 90002, out.key, context.DeadlineExceeded)
+		a.privateSendAnswered(a.accountScope.Current(), a.dm.epoch, 90002, out.key, context.DeadlineExceeded)
 		chat.loading = false
 		confirmed := out.message
 		confirmed.ID = int64(100 + i)
@@ -920,7 +920,7 @@ func TestPrivateInboxMultiPageCatchUp(t *testing.T) {
 			}
 		}
 		in.busy = true
-		if !a.privateInboxAnswered(in, a.accountGen, in.gen, request, netease.PrivateConversationPage{}, history, nil, now) {
+		if !a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, request, netease.PrivateConversationPage{}, history, nil, now) {
 			t.Fatal("cold multi-page catch-up did not report UI change")
 		}
 		if chat.before != 95 || !chat.more || chat.unread != 4 || len(chat.messages) != 4 {
@@ -1002,7 +1002,7 @@ func TestPrivateInboxMultiPageCatchUp(t *testing.T) {
 				t.Fatalf("mid-page failure (timeout=%t) returned partial data: %+v %v", timeout, history, err)
 			}
 			in.busy = true
-			if a.privateInboxAnswered(in, a.accountGen, in.gen, request, netease.PrivateConversationPage{}, history, err, now) {
+			if a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, request, netease.PrivateConversationPage{}, history, err, now) {
 				t.Fatal("failed multi-page catch-up reported UI change")
 			}
 			if len(chat.messages) != 2 || chat.messages[0].ID != 1 || chat.messages[1].ID != 2 ||
@@ -1048,7 +1048,7 @@ func TestPrivateInboxMultiPageCatchUp(t *testing.T) {
 			t.Fatalf("page cap behaved unexpectedly: cursors=%v history=%+v", cursors, history)
 		}
 		in.busy = true
-		if !a.privateInboxAnswered(in, a.accountGen, in.gen, request, netease.PrivateConversationPage{}, history, nil, now) {
+		if !a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, request, netease.PrivateConversationPage{}, history, nil, now) {
 			t.Fatal("capped catch-up did not update chat")
 		}
 		if len(chat.messages) != 10 || chat.messages[0].ID != 1 || chat.messages[1].ID != 2 ||
@@ -1057,7 +1057,7 @@ func TestPrivateInboxMultiPageCatchUp(t *testing.T) {
 		}
 		// Replaying the same page must not double-count unread.
 		in.busy = true
-		if a.privateInboxAnswered(in, a.accountGen, in.gen, request, netease.PrivateConversationPage{}, history, nil, now) || chat.unread != 8 {
+		if a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, request, netease.PrivateConversationPage{}, history, nil, now) || chat.unread != 8 {
 			t.Fatalf("replayed catch-up redrew or recounted unread: %d", chat.unread)
 		}
 		// Manual "load older" must load the intermediate gap from 130 without recounting unread.
@@ -1071,7 +1071,7 @@ func TestPrivateInboxMultiPageCatchUp(t *testing.T) {
 		if got := receivePrivateRequest(t, gapCalled); got != 130 {
 			t.Fatalf("manual gap resume requested before=%d, want 130", got)
 		}
-		a.privateHistoryAnswered(a.accountGen, a.dm.epoch, user.UserID, chat.gen, 130, pages[130], nil)
+		a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, user.UserID, chat.gen, 130, pages[130], nil)
 		if len(chat.messages) != 12 || chat.before != 110 || !chat.more || chat.unread != 8 {
 			t.Fatalf("manual gap resume failed: msgs=%d before=%d more=%t unread=%d", len(chat.messages), chat.before, chat.more, chat.unread)
 		}
@@ -1125,7 +1125,7 @@ func TestPrivateInboxMultiPageCatchUp(t *testing.T) {
 		request := *in.pending
 		a.tickPrivateInbox(now)
 		ctx2 := receivePrivateRequest(t, page2Ctx)
-		account, gen := a.accountGen, in.gen
+		account, gen := a.accountScope.Current(), in.gen
 		a.closePrivateMessages()
 		if ctx2.Err() == nil || a.dm.inbox != nil {
 			t.Fatal("closing DM panel did not cancel in-flight multi-page catch-up")
@@ -1134,7 +1134,7 @@ func TestPrivateInboxMultiPageCatchUp(t *testing.T) {
 		if a.privateInboxAnswered(in, account, gen, request, netease.PrivateConversationPage{}, stale, nil, now) || len(a.dm.chats[user.UserID].messages) != 0 {
 			t.Fatal("stale catch-up reply mutated state after panel close")
 		}
-		a.accountGen++
+		a.accountScope.Advance()
 		a.resetPrivateMessages()
 		if a.privateInboxAnswered(in, account, gen, request, netease.PrivateConversationPage{}, stale, nil, now) || len(a.dm.chats) != 0 {
 			t.Fatal("stale catch-up reply resurrected state after account switch")
@@ -1160,7 +1160,7 @@ func TestPrivatePlaceholderDoesNotOverwriteNickname(t *testing.T) {
 		t.Fatalf("privateChatFor overwrote known contact profile: got %+v, want %+v", chat, known)
 	}
 	partialMsg := netease.PrivateMessage{ID: 10, Time: 2000, From: netease.MessageUser{UserID: known.UserID}, Raw: `{"msg":"新来信"}`}
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{id: known.UserID, after: -1}, netease.PrivateConversationPage{}, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{partialMsg}}, nil, now)
+	a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{id: known.UserID, after: -1}, netease.PrivateConversationPage{}, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{partialMsg}}, nil, now)
 	if chat.user != known || a.dm.contacts[0].User != known {
 		t.Fatalf("partial history lost real nickname or avatar: chat=%+v contact=%+v", chat.user, a.dm.contacts[0].User)
 	}
@@ -1172,7 +1172,7 @@ func TestPrivatePlaceholderDoesNotOverwriteNickname(t *testing.T) {
 		t.Fatalf("unknown peer stored placeholder in chat model: %+v", unknownChat)
 	}
 	unknownMsg := netease.PrivateMessage{ID: 20, Time: 3000, From: netease.MessageUser{UserID: unknownID}, Raw: `{"msg":"未知联系人来信"}`}
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{id: unknownID, after: -1}, netease.PrivateConversationPage{}, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{unknownMsg}}, nil, now)
+	a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{id: unknownID, after: -1}, netease.PrivateConversationPage{}, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{unknownMsg}}, nil, now)
 	if unknownChat.user.Nickname != "" || a.dm.contacts[0].User.UserID != unknownID || a.dm.contacts[0].User.Nickname != "" {
 		t.Fatalf("placeholder leaked into chat or contact model: chat=%+v contact=%+v", unknownChat.user, a.dm.contacts[0].User)
 	}
@@ -1263,7 +1263,7 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	in.busy = true
-	a.privateInboxAnswered(in, a.accountGen, in.gen, request, netease.PrivateConversationPage{}, history, nil, now)
+	a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, request, netease.PrivateConversationPage{}, history, nil, now)
 	if chat.unread != 8 || chat.readAt != 100 || chat.gapUntil != 100 || !chat.unreadEstimated || chat.before != 130 || !chat.more {
 		t.Fatalf("capped catch-up state wrong: unread=%d readAt=%d gap=%d est=%t before=%d more=%t",
 			chat.unread, chat.readAt, chat.gapUntil, chat.unreadEstimated, chat.before, chat.more)
@@ -1278,7 +1278,7 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 	// A later arrival at T=205 adds +1 without double-counting the aligned snapshot or dropping gap cursor.
 	msg205 := makeMsg(14, 205, "m14")
 	in.busy = true
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{id: user.UserID, after: 200}, netease.PrivateConversationPage{},
+	a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{id: user.UserID, after: 200}, netease.PrivateConversationPage{},
 		netease.PrivateHistoryPage{Items: []netease.PrivateMessage{msg205, makeMsg(10, 200, "m10")}, Before: 200, More: true}, nil, now)
 	if chat.unread != 11 || chat.gapUntil != 100 || chat.before != 130 {
 		t.Fatalf("post-snapshot arrival double-counted or dropped gap cursor: unread=%d gap=%d before=%d", chat.unread, chat.gapUntil, chat.before)
@@ -1303,7 +1303,7 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 	// 3b) Empty, duplicate, or bad-cursor older pages — and lagging before==0 empty Exhausted pages —
 	// MUST NOT clear gapUntil, clear chat.more, or unlock Read (P0-A / T05).
 	chat.contactAt = 205
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{id: user.UserID, after: -1},
+	a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{id: user.UserID, after: -1},
 		netease.PrivateConversationPage{}, netease.PrivateHistoryPage{Items: nil, More: false, Authoritative: true, Exhausted: true}, nil, now)
 	if chat.gapUntil != 100 || chat.before != 130 || !chat.more {
 		t.Fatalf("lagging before==0 Exhausted empty page broke gap protection: gap=%d before=%d more=%t", chat.gapUntil, chat.before, chat.more)
@@ -1333,7 +1333,7 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 	if got := receivePrivateRequest(t, historyReq); got != 130 {
 		t.Fatalf("first manual gap page requested before=%d, want 130", got)
 	}
-	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, user.UserID, chat.gen, 130, pages[130], nil)
+	a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, user.UserID, chat.gen, 130, pages[130], nil)
 	if chat.before != 110 || !chat.more || chat.gapUntil != 100 || chat.unread != 11 {
 		t.Fatalf("intermediate gap page closed gap prematurely or mutated unread: before=%d more=%t gap=%d unread=%d",
 			chat.before, chat.more, chat.gapUntil, chat.unread)
@@ -1349,7 +1349,7 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 	if got := receivePrivateRequest(t, historyReq); got != 110 {
 		t.Fatalf("second manual gap page requested before=%d, want 110", got)
 	}
-	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, user.UserID, chat.gen, 110, pages[110], nil)
+	a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, user.UserID, chat.gen, 110, pages[110], nil)
 	if chat.before != 50 || !chat.more || chat.gapUntil != 0 {
 		t.Fatalf("bridging past gapUntil did not clear gap or keep earlier cursor: before=%d more=%t gap=%d", chat.before, chat.more, chat.gapUntil)
 	}
@@ -1358,7 +1358,7 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 	if got := receivePrivateRequest(t, historyReq); got != 50 {
 		t.Fatalf("post-gap manual paging requested before=%d, want 50", got)
 	}
-	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, user.UserID, chat.gen, 50, pages[50], nil)
+	a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, user.UserID, chat.gen, 50, pages[50], nil)
 	if chat.more || chat.before != 40 || chat.messages[0].ID != 13 {
 		t.Fatalf("post-gap older paging failed: more=%t before=%d first=%d", chat.more, chat.before, chat.messages[0].ID)
 	}
@@ -1371,7 +1371,7 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 	if got := receivePrivateRequest(t, backend.reads); got != user.UserID || chat.unread != 0 || chat.read.attempt == nil {
 		t.Fatalf("closed gap did not clear unread and trigger Read: got=%d unread=%d attempt=%v", got, chat.unread, chat.read.attempt)
 	}
-	a.privateReadAnswered(a.accountGen, user.UserID, *chat.read.attempt, nil)
+	a.privateReadAnswered(a.accountScope.Current(), user.UserID, *chat.read.attempt, nil)
 	if chat.read.confirmed == nil || *chat.read.confirmed != privateMessageID(msg205) {
 		t.Fatalf("Read ACK did not confirm latest incoming message: %+v", chat.read.confirmed)
 	}
@@ -1393,7 +1393,7 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 	a.applyPrivateUnreadSnapshot([]netease.PrivateConversation{{User: coldUser, Time: 500, Unread: 50, UnreadKnown: true}})
 	a.selectPrivateChat(coldUser)
 	// Stale cold History reaching only Time=400 < 500 must NOT clear unread or send Read.
-	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, coldUser.UserID, coldChat.gen, 0,
+	a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, coldUser.UserID, coldChat.gen, 0,
 		netease.PrivateHistoryPage{Items: []netease.PrivateMessage{{ID: 1, Time: 400, From: coldUser}}, Before: 400, More: true}, nil)
 	tt.Frame()
 	tt.Advance(time.Millisecond)
@@ -1406,7 +1406,7 @@ func TestPrivateInboxGapUnreadAndReadBoundary(t *testing.T) {
 	for i := range 30 {
 		latest30 = append(latest30, netease.PrivateMessage{ID: int64(21 + i), Time: int64(210 + i*10), From: coldUser, Raw: `{"msg":"冷未读"}`})
 	}
-	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, coldUser.UserID, coldChat.gen, 0,
+	a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, coldUser.UserID, coldChat.gen, 0,
 		netease.PrivateHistoryPage{Items: latest30, Before: 210, More: true, Authoritative: true}, nil)
 	tt.Frame()
 	tt.Advance(time.Millisecond)

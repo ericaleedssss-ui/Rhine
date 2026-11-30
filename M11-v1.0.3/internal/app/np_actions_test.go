@@ -45,7 +45,7 @@ func TestNowPlayingCompactActionsInput(t *testing.T) {
 			if !wait(t, calls, "like request") {
 				t.Fatal("wrong like request")
 			}
-			a.likeAnswered(a.accountGen, 42, true, nil)
+			a.likeAnswered(a.accountScope.Current(), 42, true, nil)
 			tt.Frame()
 			if err := tt.Click("评论"); err != nil {
 				t.Fatal(err)
@@ -96,7 +96,7 @@ func TestNowPlayingSmallActionsInput(t *testing.T) {
 			if !wait(t, calls, "like request") {
 				t.Fatal("wrong like request")
 			}
-			a.likeAnswered(a.accountGen, 42, true, nil)
+			a.likeAnswered(a.accountScope.Current(), 42, true, nil)
 			tt.Frame()
 			if err := tt.Click("更多"); err != nil {
 				t.Fatal(err)

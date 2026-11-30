@@ -59,23 +59,23 @@ func TestAlbumToggled(t *testing.T) {
 	a.myAlbums = savedAlbums()
 	al := netease.AlbumProfile{Album: netease.Album{ID: 9, Name: "New"}}
 
-	a.albumToggled(a.accountGen, al, false, nil)
+	a.albumToggled(a.accountScope.Current(), al, false, nil)
 	if !a.albumSaved(9) {
 		t.Fatal("saving the album did not add it")
 	}
 	if a.myAlbums[0].ID != 9 || a.myAlbums[0].SubTime == 0 {
 		t.Errorf("the album saved came in as %+v", a.myAlbums[0])
 	}
-	a.albumToggled(a.accountGen, al, true, nil)
+	a.albumToggled(a.accountScope.Current(), al, true, nil)
 	if a.albumSaved(9) {
 		t.Error("unsaving the album did not take it out")
 	}
-	a.albumToggled(a.accountGen, al, false, errors.New("offline"))
+	a.albumToggled(a.accountScope.Current(), al, false, errors.New("offline"))
 	if a.albumSaved(9) {
 		t.Error("a failure added the album anyway")
 	}
-	gen := a.accountGen
-	a.accountGen++
+	gen := a.accountScope.Current()
+	a.accountScope.Advance()
 	a.albumToggled(gen, al, false, nil)
 	if a.albumSaved(9) {
 		t.Error("a reply to an earlier login added the album")
@@ -131,5 +131,3 @@ func TestAlbumFrames(t *testing.T) {
 		save("albums-detail-"+appearance, bt)
 	}
 }
-
-

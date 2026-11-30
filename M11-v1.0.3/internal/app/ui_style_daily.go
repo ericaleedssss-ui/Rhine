@@ -56,11 +56,11 @@ func (a *app) loadStyle() {
 	}
 	a.style.loading, a.style.err = true, ""
 	a.style.request++
-	gen, request := a.accountGen, a.style.request
+	gen, request := a.accountScope.Current(), a.style.request
 	go func() {
 		songs, err := dailyStyleSongs()
 		a.post(func() {
-			if gen != a.accountGen || request != a.style.request {
+			if gen != a.accountScope.Current() || request != a.style.request {
 				return
 			}
 			s := &a.style
@@ -397,11 +397,11 @@ func (a *app) openStylePicker() {
 		return
 	}
 	s.catsLoading, s.catsErr = true, ""
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		cats, err := styleCategories()
 		a.post(func() {
-			if gen != a.accountGen {
+			if gen != a.accountScope.Current() {
 				return
 			}
 			s.catsLoading = false
@@ -450,11 +450,11 @@ func (a *app) saveStyles() {
 	s.loading = false
 	s.request++
 	cat, tags := s.cat, slices.Clone(s.picked)
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		err := saveStyleTags(cat, tags)
 		a.post(func() {
-			if gen != a.accountGen {
+			if gen != a.accountScope.Current() {
 				return
 			}
 			s.saving = false

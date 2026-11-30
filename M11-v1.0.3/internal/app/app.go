@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/accountscope"
 	"netease-music-mygo/internal/download"
 	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/player"
@@ -115,8 +116,7 @@ type app struct {
 	homeSections     homeSectionState
 	style            styleState
 	profile          *netease.Profile
-	loginDone        chan struct{}      // closes when the active account changes
-	accountGen       int                // rejects results from an earlier login, including the same account
+	accountScope     accountscope.Scope
 	mine, saved      []netease.Playlist // the listener's playlists: made, and saved
 	savingPl         map[int64]bool     // the playlists whose saving or its end is on its way
 	recPlaylists     []netease.Playlist // the day's playlists picked for the listener

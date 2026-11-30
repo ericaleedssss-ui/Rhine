@@ -2,16 +2,17 @@ package app
 
 import (
 	"github.com/egoist/mygo/ui"
+	"netease-music-mygo/internal/accountscope"
 	"netease-music-mygo/internal/netease"
 )
 
 type privateAvatarKey struct {
-	account int
+	account accountscope.Token
 	userID  int64
 }
 
 func (a *app) privateAvatar(c *ui.Context, user netease.MessageUser, size float32, empty ui.Color, visible bool) {
-	key := privateAvatarKey{account: a.accountGen, userID: user.UserID}
+	key := privateAvatarKey{account: a.accountScope.Current(), userID: user.UserID}
 	box := ui.Box(c.Key(key)).Size(size, size).Radius(size / 2).Shrink(0)
 	held := ui.Local(box, "artwork", func() *artwork { return nil })
 	if !visible || user.AvatarURL == "" {

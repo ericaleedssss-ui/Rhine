@@ -272,11 +272,11 @@ func (a *app) queuePlaylist(id int64) {
 		return
 	}
 	a.toast = "正在载入歌单…"
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		pl, err := fetchPlaylist(id)
 		a.post(func() {
-			if gen != a.accountGen {
+			if gen != a.accountScope.Current() {
 				return
 			}
 			if err != nil || pl == nil {

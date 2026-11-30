@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/accountscope"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -105,7 +106,7 @@ func (a *app) loadPlaylistFilter(filter int) {
 	}
 	data := &playlistBrowseData{loading: true}
 	a.filteredPlaylists[filter] = data
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	fetch := playlistPageRequest(filter, 0, 0)
 	go func() {
 		page, err := fetch()
@@ -113,8 +114,8 @@ func (a *app) loadPlaylistFilter(filter int) {
 	}()
 }
 
-func (a *app) playlistFilterAnswered(gen, filter int, data *playlistBrowseData, lists []netease.Playlist, err error) {
-	if gen != a.accountGen || a.filteredPlaylists[filter] != data {
+func (a *app) playlistFilterAnswered(gen accountscope.Token, filter int, data *playlistBrowseData, lists []netease.Playlist, err error) {
+	if gen != a.accountScope.Current() || a.filteredPlaylists[filter] != data {
 		return
 	}
 	data.loading, data.lists = false, lists
@@ -217,7 +218,7 @@ func (a *app) loadPlaylistSquare(filter int) {
 		return
 	}
 	data.loading, data.err = true, ""
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	fetch := playlistPageRequest(filter, data.offset, data.lastTime)
 	go func() {
 		page, err := fetch()
@@ -225,8 +226,8 @@ func (a *app) loadPlaylistSquare(filter int) {
 	}()
 }
 
-func (a *app) playlistSquareAnswered(gen, filter int, data *playlistSquarePage, page netease.PlaylistPage, err error) {
-	if gen != a.accountGen || a.playlistSquare.pages[filter] != data {
+func (a *app) playlistSquareAnswered(gen accountscope.Token, filter int, data *playlistSquarePage, page netease.PlaylistPage, err error) {
+	if gen != a.accountScope.Current() || a.playlistSquare.pages[filter] != data {
 		return
 	}
 	data.loading = false

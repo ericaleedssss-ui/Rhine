@@ -72,7 +72,7 @@ func (a *app) loadMemberships(prof *netease.Profile) {
 	if prof == nil || a.win == nil {
 		return
 	}
-	gen, id := a.accountGen, prof.UserID
+	gen, id := a.accountScope.Current(), prof.UserID
 	go func() {
 		ms, err := readMemberships(id)
 		if err != nil {
@@ -80,7 +80,7 @@ func (a *app) loadMemberships(prof *netease.Profile) {
 			return
 		}
 		a.post(func() {
-			if gen == a.accountGen {
+			if gen == a.accountScope.Current() {
 				a.vip = ms
 				a.vipKnown = true
 				a.accountPanel.member = netease.AccountMembership{Label: "普通账户"}

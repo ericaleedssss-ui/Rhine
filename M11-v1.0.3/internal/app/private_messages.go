@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"netease-music-mygo/internal/accountscope"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -198,8 +199,8 @@ func (a *app) selectPrivateChat(user netease.MessageUser) {
 	}
 }
 
-func (a *app) privateRequestCurrent(account, epoch int) bool {
-	return a.profile != nil && a.accountGen == account && a.dm.epoch == epoch && a.dm.open
+func (a *app) privateRequestCurrent(account accountscope.Token, epoch int) bool {
+	return a.profile != nil && a.accountScope.Current() == account && a.dm.epoch == epoch && a.dm.open
 }
 
 func (a *app) loadPrivateContacts(older bool) {
@@ -221,14 +222,14 @@ func (a *app) loadPrivateContacts(older bool) {
 	d.loading = true
 	d.contactsOffset = offset
 	d.err = ""
-	account, epoch, client, ctx := a.accountGen, d.epoch, d.client, d.ctx
+	account, epoch, client, ctx := a.accountScope.Current(), d.epoch, d.client, d.ctx
 	go func() {
 		page, err := client.Conversations(ctx, offset)
 		a.post(func() { a.privateContactsAnswered(account, epoch, offset, page, err) })
 	}()
 }
 
-func (a *app) privateContactsAnswered(account, epoch, offset int, page netease.PrivateConversationPage, err error) {
+func (a *app) privateContactsAnswered(account accountscope.Token, epoch, offset int, page netease.PrivateConversationPage, err error) {
 	if !a.privateRequestCurrent(account, epoch) {
 		return
 	}
@@ -277,7 +278,7 @@ func (a *app) requestPrivateHistory(older, admission bool) {
 	}
 	chat.err = ""
 	chat.gen++
-	account, epoch, gen, id, client, ctx := a.accountGen, d.epoch, chat.gen, d.selected, d.client, d.ctx
+	account, epoch, gen, id, client, ctx := a.accountScope.Current(), d.epoch, chat.gen, d.selected, d.client, d.ctx
 	go func() {
 		page, err := client.History(ctx, id, before)
 		for i := range page.Items {
@@ -287,7 +288,7 @@ func (a *app) requestPrivateHistory(older, admission bool) {
 	}()
 }
 
-func (a *app) privateHistoryAnswered(account, epoch int, id int64, gen int, before int64, page netease.PrivateHistoryPage, err error) {
+func (a *app) privateHistoryAnswered(account accountscope.Token, epoch int, id int64, gen int, before int64, page netease.PrivateHistoryPage, err error) {
 	if !a.privateRequestCurrent(account, epoch) {
 		return
 	}
@@ -574,7 +575,7 @@ func (a *app) sendPrivateMessage(at time.Time) {
 	}
 	chat.sending = true
 	d.messagesIn = privateRowEntrance{}
-	account, epoch, id, text, client, ctx := a.accountGen, d.epoch, d.selected, chat.draft, d.client, d.ctx
+	account, epoch, id, text, client, ctx := a.accountScope.Current(), d.epoch, d.selected, chat.draft, d.client, d.ctx
 	out := chat.addOutgoing(text, at, a.profile.UserID)
 	if !chat.bottom && !chat.history.AtEnd() {
 		out.entrance.done = true
@@ -587,7 +588,7 @@ func (a *app) sendPrivateMessage(at time.Time) {
 	}()
 }
 
-func (a *app) privateSendAnswered(account, epoch int, id int64, key uint64, err error) {
+func (a *app) privateSendAnswered(account accountscope.Token, epoch int, id int64, key uint64, err error) {
 	if !a.privateRequestCurrent(account, epoch) {
 		return
 	}

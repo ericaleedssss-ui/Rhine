@@ -55,7 +55,7 @@ func TestPrivateReadConversation(t *testing.T) {
 	}
 	load := func() {
 		t.Helper()
-		a.privateHistoryAnswered(a.accountGen, a.dm.epoch, 90002, chat.gen, 0, netease.PrivateHistoryPage{Items: chat.messages}, nil)
+		a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, 90002, chat.gen, 0, netease.PrivateHistoryPage{Items: chat.messages}, nil)
 	}
 	a.markPrivateRead(chat)
 	noRequest() // Closed panels and background cached history cannot mark read.
@@ -79,8 +79,8 @@ func TestPrivateReadConversation(t *testing.T) {
 	a.selectPrivateChat(a.dm.contacts[1].User)
 	fresh := netease.PrivateMessage{ID: 99, Time: 2000, From: chat.user, Raw: `{"msg":"在旧请求期间到达"}`}
 	in := a.dm.inbox
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{id: 90002, after: 1059}, netease.PrivateConversationPage{}, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{fresh}}, nil, time.Unix(100, 0))
-	a.privateReadAnswered(a.accountGen, 90002, first, nil)
+	a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{id: 90002, after: 1059}, netease.PrivateConversationPage{}, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{fresh}}, nil, time.Unix(100, 0))
+	a.privateReadAnswered(a.accountScope.Current(), 90002, first, nil)
 	if chat.unread != 1 || chat.read.confirmed == nil || *chat.read.confirmed == privateMessageID(fresh) {
 		t.Fatal("old read reply cleared or confirmed a newer unread message")
 	}
@@ -89,7 +89,7 @@ func TestPrivateReadConversation(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	second := request()
-	a.privateReadAnswered(a.accountGen, 90002, second, context.DeadlineExceeded)
+	a.privateReadAnswered(a.accountScope.Current(), 90002, second, context.DeadlineExceeded)
 	for range 3 {
 		tt.Frame()
 	}
@@ -107,11 +107,11 @@ func TestPrivateReadConversation(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	latest := request()
-	a.privateReadAnswered(a.accountGen, 90002, retry, nil)
+	a.privateReadAnswered(a.accountScope.Current(), 90002, retry, nil)
 	if !chat.read.busy {
 		t.Fatal("closed panel's reply completed the new read")
 	}
-	a.privateReadAnswered(a.accountGen, 90002, latest, nil)
+	a.privateReadAnswered(a.accountScope.Current(), 90002, latest, nil)
 	tt.Frame()
 	tt.Frame()
 	noRequest()
@@ -146,7 +146,7 @@ func TestPrivateReadConversation(t *testing.T) {
 	if got.message != privateMessageID(delayed) {
 		t.Fatal("an offscreen arrival blocked the latest peer read")
 	}
-	a.privateReadAnswered(a.accountGen, 90002, got, nil)
+	a.privateReadAnswered(a.accountScope.Current(), 90002, got, nil)
 
 	// A same-millisecond peer arrival with a smaller ID sorts before the
 	// confirmed tail ID, yet must still trigger a new read acknowledgement.
@@ -160,7 +160,7 @@ func TestPrivateReadConversation(t *testing.T) {
 	if sameMs := request(); sameMs.message != privateMessageID(sameMsSmaller) {
 		t.Fatalf("same-ms smaller ID did not trigger Read: got %+v", sameMs)
 	} else {
-		a.privateReadAnswered(a.accountGen, 90002, sameMs, nil)
+		a.privateReadAnswered(a.accountScope.Current(), 90002, sameMs, nil)
 	}
 	tt.Frame()
 	noRequest()

@@ -33,7 +33,7 @@ func (a *app) loadCloud(again bool) {
 		return
 	}
 	s.loading, s.err = true, ""
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	fetch := fetchCloud
@@ -41,7 +41,7 @@ func (a *app) loadCloud(again bool) {
 		defer cancel()
 		drive, err := fetch(ctx)
 		a.post(func() {
-			if a.accountGen != gen {
+			if a.accountScope.Current() != gen {
 				return
 			}
 			s.loading = false

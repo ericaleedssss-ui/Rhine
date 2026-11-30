@@ -262,7 +262,7 @@ func TestPrivateStickerPickerAndHistory(t *testing.T) {
 	click("内置表情")
 	awaitPage([2]string{sticker.Group.String(), ""})
 	answerPage := func(cursor string, page netease.PrivateStickerPage) {
-		a.privateStickerPageAnswered(a.accountGen, a.dm.epoch, a.dm.stickers.group, cursor, page, nil)
+		a.privateStickerPageAnswered(a.accountScope.Current(), a.dm.epoch, a.dm.stickers.group, cursor, page, nil)
 	}
 	answerPage("", netease.PrivateStickerPage{Items: []netease.PrivateSticker{previous, broken}, Cursor: "next"})
 	tt.Frame()
@@ -360,7 +360,7 @@ func TestPrivateStickerPickerAndHistory(t *testing.T) {
 	if len(backend.sends) != 0 {
 		t.Fatal("in-flight sticker send was repeated")
 	}
-	a.privateStickerAnswered(a.accountGen, a.dm.epoch, user.UserID, nil)
+	a.privateStickerAnswered(a.accountScope.Current(), a.dm.epoch, user.UserID, nil)
 	if chat.sending || !chat.refreshingSent {
 		t.Fatal("confirmation did not trigger the existing history refresh")
 	}
@@ -383,7 +383,7 @@ func TestPrivateStickerPickerAndHistory(t *testing.T) {
 		"msg": fmt.Sprintf(`{"picInfo":{"picUrl":%q,"name":"合成来信","emojiId":0}}`, sticker.URL),
 	})
 	page := netease.PrivateHistoryPage{Items: []netease.PrivateMessage{echo, incoming}}
-	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, user.UserID, chat.gen, 0, page, nil)
+	a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, user.UserID, chat.gen, 0, page, nil)
 	entry := chat.arriving[privateMessageID(echo)]
 	if entry == nil || len(chat.arriving) != 2 {
 		t.Fatal("R23 did not schedule the two server rows")
@@ -444,7 +444,7 @@ func TestPrivateStickerPickerSharesPreload(t *testing.T) {
 		}
 	}
 	answer := func(group string, err error) {
-		a.privateStickerPageAnswered(a.accountGen, a.dm.epoch, group, "", page, err)
+		a.privateStickerPageAnswered(a.accountScope.Current(), a.dm.epoch, group, "", page, err)
 	}
 	openMessages := func() {
 		a.openPrivateMessages(&user)
@@ -475,7 +475,7 @@ func TestPrivateStickerPickerSharesPreload(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("opening private messages did not request the sticker directory")
 	}
-	a.privateStickerGroupsAnswered(a.accountGen, a.dm.epoch, groups, nil)
+	a.privateStickerGroupsAnswered(a.accountScope.Current(), a.dm.epoch, groups, nil)
 	awaitPage("2", "")
 	answer("2", nil)
 	awaitPage("1", "")
@@ -516,7 +516,7 @@ func TestPrivateStickerPickerSharesPreload(t *testing.T) {
 	expectReady("1")
 	first := page
 	first.Cursor = "tail"
-	a.privateStickerPageAnswered(a.accountGen, a.dm.epoch, "4", "", first, nil)
+	a.privateStickerPageAnswered(a.accountScope.Current(), a.dm.epoch, "4", "", first, nil)
 	tt.Frame()
 	click("最后一个分组")
 	awaitPage("4", "tail")
@@ -538,11 +538,11 @@ func TestPrivateStickerPickerSharesPreload(t *testing.T) {
 	expectReady("2")
 	click("最后一个分组")
 	awaitPage("4", "tail")
-	a.privateStickerPageAnswered(a.accountGen, oldEpoch, "4", "tail", netease.PrivateStickerPage{}, nil)
+	a.privateStickerPageAnswered(a.accountScope.Current(), oldEpoch, "4", "tail", netease.PrivateStickerPage{}, nil)
 	if p := &a.dm.stickers; !p.pageRequests["4"].pending || p.pages["4"].Cursor != "tail" {
 		t.Fatal("a stale reply populated the cache or consumed the resumed request")
 	}
-	a.privateStickerPageAnswered(a.accountGen, a.dm.epoch, "4", "tail", netease.PrivateStickerPage{}, errors.New("synthetic page failure"))
+	a.privateStickerPageAnswered(a.accountScope.Current(), a.dm.epoch, "4", "tail", netease.PrivateStickerPage{}, errors.New("synthetic page failure"))
 	if request := a.dm.stickers.pageRequests["4"]; !request.failed || request.pending {
 		t.Fatal("a failed preload was queued automatically again")
 	}
@@ -550,7 +550,7 @@ func TestPrivateStickerPickerSharesPreload(t *testing.T) {
 	expectReady("4")
 	click("重试加载表情")
 	awaitPage("4", "tail")
-	a.privateStickerPageAnswered(a.accountGen, a.dm.epoch, "4", "tail", netease.PrivateStickerPage{}, nil)
+	a.privateStickerPageAnswered(a.accountScope.Current(), a.dm.epoch, "4", "tail", netease.PrivateStickerPage{}, nil)
 	tt.Frame()
 	expectReady("4")
 	if len(backend.groupsAsked) != 0 || len(backend.pages) != 0 || a.art.peek(path) != cachedImage || len(a.art.busy) != 0 {
@@ -587,7 +587,7 @@ func TestPrivateStickerPickerWarmsFullFirstScreen(t *testing.T) {
 	posted := make(chan func(), 64)
 	a.art.post = func(fn func()) { posted <- fn }
 	a.openPrivateMessages(&a.dm.contacts[0].User)
-	a.privateStickerGroupsAnswered(a.accountGen, a.dm.epoch, []netease.PrivateStickerGroup{
+	a.privateStickerGroupsAnswered(a.accountScope.Current(), a.dm.epoch, []netease.PrivateStickerGroup{
 		{ID: "2", Name: "一起听"}, {ID: "3", Name: "其他分组"},
 	}, nil)
 	p := &a.dm.stickers
@@ -615,7 +615,7 @@ func TestPrivateStickerPickerWarmsFullFirstScreen(t *testing.T) {
 		return page
 	}
 	answer := func(group, cursor string, page netease.PrivateStickerPage) {
-		a.privateStickerPageAnswered(a.accountGen, a.dm.epoch, group, cursor, page, nil)
+		a.privateStickerPageAnswered(a.accountScope.Current(), a.dm.epoch, group, cursor, page, nil)
 	}
 	for _, group := range []string{"2", "3"} {
 		awaitPage(group, "")

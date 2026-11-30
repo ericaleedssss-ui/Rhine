@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/accountscope"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -22,11 +23,11 @@ var (
 
 // loadLiked loads the listener's liked songs.
 func (a *app) loadLiked(uid int64) {
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		ids, err := netease.LikedIDs(uid)
 		a.post(func() {
-			if err != nil || gen != a.accountGen || a.profile == nil || a.profile.UserID != uid {
+			if err != nil || gen != a.accountScope.Current() || a.profile == nil || a.profile.UserID != uid {
 				return
 			}
 			a.liked = make(map[int64]bool, len(ids))
@@ -65,7 +66,7 @@ func (a *app) toggleLike(tr *netease.Track) {
 		a.likePending = map[int64]bool{}
 	}
 	a.likePending[id] = true
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	a.setLiked(id, like)
 	go func() {
 		err := likeSong(id, like)
@@ -87,7 +88,7 @@ func (a *app) toggleProgramLike(id int64) {
 	}
 	a.programLikePending[id] = true
 	like := !a.likedPrograms[id]
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	a.setProgramLiked(id, like)
 	go func() {
 		err := likeProgram(id, like)
@@ -169,11 +170,11 @@ func (a *app) askProgramLikes(ids []int64) {
 		a.askedPrograms[id] = true
 	}
 	uid := a.profile.UserID
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		liked, _ := programsLiked(ask)
 		a.post(func() {
-			if gen == a.accountGen {
+			if gen == a.accountScope.Current() {
 				a.programLikesAnswered(uid, ask, liked)
 			}
 		})
@@ -289,8 +290,8 @@ func drawBurst(p *ui.Painter, r ui.Rect, size float32, elapsed time.Duration, ac
 }
 
 // likeAnswered applies a reply only to the login that requested it.
-func (a *app) likeAnswered(gen int, id int64, like bool, err error) {
-	if gen != a.accountGen || a.profile == nil {
+func (a *app) likeAnswered(gen accountscope.Token, id int64, like bool, err error) {
+	if gen != a.accountScope.Current() || a.profile == nil {
 		return
 	}
 	delete(a.likePending, id)
@@ -312,8 +313,8 @@ func (a *app) likeAnswered(gen int, id int64, like bool, err error) {
 }
 
 // programLikeAnswered applies a reply only to the login that requested it.
-func (a *app) programLikeAnswered(gen int, id int64, like bool, err error) {
-	if gen != a.accountGen || a.profile == nil {
+func (a *app) programLikeAnswered(gen accountscope.Token, id int64, like bool, err error) {
+	if gen != a.accountScope.Current() || a.profile == nil {
 		return
 	}
 	delete(a.programLikePending, id)

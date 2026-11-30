@@ -58,11 +58,11 @@ func (a *app) cloudDeleteConfirmed() {
 	ctx := netease.CloudUploadSession()(context.Background())
 	remove := deleteCloud
 	d.busy = true
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		done, err := remove(ctx, ids)
 		a.post(func() {
-			if a.accountGen != gen {
+			if a.accountScope.Current() != gen {
 				return
 			}
 			d.busy = false

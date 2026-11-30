@@ -41,7 +41,7 @@ func TestPrivateContactInheritsKnownChatAvatar(t *testing.T) {
 			if a.dm.contacts[0].User != updated.User || chat.user != updated.User {
 				t.Fatal("a new avatar or nickname did not replace the prior value")
 			}
-			a.accountGen++
+			a.accountScope.Advance()
 			a.resetPrivateMessages()
 			a.mergePrivateContacts([]netease.PrivateConversation{partial}, false)
 			if a.dm.contacts[0].User != partial.User {
@@ -73,7 +73,7 @@ func TestPrivateAvatarSurvivesPartialUsers(t *testing.T) {
 	in, now := a.dm.inbox, time.Unix(100, 0)
 	reply := func(request privateInboxChange, contacts []netease.PrivateConversation, messages []netease.PrivateMessage) {
 		in.busy = true
-		a.privateInboxAnswered(in, a.accountGen, in.gen, request, netease.PrivateConversationPage{Items: contacts}, netease.PrivateHistoryPage{Items: messages}, nil, now)
+		a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, request, netease.PrivateConversationPage{Items: contacts}, netease.PrivateHistoryPage{Items: messages}, nil, now)
 	}
 	reply(privateInboxChange{}, []netease.PrivateConversation{first, second}, nil)
 	chat.user.Nickname = "头像回归聊天头部"
@@ -518,7 +518,7 @@ func TestPrivateAvatarKeepsImageOnlyForSameIdentity(t *testing.T) {
 			}
 			user.AvatarURL = "waiting-avatar"
 			if changeAccount {
-				a.accountGen++
+				a.accountScope.Advance()
 			} else {
 				user.UserID++
 			}

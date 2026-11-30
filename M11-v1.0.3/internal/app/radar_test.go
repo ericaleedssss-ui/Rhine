@@ -188,7 +188,7 @@ func TestHomePendingPlaylistPlay(t *testing.T) {
 	a.route = route{page: pageHome}
 	a.loadingPl[88] = true
 	a.loadPlaylist(88, true)
-	a.playlistAnswered(a.accountGen, 88, &netease.Playlist{ID: 88, Tracks: []netease.Track{{ID: 77, Duration: 200000}}}, nil)
+	a.playlistAnswered(a.accountScope.Current(), 88, &netease.Playlist{ID: 88, Tracks: []netease.Track{{ID: 77, Duration: 200000}}}, nil)
 	if a.route.page != pageHome || a.pl.Current() == nil || a.pl.Current().ID != 77 {
 		t.Fatal("pending play was discarded")
 	}

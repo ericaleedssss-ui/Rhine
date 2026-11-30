@@ -40,7 +40,7 @@ func TestPrivateStagedPresentation(t *testing.T) {
 	if a.dm.epoch != epoch+1 {
 		t.Fatal("duplicate close changed request generation")
 	}
-	a.privateContactsAnswered(a.accountGen, epoch, 0, netease.PrivateConversationPage{}, nil)
+	a.privateContactsAnswered(a.accountScope.Current(), epoch, 0, netease.PrivateConversationPage{}, nil)
 	if len(a.dm.contacts) != 2 {
 		t.Fatal("stale close reply replaced cached contacts")
 	}
@@ -54,7 +54,7 @@ func TestPrivateStagedPresentation(t *testing.T) {
 		t.Fatal("chat did not mount after contacts")
 	}
 	at := a.dm.contactsIn.at
-	a.privateContactsAnswered(a.accountGen, a.dm.epoch, 0, netease.PrivateConversationPage{Items: a.dm.contacts}, nil)
+	a.privateContactsAnswered(a.accountScope.Current(), a.dm.epoch, 0, netease.PrivateConversationPage{Items: a.dm.contacts}, nil)
 	tt.Frame()
 	if at.IsZero() || a.dm.contactsIn.at != at {
 		t.Fatal("late contact refresh replayed cached entrance")
@@ -119,7 +119,7 @@ func TestPrivateStagedPresentation(t *testing.T) {
 	if len(c.messages) != 0 || !c.history.AtEnd() || !b.dm.messagesIn.pending {
 		t.Fatal("empty pending history changed geometry or consumed entrance")
 	}
-	b.privateHistoryAnswered(b.accountGen, b.dm.epoch, 90002, c.gen, 0, netease.PrivateHistoryPage{Items: chat.messages}, nil)
+	b.privateHistoryAnswered(b.accountScope.Current(), b.dm.epoch, 90002, c.gen, 0, netease.PrivateHistoryPage{Items: chat.messages}, nil)
 	u.Frame()
 	u.Advance(35 * time.Millisecond)
 	if b.dm.messagesIn.pending {

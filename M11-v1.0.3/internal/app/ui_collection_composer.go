@@ -114,7 +114,7 @@ func (a *app) searchMagazineMentions() {
 	query := strings.TrimSpace(m.mentionQuery)
 	m.mentionToken++
 	m.mentionAsked, m.mentionBusy, m.mentionErr = query, true, ""
-	id, gen, rev, token := a.profile.UserID, a.accountGen, s.revision, m.mentionToken
+	id, gen, rev, token := a.profile.UserID, a.accountScope.Current(), s.revision, m.mentionToken
 	go func() {
 		var rows []netease.User
 		var err error
@@ -126,7 +126,7 @@ func (a *app) searchMagazineMentions() {
 			rows = result.Users
 		}
 		a.post(func() {
-			if gen != a.accountGen || rev != s.revision || token != m.mentionToken {
+			if gen != a.accountScope.Current() || rev != s.revision || token != m.mentionToken {
 				return
 			}
 			m.mentionBusy = false

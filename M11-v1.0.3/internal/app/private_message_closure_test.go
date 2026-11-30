@@ -59,7 +59,7 @@ func TestPrivateClosureWaiting(t *testing.T) {
 				if !chat.history.AtEnd() || !a.dm.messagesIn.pending {
 					t.Fatal("waiting changed history or consumed its entrance")
 				}
-				a.privateHistoryAnswered(a.accountGen, a.dm.epoch, 90002, chat.gen, 0, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{{ID: 1, From: chat.user, Raw: `{"msg":"刚到达的真实消息"}`}}}, nil)
+				a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, 90002, chat.gen, 0, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{{ID: 1, From: chat.user, Raw: `{"msg":"刚到达的真实消息"}`}}}, nil)
 				tt.Frame()
 				tt.Advance(35 * time.Millisecond)
 				if a.dm.messagesIn.pending || len(chat.messages) != 1 {

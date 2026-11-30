@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"netease-music-mygo/internal/accountscope"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -391,14 +392,14 @@ func (a *app) sendPrivateSticker(chat *privateChat, sticker netease.PrivateStick
 		return
 	}
 	d.stickers.open, chat.sending = false, true
-	account, epoch, ctx, client := a.accountGen, d.epoch, d.ctx, d.client
+	account, epoch, ctx, client := a.accountScope.Current(), d.epoch, d.ctx, d.client
 	go func() {
 		err := client.SendSticker(ctx, id, sticker)
 		a.post(func() { a.privateStickerAnswered(account, epoch, id, err) })
 	}()
 }
 
-func (a *app) privateStickerAnswered(account, epoch int, id int64, err error) {
+func (a *app) privateStickerAnswered(account accountscope.Token, epoch int, id int64, err error) {
 	if !a.privateRequestCurrent(account, epoch) {
 		return
 	}

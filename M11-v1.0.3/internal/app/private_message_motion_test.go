@@ -51,7 +51,7 @@ func TestPrivateOutgoingReconciliation(t *testing.T) {
 				if scenario == "send-error" {
 					sendErr = errors.New("synthetic timeout")
 				}
-				a.privateSendAnswered(a.accountGen, a.dm.epoch, 90002, out.key, sendErr)
+				a.privateSendAnswered(a.accountScope.Current(), a.dm.epoch, 90002, out.key, sendErr)
 				if out.confirmed != nil {
 					t.Fatal("ACK claimed server identity")
 				}
@@ -65,7 +65,7 @@ func TestPrivateOutgoingReconciliation(t *testing.T) {
 				other.ID++
 				items = append(items, other)
 			}
-			account, epoch, gen := a.accountGen, a.dm.epoch, chat.gen
+			account, epoch, gen := a.accountScope.Current(), a.dm.epoch, chat.gen
 			before := int64(0)
 			var historyErr error
 			switch scenario {
@@ -85,7 +85,7 @@ func TestPrivateOutgoingReconciliation(t *testing.T) {
 			case "stale-gen":
 				gen--
 			case "stale-account":
-				a.accountGen++
+				a.accountScope.Advance()
 			case "stale-epoch":
 				a.closePrivateMessages()
 			}
@@ -140,7 +140,7 @@ func TestPrivateMotionKeepsChatState(t *testing.T) {
 	a.settings.Motion = "full"
 	tt := ui.NewTester(a.view, 1600, 1180)
 	a.openPrivateMessages(nil)
-	a.privateContactsAnswered(a.accountGen, a.dm.epoch, 0, netease.PrivateConversationPage{Items: a.dm.contacts}, nil)
+	a.privateContactsAnswered(a.accountScope.Current(), a.dm.epoch, 0, netease.PrivateConversationPage{Items: a.dm.contacts}, nil)
 	for i, contact := range a.dm.contacts {
 		chat := a.dm.chats[contact.User.UserID]
 		chat.draft = fmt.Sprintf("合成草稿%d", i)
@@ -184,11 +184,11 @@ func TestPrivateMotionKeepsChatState(t *testing.T) {
 	staysInMiddle()
 	chat.loading = false
 	a.loadPrivateHistory(false)
-	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, chat.user.UserID, chat.gen, 0, netease.PrivateHistoryPage{Items: chat.messages}, nil)
+	a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, chat.user.UserID, chat.gen, 0, netease.PrivateHistoryPage{Items: chat.messages}, nil)
 	staysInMiddle()
 	a.loadPrivateHistory(true)
 	old := netease.PrivateMessage{ID: 101, Time: 99, From: chat.user, Raw: `{"msg":"更早一页"}`}
-	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, chat.user.UserID, chat.gen, 100, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{old}, Before: 99}, nil)
+	a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, chat.user.UserID, chat.gen, 100, netease.PrivateHistoryPage{Items: []netease.PrivateMessage{old}, Before: 99}, nil)
 	staysInMiddle()
 
 	tt.SetSize(1180, 780)
@@ -285,7 +285,7 @@ func TestPrivateHistoryAndFirstPaintStability(t *testing.T) {
 			// History confirmation should preserve the list image, independent of composer controls.
 			historyBox := bounds["私信消息列表"]
 			localImage := privateViewPixels(tt, historyBox)
-			a.privateSendAnswered(a.accountGen, a.dm.epoch, 90002, chat.outgoing[0].key, nil)
+			a.privateSendAnswered(a.accountScope.Current(), a.dm.epoch, 90002, chat.outgoing[0].key, nil)
 			if !chat.loaded || !chat.refreshingSent || len(chat.messages) != 40 {
 				t.Fatal("Send acknowledgement discarded cached history")
 			}
@@ -306,7 +306,7 @@ func TestPrivateHistoryAndFirstPaintStability(t *testing.T) {
 			if position == "history-error" {
 				historyErr = errors.New("synthetic offline")
 			}
-			a.privateHistoryAnswered(a.accountGen, a.dm.epoch, 90002, chat.gen, 0, page, historyErr)
+			a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, 90002, chat.gen, 0, page, historyErr)
 			if historyErr == nil {
 				if len(chat.messages) != 41 || chat.messages[0].ID != 1 || chat.outgoing[0].confirmed == nil || *chat.outgoing[0].confirmed != privateMessageID(fresh) || !chat.more || chat.before != 10 {
 					t.Fatal("send refresh replaced old pages, lost pagination or failed unique confirmation")
@@ -343,7 +343,7 @@ func TestPrivateHistoryAndFirstPaintStability(t *testing.T) {
 				if !a.dm.messagesIn.pending || len(a.dm.messagesIn.order) != 0 {
 					t.Fatal("empty loading chat prematurely consumed its entrance")
 				}
-				a.privateHistoryAnswered(a.accountGen, a.dm.epoch, 90002, chat.gen, 0,
+				a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, 90002, chat.gen, 0,
 					netease.PrivateHistoryPage{Items: makeMessages(40, chat.user)}, nil)
 				tt.Frame()
 			}
@@ -351,8 +351,8 @@ func TestPrivateHistoryAndFirstPaintStability(t *testing.T) {
 			checkPrivateVisibleEntrance(t, a, chat)
 			at := a.dm.messagesIn.at
 			tt.Advance(120 * time.Millisecond)
-			a.privateContactsAnswered(a.accountGen, a.dm.epoch, 0, netease.PrivateConversationPage{Items: a.dm.contacts}, nil)
-			a.privateHistoryAnswered(a.accountGen, a.dm.epoch, 90002, chat.gen, 0,
+			a.privateContactsAnswered(a.accountScope.Current(), a.dm.epoch, 0, netease.PrivateConversationPage{Items: a.dm.contacts}, nil)
+			a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, 90002, chat.gen, 0,
 				netease.PrivateHistoryPage{Items: chat.messages}, nil)
 			tt.Frame()
 			if a.dm.messagesIn.at != at || a.dm.messagesIn.pending {
@@ -381,7 +381,7 @@ func TestPrivateMotionSmoke(t *testing.T) {
 	tt.SetDark(true)
 	tt.Frame()
 	a.openPrivateMessages(nil)
-	a.privateContactsAnswered(a.accountGen, a.dm.epoch, 0, netease.PrivateConversationPage{Items: a.dm.contacts}, nil)
+	a.privateContactsAnswered(a.accountScope.Current(), a.dm.epoch, 0, netease.PrivateConversationPage{Items: a.dm.contacts}, nil)
 	a.selectPrivateChat(a.dm.contacts[0].User)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)

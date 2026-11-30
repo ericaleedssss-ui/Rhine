@@ -21,7 +21,7 @@ func TestBatchLikesEndWithLogin(t *testing.T) {
 		})
 		a.likeAll([]netease.Track{{ID: 1}, {ID: 2}, {ID: 3}})
 		<-started
-		a.nextLogin()
+		a.accountScope.Advance()
 		gate <- true
 		select {
 		case id := <-started:
@@ -65,8 +65,8 @@ func TestPlaylistCreatedForEarlierLogin(t *testing.T) {
 	added := make(chan int64, 1)
 	insert := func(pid int64, _ ...int64) error { added <- pid; return nil }
 	a.naming.open, a.naming.busy = true, true
-	gen := a.accountGen
-	a.nextLogin()
+	gen := a.accountScope.Current()
+	a.accountScope.Advance()
 	a.playlistCreated(gen, &netease.Playlist{ID: 9}, nil, &netease.Track{ID: 1}, nil, insert)
 	if len(a.mine) != 0 || a.playlists[9] != nil {
 		t.Fatal("the next account has the earlier one's playlist")
@@ -78,7 +78,7 @@ func TestPlaylistCreatedForEarlierLogin(t *testing.T) {
 	}
 
 	a.naming.busy = true
-	a.playlistCreated(a.accountGen, &netease.Playlist{ID: 9}, nil, &netease.Track{ID: 1}, nil, insert)
+	a.playlistCreated(a.accountScope.Current(), &netease.Playlist{ID: 9}, nil, &netease.Track{ID: 1}, nil, insert)
 	select {
 	case pid := <-added:
 		if pid != 9 || len(a.mine) != 1 || a.route.id != 9 {

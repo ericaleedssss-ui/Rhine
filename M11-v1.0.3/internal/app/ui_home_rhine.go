@@ -749,11 +749,11 @@ func (a *app) loadHomeRank(id int64, refresh bool) {
 	s.id, s.expanded, s.menu = chart.ID, 0, false
 	s.rows, s.err, s.loading = nil, "", true
 	s.request++
-	request, gen := s.request, a.accountGen
+	request, gen := s.request, a.accountScope.Current()
 	go func() {
 		rows, err := netease.ChartPreview(chart.ID)
 		a.post(func() {
-			if gen != a.accountGen || request != s.request {
+			if gen != a.accountScope.Current() || request != s.request {
 				return
 			}
 			s.loading = false

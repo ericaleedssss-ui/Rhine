@@ -23,11 +23,11 @@ func (a *app) loadConnections(d *userData, id int64, which int) {
 		return
 	}
 	page.loading, page.err = true, ""
-	offset, gen := len(page.rows), a.accountGen
+	offset, gen := len(page.rows), a.accountScope.Current()
 	go func() {
 		users, more, err := netease.UserConnections(id, which == 2, offset)
 		a.post(func() {
-			if gen != a.accountGen || a.users[id] != d {
+			if gen != a.accountScope.Current() || a.users[id] != d {
 				return
 			}
 			page.loading = false
@@ -45,12 +45,12 @@ func (a *app) followProfile(d *userData, id int64) {
 	if a.profile == nil || a.profile.UserID == id || d.followPending {
 		return
 	}
-	follow, gen := !d.user.Followed, a.accountGen
+	follow, gen := !d.user.Followed, a.accountScope.Current()
 	d.followPending = true
 	go func() {
 		err := netease.FollowUser(id, follow)
 		a.post(func() {
-			if gen != a.accountGen || a.users[id] != d {
+			if gen != a.accountScope.Current() || a.users[id] != d {
 				return
 			}
 			d.followPending = false
@@ -157,12 +157,12 @@ func (a *app) loadCollectionComments(reset bool) {
 	if reset {
 		offset = 0
 	}
-	thread, gen, revision := s.thread, a.accountGen, s.revision
+	thread, gen, revision := s.thread, a.accountScope.Current(), s.revision
 	s.busy, s.err = true, ""
 	go func() {
 		result, err := collectionComments(thread, offset, 30)
 		a.post(func() {
-			if gen != a.accountGen || revision != s.revision {
+			if gen != a.accountScope.Current() || revision != s.revision {
 				return
 			}
 			s.busy = false
@@ -187,11 +187,11 @@ func (a *app) loadCollectors() {
 		return
 	}
 	d.loading, d.err = true, ""
-	id, gen, revision, offset := s.playlist, a.accountGen, s.revision, len(d.rows)
+	id, gen, revision, offset := s.playlist, a.accountScope.Current(), s.revision, len(d.rows)
 	go func() {
 		users, more, err := netease.PlaylistCollectors(id, offset)
 		a.post(func() {
-			if gen != a.accountGen || revision != s.revision {
+			if gen != a.accountScope.Current() || revision != s.revision {
 				return
 			}
 			d.loading = false
@@ -214,11 +214,11 @@ func (a *app) collectionLike(cm netease.Comment) {
 		s.pending = make(map[int64]bool)
 	}
 	s.pending[cm.ID] = true
-	thread, gen, revision := s.thread, a.accountGen, s.revision
+	thread, gen, revision := s.thread, a.accountScope.Current(), s.revision
 	go func() {
 		err := likeComment(thread, cm.ID, !cm.Liked)
 		a.post(func() {
-			if gen != a.accountGen || revision != s.revision {
+			if gen != a.accountScope.Current() || revision != s.revision {
 				return
 			}
 			delete(s.pending, cm.ID)
@@ -260,12 +260,12 @@ func (a *app) postCollectionComment() {
 	if a.profile == nil || s.posting || body == "" || utf8.RuneCountInString(body) > limit {
 		return
 	}
-	thread, gen, revision, reply := s.thread, a.accountGen, s.revision, s.reply
+	thread, gen, revision, reply := s.thread, a.accountScope.Current(), s.revision, s.reply
 	s.posting, s.err = true, ""
 	go func() {
 		err := netease.PostThreadComment(thread, body, reply)
 		a.post(func() {
-			if gen != a.accountGen || revision != s.revision {
+			if gen != a.accountScope.Current() || revision != s.revision {
 				return
 			}
 			s.posting = false

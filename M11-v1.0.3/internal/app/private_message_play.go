@@ -3,16 +3,18 @@ package app
 import (
 	"errors"
 
+	"netease-music-mygo/internal/accountscope"
 	"netease-music-mygo/internal/netease"
 )
 
 // A pending share belongs to one login, pane opening and playback selection.
 // Pointer identity distinguishes repeated requests, including the same resource.
 type privatePlayRequest struct {
-	key                          privateMediaKey
-	account, epoch, queue, radio int
-	track                        *netease.Track
-	playing                      bool
+	key                 privateMediaKey
+	account             accountscope.Token
+	epoch, queue, radio int
+	track               *netease.Track
+	playing             bool
 }
 
 func privateMediaPlayable(media netease.PrivateMessageMedia) bool {
@@ -23,7 +25,7 @@ func privateMediaPlayable(media netease.PrivateMessageMedia) bool {
 }
 
 func (a *app) privatePlayCurrent(req *privatePlayRequest) bool {
-	return a.profile != nil && a.dm.open && req.account == a.accountGen && req.epoch == a.dm.epoch &&
+	return a.profile != nil && a.dm.open && req.account == a.accountScope.Current() && req.epoch == a.dm.epoch &&
 		req.queue == a.pl.RadioGeneration() && req.radio == a.playGen && req.track == a.pl.Current() && req.playing == a.pl.Playing()
 }
 
@@ -36,7 +38,7 @@ func (a *app) playPrivateMedia(media netease.PrivateMessageMedia) {
 		return
 	}
 	a.requestPlay()
-	req := &privatePlayRequest{key: key, account: a.accountGen, epoch: a.dm.epoch,
+	req := &privatePlayRequest{key: key, account: a.accountScope.Current(), epoch: a.dm.epoch,
 		queue: a.pl.RadioGeneration(), radio: a.playGen, track: a.pl.Current(), playing: a.pl.Playing()}
 	a.dm.play = req
 	// Reuse full lists already loaded in this account, never the cover summary.

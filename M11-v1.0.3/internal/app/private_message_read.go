@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"time"
+
+	"netease-music-mygo/internal/accountscope"
 )
 
 type privateReadKey struct {
@@ -102,7 +104,7 @@ func (a *app) markPrivateRead(chat *privateChat) {
 		return // Failure retries on reopening/loading, not on every UI frame.
 	}
 	chat.read.attempt, chat.read.attemptIDs, chat.read.busy = &key, atTime, true
-	account, id, client := a.accountGen, chat.user.UserID, d.client
+	account, id, client := a.accountScope.Current(), chat.user.UserID, d.client
 	ctx, cancel := context.WithTimeout(d.ctx, 12*time.Second)
 	go func() {
 		defer cancel()
@@ -111,7 +113,7 @@ func (a *app) markPrivateRead(chat *privateChat) {
 	}()
 }
 
-func (a *app) privateReadAnswered(account int, id int64, key privateReadKey, err error) {
+func (a *app) privateReadAnswered(account accountscope.Token, id int64, key privateReadKey, err error) {
 	if !a.privateRequestCurrent(account, key.epoch) {
 		return
 	}

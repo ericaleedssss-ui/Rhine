@@ -92,7 +92,7 @@ func (a *app) loadMagazine(order int, reset bool) {
 	if reset {
 		n, offset, cursor = 1, 0, 0
 	}
-	thread, gen, revision := s.thread, a.accountGen, s.revision
+	thread, gen, revision := s.thread, a.accountScope.Current(), s.revision
 	page.busy, page.err = true, ""
 	hot, latest := collectionHot, collectionLatest
 	go func() {
@@ -117,7 +117,7 @@ func (a *app) loadMagazine(order int, reset bool) {
 			}
 		}
 		a.post(func() {
-			if gen != a.accountGen || revision != s.revision {
+			if gen != a.accountScope.Current() || revision != s.revision {
 				return
 			}
 			page.busy = false
@@ -217,13 +217,13 @@ func (a *app) loadMagazineFloor(id int64, floor *magazineFloor, reset bool) {
 	if floor.loaded && !reset {
 		cursor = floor.cursor
 	}
-	thread, gen, revision := s.thread, a.accountGen, s.revision
+	thread, gen, revision := s.thread, a.accountScope.Current(), s.revision
 	floor.busy, floor.err = true, ""
 	replies := collectionReplies
 	go func() {
 		result, next, err := replies(thread, id, cursor)
 		a.post(func() {
-			if gen != a.accountGen || revision != s.revision {
+			if gen != a.accountScope.Current() || revision != s.revision {
 				return
 			}
 			floor.busy = false

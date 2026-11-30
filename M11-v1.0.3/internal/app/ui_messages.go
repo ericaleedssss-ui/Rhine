@@ -46,12 +46,12 @@ func (a *app) refreshMessages() {
 	}
 	if !m.countBusy {
 		m.countBusy = true
-		gen := a.accountGen
+		gen := a.accountScope.Current()
 		readCounts := inboxCounts
 		go func() {
 			counts, err := readCounts()
 			a.post(func() {
-				if gen != a.accountGen {
+				if gen != a.accountScope.Current() {
 					return
 				}
 				m.countBusy = false
@@ -81,7 +81,7 @@ func (a *app) loadMessages(reset bool) {
 		return
 	}
 	m := &a.messages
-	tab, uid, gen := m.tab+1, a.profile.UserID, a.accountGen
+	tab, uid, gen := m.tab+1, a.profile.UserID, a.accountScope.Current()
 	page := &m.pages[m.tab]
 	if page.busy || !reset && !page.more {
 		return
@@ -95,7 +95,7 @@ func (a *app) loadMessages(reset bool) {
 	go func() {
 		data, err := loadPage(tab, uid, offset, before)
 		a.post(func() {
-			if gen != a.accountGen {
+			if gen != a.accountScope.Current() {
 				return
 			}
 			page.busy = false

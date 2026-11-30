@@ -31,7 +31,7 @@ func TestPrivateHistoryRemovesDeletedMessages(t *testing.T) {
 			chat.serverUnreadAt, chat.unread = last.Time, 1
 			manual := func(page netease.PrivateHistoryPage, err error) {
 				chat.err = ""
-				a.privateHistoryAnswered(a.accountGen, a.dm.epoch, user.UserID, chat.gen, 0, page, err)
+				a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, user.UserID, chat.gen, 0, page, err)
 			}
 			manual(netease.PrivateHistoryPage{Items: []netease.PrivateMessage{first, middle, last}, Before: first.Time, Authoritative: true}, nil)
 			defer a.stopPrivateInbox()
@@ -42,7 +42,7 @@ func TestPrivateHistoryRemovesDeletedMessages(t *testing.T) {
 					return true
 				}
 				request := privateInboxChange{id: user.UserID, after: -1}
-				return a.privateInboxAnswered(in, a.accountGen, in.gen, request, netease.PrivateConversationPage{}, page, err, time.Unix(100, 0))
+				return a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, request, netease.PrivateConversationPage{}, page, err, time.Unix(100, 0))
 			}
 			tt := ui.NewTester(a.view, 1180, 780)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -118,13 +118,13 @@ func TestPrivateHistoryDeletionRespectsPageAndPendingSend(t *testing.T) {
 		t.Fatal("an automatic history fetch overlapped the same chat's manual refresh")
 	}
 	// Manual lagging empty/old page while snapshot leads History must also degrade Authoritative.
-	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, user.UserID, chat.gen, 0,
+	a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, user.UserID, chat.gen, 0,
 		netease.PrivateHistoryPage{Items: []netease.PrivateMessage{}, Authoritative: true}, nil)
 	if len(chat.messages) != 32 || in.pending == nil {
 		t.Fatal("manual lagging empty page pruned cached rows or consumed the pending request")
 	}
 	reply := func(page netease.PrivateHistoryPage) bool {
-		return a.privateInboxAnswered(in, a.accountGen, in.gen, request, netease.PrivateConversationPage{}, page, nil, now)
+		return a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, request, netease.PrivateConversationPage{}, page, nil, now)
 	}
 	if reply(netease.PrivateHistoryPage{Items: []netease.PrivateMessage{}, Authoritative: true}) ||
 		len(chat.messages) != 32 {
@@ -148,7 +148,7 @@ func TestPrivateHistoryDeletionRespectsPageAndPendingSend(t *testing.T) {
 		t.Fatal("identical page duplicated a redraw or unread message")
 	}
 	// A stale Conversations rollback cannot auto-queue pruning of newer cached history.
-	a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{},
+	a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{},
 		netease.PrivateConversationPage{Items: []netease.PrivateConversation{{User: user, Time: 110, Summary: "旧副本"}}},
 		netease.PrivateHistoryPage{}, nil, now)
 	if in.pending != nil || len(chat.messages) != 32 {
@@ -156,7 +156,7 @@ func TestPrivateHistoryDeletionRespectsPageAndPendingSend(t *testing.T) {
 	}
 	// An automatic lagging History behind contactAt must not prune cached rows either.
 	stalePage := netease.PrivateHistoryPage{Items: []netease.PrivateMessage{chat.messages[0]}, Before: chat.messages[0].Time, Authoritative: true}
-	if a.privateInboxAnswered(in, a.accountGen, in.gen, privateInboxChange{id: user.UserID, after: -1}, netease.PrivateConversationPage{}, stalePage, nil, now) ||
+	if a.privateInboxAnswered(in, a.accountScope.Current(), in.gen, privateInboxChange{id: user.UserID, after: -1}, netease.PrivateConversationPage{}, stalePage, nil, now) ||
 		len(chat.messages) != 32 {
 		t.Fatal("automatic History behind contactAt pruned newer cached messages")
 	}

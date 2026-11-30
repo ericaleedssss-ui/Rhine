@@ -35,10 +35,10 @@ func (a *app) privateMedia(media netease.PrivateMessageMedia) netease.PrivateMes
 	if a.dm.media == nil {
 		a.dm.media = &privateMediaCache{}
 	}
-	cache, account := a.dm.media, a.accountGen
+	cache, account := a.dm.media, a.accountScope.Current()
 	return cache.resolve(media, time.Now(), loadPrivateMediaDetail, func(fn func()) {
 		a.post(func() {
-			if a.accountGen == account && a.dm.media == cache {
+			if a.accountScope.Current() == account && a.dm.media == cache {
 				fn()
 			}
 		})

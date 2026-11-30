@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"netease-music-mygo/internal/accountscope"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -21,7 +22,8 @@ const (
 // replaces nodes or changes the entrance timeline. All writes run on the UI thread.
 type listeningState struct {
 	song                               int64
-	account, generation                int
+	account                            accountscope.Token
+	generation                         int
 	cancel                             context.CancelFunc
 	ctx                                context.Context
 	count                              netease.ListeningCount
@@ -127,13 +129,13 @@ func (a *app) listeningSuspend(paused bool) {
 
 func (a *app) listeningSync(c *ui.Context, tr *netease.Track) {
 	s := &a.more.listening
-	if s.song != tr.ID || s.account != a.accountGen {
+	if s.song != tr.ID || s.account != a.accountScope.Current() {
 		if s.cancel != nil {
 			s.cancel()
 		}
 		was := s.active
 		gen := s.generation + 1
-		*s = listeningState{song: tr.ID, account: a.accountGen, generation: gen, hovered: -1, suspended: s.suspended}
+		*s = listeningState{song: tr.ID, account: a.accountScope.Current(), generation: gen, hovered: -1, suspended: s.suspended}
 		if was || a.npPane == paneListening {
 			a.npPane = a.lyricsPaneChosen()
 		}
@@ -192,7 +194,7 @@ func (a *app) listeningCount() {
 		v, err := fetchListeningCount(ctx, id)
 		a.post(func() {
 			s := &a.more.listening
-			if s.generation != gen || s.song != id || s.account != a.accountGen {
+			if s.generation != gen || s.song != id || s.account != a.accountScope.Current() {
 				return
 			}
 			s.counting = false
@@ -260,7 +262,7 @@ func (a *app) listeningLoad() {
 		v, err := fetchListeners(ctx, id, page)
 		a.post(func() {
 			s := &a.more.listening
-			if s.generation != gen || s.song != id || s.account != a.accountGen {
+			if s.generation != gen || s.song != id || s.account != a.accountScope.Current() {
 				return
 			}
 			s.loading = false

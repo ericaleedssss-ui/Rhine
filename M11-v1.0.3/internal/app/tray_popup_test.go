@@ -125,12 +125,12 @@ func TestTrayPopupCommands(t *testing.T) {
 	if !<-requests || !a.isLiked(a.pl.Current()) {
 		t.Fatal("tray did not like the song")
 	}
-	a.likeAnswered(a.accountGen, 7, true, nil)
+	a.likeAnswered(a.accountScope.Current(), 7, true, nil)
 	click("取消喜欢")
 	if <-requests || a.isLiked(a.pl.Current()) {
 		t.Fatal("tray did not unlike the song")
 	}
-	a.likeAnswered(a.accountGen, 7, false, nil)
+	a.likeAnswered(a.accountScope.Current(), 7, false, nil)
 	before := a.settings.DeskLyrics
 	click("桌面歌词")
 	if a.settings.DeskLyrics == before {

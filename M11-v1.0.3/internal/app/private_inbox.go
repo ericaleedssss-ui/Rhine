@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"netease-music-mygo/internal/accountscope"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -217,11 +218,11 @@ func (a *app) schedulePrivateInbox(now time.Time) {
 	if !ok {
 		return
 	}
-	account := a.accountGen
+	account := a.accountScope.Current()
 	var timer *time.Timer
 	timer = time.AfterFunc(max(0, due.Sub(now)), func() {
 		mygo.RunOnMain(func() {
-			if a.dm.inbox != in || a.accountGen != account || in.timer != timer {
+			if a.dm.inbox != in || a.accountScope.Current() != account || in.timer != timer {
 				return
 			}
 			in.timer = nil
@@ -335,7 +336,7 @@ func (a *app) tickPrivateInbox(now time.Time) {
 	in.gen++
 	ctx, cancel := context.WithTimeout(in.ctx, 12*time.Second)
 	in.requestCancel = cancel
-	account, gen, client := a.accountGen, in.gen, d.client
+	account, gen, client := a.accountScope.Current(), in.gen, d.client
 	hasWindow := a.win != nil && a.win.ID() != 0
 	lastKnown := int64(0)
 	if chat := d.chats[request.id]; chat != nil && len(chat.messages) > 0 {
@@ -418,8 +419,8 @@ func privateMessagesTailTime(items []netease.PrivateMessage) int64 {
 
 // Report whether the reply changed what the app shows. Polling and retries
 // alone should not rebuild the window while only its stickers are animating.
-func (a *app) privateInboxAnswered(in *privateInbox, account, gen int, request privateInboxChange, contacts netease.PrivateConversationPage, history netease.PrivateHistoryPage, err error, now time.Time) bool {
-	if a.profile == nil || a.accountGen != account || a.dm.inbox != in || in.gen != gen {
+func (a *app) privateInboxAnswered(in *privateInbox, account accountscope.Token, gen int, request privateInboxChange, contacts netease.PrivateConversationPage, history netease.PrivateHistoryPage, err error, now time.Time) bool {
+	if a.profile == nil || a.accountScope.Current() != account || a.dm.inbox != in || in.gen != gen {
 		return false
 	}
 	in.busy = false

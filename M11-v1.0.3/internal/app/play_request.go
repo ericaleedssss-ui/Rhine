@@ -1,23 +1,28 @@
 package app
 
+import "netease-music-mygo/internal/accountscope"
+
 // playRequest is what the listener asked to play before its songs had
 // loaded: a radio, a playlist, a podcast, a song shared or looked up. It
 // belongs to one login and to the last choice: whatever is asked for or
 // chosen since, even the same thing again, takes its place.
-type playRequest struct{ gen, choice, account int }
+type playRequest struct {
+	gen, choice int
+	account     accountscope.Token
+}
 
 // requestPlay asks to play something still to load, instead of anything
 // asked for before.
 func (a *app) requestPlay() playRequest {
 	a.playGen++
 	a.radioStarting = ""
-	return playRequest{a.playGen, a.pl.Choice(), a.accountGen}
+	return playRequest{a.playGen, a.pl.Choice(), a.accountScope.Current()}
 }
 
 // acceptPlay reports whether what req asked for, loaded now, is still what
 // the listener wants to hear.
 func (a *app) acceptPlay(req playRequest) bool {
-	return req.gen == a.playGen && req.choice == a.pl.Choice() && req.account == a.accountGen
+	return req.gen == a.playGen && req.choice == a.pl.Choice() && req.account == a.accountScope.Current()
 }
 
 // playlistPlay is a playlist to play once it has loaded.

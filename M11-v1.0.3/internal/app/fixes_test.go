@@ -21,10 +21,10 @@ func TestFixLikeReplyAfterLogout(t *testing.T) {
 	a := newTestApp()
 	a.profile = &netease.Profile{UserID: 1}
 	a.liked = map[int64]bool{7: true}
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	a.setLiked(7, false)
 	// The state reset by signedIn, without starting account requests.
-	a.accountGen++
+	a.accountScope.Advance()
 	a.profile, a.liked, a.likedPrograms = nil, nil, nil
 	err := errors.New("offline")
 	a.likeAnswered(gen, 7, false, err)
@@ -37,7 +37,7 @@ func TestFixLikeReplyAfterLogout(t *testing.T) {
 	if a.liked != nil || a.likedPrograms != nil || a.toast != "" {
 		t.Fatal("an earlier login's reply changed the current one")
 	}
-	a.likeAnswered(a.accountGen, 7, false, err)
+	a.likeAnswered(a.accountScope.Current(), 7, false, err)
 	if !a.liked[7] {
 		t.Fatal("a current login's failed unlike was not rolled back")
 	}
@@ -46,8 +46,8 @@ func TestFixLikeReplyAfterLogout(t *testing.T) {
 // An old playlist reply must not clear a new load, cache its tracks or start it.
 func TestFixPlaylistReplyAfterAccountChange(t *testing.T) {
 	a := newTestApp()
-	gen := a.accountGen
-	a.accountGen++
+	gen := a.accountScope.Current()
+	a.accountScope.Advance()
 	a.loadingPl[42] = true
 	old := &netease.Playlist{ID: 42, Tracks: []netease.Track{{ID: 1}}}
 	a.playlistAnswered(gen, 42, old, nil)
@@ -56,7 +56,7 @@ func TestFixPlaylistReplyAfterAccountChange(t *testing.T) {
 		t.Fatal("a stale playlist changed the new login or playback")
 	}
 	current := &netease.Playlist{ID: 42, Name: "current"}
-	a.playlistAnswered(a.accountGen, 42, current, nil)
+	a.playlistAnswered(a.accountScope.Current(), 42, current, nil)
 	if a.loadingPl[42] || a.playlists[42] != current {
 		t.Fatal("the current playlist reply was not accepted")
 	}
@@ -76,7 +76,7 @@ func TestFixRadioRequestOwnership(t *testing.T) {
 		t.Fatal("same-name requests were not distinguished")
 	}
 	old = a.requestRadio(heartRadio)
-	a.accountGen++
+	a.accountScope.Advance()
 	if a.acceptRadio(old) {
 		t.Fatal("accepted the previous account's heart-mode response")
 	}

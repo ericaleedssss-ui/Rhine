@@ -52,7 +52,7 @@ func TestPrivateVirtualHistory(t *testing.T) {
 	for i := range 20 {
 		page.Items = append(page.Items, netease.PrivateMessage{ID: int64(1000 + i), Time: 1794801600000 - int64(20-i)*6*60*1000, From: chat.user, Raw: fmt.Sprintf(`{"msg":"前插旧消息 %d"}`, i)})
 	}
-	a.privateHistoryAnswered(a.accountGen, a.dm.epoch, 90002, chat.gen, chat.before, page, nil)
+	a.privateHistoryAnswered(a.accountScope.Current(), a.dm.epoch, 90002, chat.gen, chat.before, page, nil)
 	tt.Frame()
 	after, ok := tt.Find("长历史消息 100")
 	if !ok || after != before || chat.history.AtEnd() || len(chat.messages) != 220 {

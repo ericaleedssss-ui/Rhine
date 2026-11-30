@@ -134,7 +134,7 @@ func TestPrivateLocalReopenCascade(t *testing.T) {
 	if out.confirmed == nil {
 		t.Fatal("fixture did not confirm")
 	}
-	a.privateSendAnswered(a.accountGen, a.dm.epoch, chat.user.UserID, out.key, nil)
+	a.privateSendAnswered(a.accountScope.Current(), a.dm.epoch, chat.user.UserID, out.key, nil)
 	at, entrance := out.at, out.entrance.at
 	a.requestPrivateClose()
 	tt.Frame()

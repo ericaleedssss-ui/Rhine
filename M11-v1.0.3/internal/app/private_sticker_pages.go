@@ -1,5 +1,7 @@
 package app
 
+import "netease-music-mygo/internal/accountscope"
+
 import "netease-music-mygo/internal/netease"
 
 // Three API pages cover all full rows at the smallest tile size without
@@ -38,14 +40,14 @@ func (a *app) loadPrivateStickerGroups() {
 		return
 	}
 	p.groupsLoading, p.groupsErr = true, ""
-	account, epoch, ctx, client := a.accountGen, d.epoch, d.ctx, d.client
+	account, epoch, ctx, client := a.accountScope.Current(), d.epoch, d.ctx, d.client
 	go func() {
 		groups, err := client.StickerGroups(ctx)
 		a.post(func() { a.privateStickerGroupsAnswered(account, epoch, groups, err) })
 	}()
 }
 
-func (a *app) privateStickerGroupsAnswered(account, epoch int, groups []netease.PrivateStickerGroup, err error) {
+func (a *app) privateStickerGroupsAnswered(account accountscope.Token, epoch int, groups []netease.PrivateStickerGroup, err error) {
 	if !a.privateRequestCurrent(account, epoch) {
 		return
 	}
@@ -158,14 +160,14 @@ func (a *app) requestPrivateStickerPage(group, cursor string) {
 	if p.group == group {
 		p.loading, p.err = true, ""
 	}
-	account, epoch, ctx, client := a.accountGen, d.epoch, d.ctx, d.client
+	account, epoch, ctx, client := a.accountScope.Current(), d.epoch, d.ctx, d.client
 	go func() {
 		page, err := client.StickerPage(ctx, group, cursor)
 		a.post(func() { a.privateStickerPageAnswered(account, epoch, group, cursor, page, err) })
 	}()
 }
 
-func (a *app) privateStickerPageAnswered(account, epoch int, group, cursor string, page netease.PrivateStickerPage, err error) {
+func (a *app) privateStickerPageAnswered(account accountscope.Token, epoch int, group, cursor string, page netease.PrivateStickerPage, err error) {
 	if !a.privateRequestCurrent(account, epoch) {
 		return
 	}

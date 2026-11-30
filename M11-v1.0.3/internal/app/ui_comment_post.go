@@ -185,7 +185,7 @@ func (a *app) commentDelete(c *ui.Context, cm *netease.Comment, cs *commentState
 // removeComment deletes the listener's comment id, from the list at once,
 // back if NetEase refuses.
 func (a *app) removeComment(cs *commentState, id int64) {
-	thread, gen := cs.thread, a.accountGen
+	thread, gen := cs.thread, a.accountScope.Current()
 	take := func(list *[]netease.Comment) func() {
 		i := slices.IndexFunc(*list, func(cm netease.Comment) bool { return cm.ID == id })
 		if i == -1 {
@@ -209,7 +209,7 @@ func (a *app) removeComment(cs *commentState, id int64) {
 	go func() {
 		err := deleteComment(thread, id)
 		a.post(func() {
-			if gen != a.accountGen {
+			if gen != a.accountScope.Current() {
 				return
 			}
 			if err == nil {

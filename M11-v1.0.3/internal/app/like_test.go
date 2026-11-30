@@ -42,7 +42,7 @@ func TestLikeFromPlayerBar(t *testing.T) {
 	if like := <-calls; !like {
 		t.Error("asked NetEase to unlike")
 	}
-	a.likeAnswered(a.accountGen, 7, true, nil)
+	a.likeAnswered(a.accountScope.Current(), 7, true, nil)
 	tt.Frame()
 	if err := tt.Click("取消喜欢"); err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestLikePendingRollback(t *testing.T) {
 	if !wait(t, calls, "the pending like") || !a.isLiked(tr) {
 		t.Fatal("the repeated click changed the pending like")
 	}
-	a.likeAnswered(a.accountGen, tr.ID, true, errors.New("offline"))
+	a.likeAnswered(a.accountScope.Current(), tr.ID, true, errors.New("offline"))
 	if a.isLiked(tr) || a.likePending[tr.ID] {
 		t.Fatal("failed write did not restore the heart")
 	}
@@ -114,7 +114,7 @@ func TestLikeEpisode(t *testing.T) {
 	if c := wait(t, calls, "the like"); c != (call{3, true}) {
 		t.Errorf("asked NetEase for %+v", c)
 	}
-	a.programLikeAnswered(a.accountGen, 3, true, nil)
+	a.programLikeAnswered(a.accountScope.Current(), 3, true, nil)
 	tt.Frame()
 	if err := tt.Click("取消喜欢"); err != nil {
 		t.Fatal(err)
@@ -503,7 +503,7 @@ func TestLikeCurrent(t *testing.T) {
 	if !a.liked[7] || a.toast != "已添加到我喜欢的音乐" {
 		t.Fatalf("liked %v, toast %q", a.liked[7], a.toast)
 	}
-	a.likeAnswered(a.accountGen, 7, true, nil)
+	a.likeAnswered(a.accountScope.Current(), 7, true, nil)
 	a.likeCurrent()
 	if a.liked[7] || a.toast != "已取消喜欢" {
 		t.Fatalf("unliked: liked %v, toast %q", a.liked[7], a.toast)

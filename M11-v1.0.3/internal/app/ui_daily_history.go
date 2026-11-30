@@ -28,12 +28,12 @@ func (a *app) loadDailyHistory() {
 	if a.profile == nil || h.busy || h.loaded {
 		return
 	}
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	h.busy, h.err = true, nil
 	go func() {
 		days, err := netease.HistoryRecommendDates()
 		a.post(func() {
-			if gen != a.accountGen {
+			if gen != a.accountScope.Current() {
 				return
 			}
 			h.days, h.err, h.busy, h.loaded = days, err, false, err == nil
@@ -55,11 +55,11 @@ func (a *app) selectDailyHistoryDate(date string) {
 	}
 	d := &dailyHistoryDate{busy: true}
 	h.byDate[date] = d
-	gen := a.accountGen
+	gen := a.accountScope.Current()
 	go func() {
 		songs, err := netease.HistoryRecommendSongs(date)
 		a.post(func() {
-			if gen == a.accountGen {
+			if gen == a.accountScope.Current() {
 				d.songs, d.err, d.busy = songs, err, false
 			}
 		})

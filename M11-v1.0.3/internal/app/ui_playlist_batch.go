@@ -142,7 +142,7 @@ func (a *app) setLikedAll(tracks []netease.Track, like bool) {
 		doing, done = "正在取消喜欢 %d 首…", "已取消喜欢 %d 首"
 	}
 	a.toast = fmt.Sprintf(doing, len(ids))
-	gen, ends := a.accountGen, a.loginEnds()
+	gen, ends := a.accountScope.Watch()
 	likeOne := bindAccountWrites().Like
 	go func() {
 		failed := 0
@@ -158,7 +158,7 @@ func (a *app) setLikedAll(tracks []netease.Track, like bool) {
 				failed++
 			}
 			a.post(func() {
-				if gen == a.accountGen {
+				if gen == a.accountScope.Current() {
 					delete(a.likePending, id)
 					if err != nil {
 						a.setLiked(id, !like)
@@ -174,7 +174,7 @@ func (a *app) setLikedAll(tracks []netease.Track, like bool) {
 			}
 		}
 		a.post(func() {
-			if gen != a.accountGen {
+			if gen != a.accountScope.Current() {
 				return
 			}
 			if failed == 0 {

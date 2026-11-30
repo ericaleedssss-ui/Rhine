@@ -19,6 +19,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/accountscope"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -77,7 +78,7 @@ func (a *app) loadHomeWeekly() {
 
 var homeWeekRankingFor = netease.WeekRanking
 
-func (a *app) syncHomeScoreRank(uid int64, gen int) {
+func (a *app) syncHomeScoreRank(uid int64, gen accountscope.Token) {
 	s := &a.homeSections.weekly
 	if s.rankLoading {
 		return
@@ -87,7 +88,7 @@ func (a *app) syncHomeScoreRank(uid int64, gen int) {
 	go func() {
 		rows, err := fetch(uid)
 		a.post(func() {
-			if gen == a.accountGen {
+			if gen == a.accountScope.Current() {
 				a.finishHomeScoreRank(rows, err, time.Now())
 			}
 		})
@@ -124,12 +125,12 @@ func (a *app) refreshHomeScoreQuote(now time.Time) {
 	if s.quote.Content != "" {
 		return
 	}
-	gen, uid := a.accountGen, a.profile.UserID
+	gen, uid := a.accountScope.Current(), a.profile.UserID
 	go func() {
 		comments, err := fetchScoreComments(songID)
 		selected := scoreQuote(comments, fmt.Sprint(uid, ":", key))
 		a.post(func() {
-			if gen != a.accountGen || s.quoteKey != key {
+			if gen != a.accountScope.Current() || s.quoteKey != key {
 				return
 			}
 			if err != nil {

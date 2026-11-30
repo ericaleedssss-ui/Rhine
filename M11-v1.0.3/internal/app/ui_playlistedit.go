@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/accountscope"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -200,7 +201,7 @@ func (a *app) submitName() {
 	}
 	d.busy = true
 	add, addAll := d.add, d.addAll
-	gen, ends := a.accountGen, a.loginEnds()
+	gen, ends := a.accountScope.Watch()
 	writer := bindAccountWrites()
 	go func() {
 		select {
@@ -215,8 +216,8 @@ func (a *app) submitName() {
 
 // playlistCreated shows a playlist just made, and adds the songs it was made
 // for, unless another login took the place of the one that made it.
-func (a *app) playlistCreated(gen int, pl *netease.Playlist, err error, add *netease.Track, addAll []netease.Track, insert func(int64, ...int64) error) {
-	if gen != a.accountGen {
+func (a *app) playlistCreated(gen accountscope.Token, pl *netease.Playlist, err error, add *netease.Track, addAll []netease.Track, insert func(int64, ...int64) error) {
+	if gen != a.accountScope.Current() {
 		return
 	}
 	a.naming.busy = false
@@ -247,7 +248,7 @@ func (a *app) playlistCreated(gen int, pl *netease.Playlist, err error, add *net
 		if len(ids) == 0 {
 			return
 		}
-		ends := a.loginEnds()
+		_, ends := a.accountScope.Watch()
 		go func() {
 			select {
 			case <-ends:
@@ -256,7 +257,7 @@ func (a *app) playlistCreated(gen int, pl *netease.Playlist, err error, add *net
 			}
 			err := insert(pl.ID, ids...)
 			a.post(func() {
-				if gen != a.accountGen {
+				if gen != a.accountScope.Current() {
 					return
 				}
 				if err != nil {
@@ -329,7 +330,7 @@ func (a *app) addTo(pid int64, tr *netease.Track) {
 
 func (a *app) addToWith(pid int64, tr *netease.Track, insert func(int64, ...int64) error) {
 	id := tr.ID
-	gen, ends := a.accountGen, a.loginEnds()
+	gen, ends := a.accountScope.Watch()
 	go func() {
 		select {
 		case <-ends:
@@ -338,7 +339,7 @@ func (a *app) addToWith(pid int64, tr *netease.Track, insert func(int64, ...int6
 		}
 		err := insert(pid, id)
 		a.post(func() {
-			if gen != a.accountGen {
+			if gen != a.accountScope.Current() {
 				return
 			}
 			switch {
