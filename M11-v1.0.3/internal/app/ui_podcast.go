@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/playintent"
 )
 
 // These load a podcast and its episodes from NetEase, and subscribe to it,
@@ -33,8 +34,8 @@ type podcastData struct {
 	err         string
 	programs    []netease.Program
 	page        paged
-	subscribing bool         // a subscription or its end is on its way
-	play        *playRequest // its card's play button waits for it to load
+	subscribing bool                // a subscription or its end is on its way
+	play        *playintent.Request // its card's play button waits for it to load
 }
 
 func (a *app) loadPodcast(id int64) {

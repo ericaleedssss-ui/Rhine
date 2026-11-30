@@ -717,7 +717,7 @@ func dailyRenewed(loaded, now time.Time) bool {
 
 func (a *app) loadPlaylist(id int64, thenPlay bool) {
 	if thenPlay {
-		a.playlistPlay = &playlistPlay{id, a.requestPlay()}
+		a.playIntent.StartPlaylist(id, a.pl.Choice(), a.accountScope.Current())
 	}
 	if a.playlists[id] != nil {
 		if thenPlay {
@@ -753,9 +753,7 @@ func (a *app) playlistAnswered(gen accountscope.Token, id int64, pl *netease.Pla
 	}
 	delete(a.loadingPl, id)
 	if err != nil || pl == nil {
-		if a.wantsPlaylist(id) {
-			a.playlistPlay = nil
-		}
+		a.playIntent.DiscardPlaylist(id)
 		a.plErr[id] = "歌单加载失败"
 		return
 	}

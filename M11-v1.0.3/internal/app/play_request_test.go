@@ -109,7 +109,7 @@ func TestPlaylistAndRadioLaterWins(t *testing.T) {
 	a.loadingPl[7] = true
 	req = a.requestRadio(heartRadio)
 	a.loadPlaylist(7, true)
-	if a.radioStarting != "" || a.acceptRadio(req) {
+	if a.playIntent.Radio() != "" || a.acceptRadio(req) {
 		t.Fatal("the playlist asked for last did not take the radio's place")
 	}
 	a.playlistAnswered(a.accountScope.Current(), 7, pl, nil)

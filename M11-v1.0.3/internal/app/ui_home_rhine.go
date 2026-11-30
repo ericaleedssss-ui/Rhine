@@ -455,7 +455,7 @@ func (a *app) rhineDailyArtists(c *ui.Context, songs []netease.Track, index int,
 
 func (a *app) rhineFM(c *ui.Context, x, width, u float32) {
 	active := strings.HasPrefix(a.pl.Radio(), "fm:")
-	busy := strings.HasPrefix(a.radioStarting, "fm:")
+	busy := strings.HasPrefix(a.playIntent.Radio(), "fm:")
 	current := a.pl.Current()
 	has := active && current != nil
 	playing := has && a.pl.Playing()

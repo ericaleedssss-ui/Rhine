@@ -380,7 +380,7 @@ func (a *app) playlistHeader(c *ui.Context, pl *netease.Playlist) {
 						}
 					default:
 						label := "心动模式"
-						if a.radioStarting == heartRadio {
+						if a.playIntent.Radio() == heartRadio {
 							label = "正在开启…"
 						}
 						if a.collectionPill(c.Key("heart"), iconHeartFill, label, false).Clicked() {

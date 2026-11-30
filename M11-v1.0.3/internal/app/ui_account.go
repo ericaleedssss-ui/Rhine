@@ -71,7 +71,6 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.closeSongRecognition()
 	a.songRecognition = recognitionView{}
 	a.picked = pickedUp{}
-	a.playlistPlay = nil
 	a.naming, a.deleting = nameDialog{}, deleteDialog{}
 	if a.cloud.cancel != nil {
 		a.cloud.cancel()
@@ -84,7 +83,7 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.messages = messageState{}
 	a.resetPrivateMessages()
 	a.collectionSocial = collectionSocialState{}
-	a.cancelRadioStart()
+	a.playIntent.ResetAccount()
 	a.profile = prof
 	a.uploadsFor(prof)
 	if a.listen.syncTimer != nil {

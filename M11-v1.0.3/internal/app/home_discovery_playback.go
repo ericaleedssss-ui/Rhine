@@ -58,7 +58,7 @@ func (a *app) toggleDiscoveryPlayback(item netease.HomeRecommendation, now time.
 	}
 	post := func(fn func()) {
 		a.post(func() {
-			if req.account != a.accountScope.Current() || request != s.intent {
+			if !req.InAccount(a.accountScope.Current()) || request != s.intent {
 				return
 			}
 			s.pending = ""

@@ -88,8 +88,8 @@ func TestHeaderFMOpensRadioPage(t *testing.T) {
 	if err := tt.Click("探索"); err != nil {
 		t.Fatal(err)
 	}
-	if a.fmMode != 2 || a.pl.Radio() != "" || a.radioStarting != "" {
-		t.Fatalf("mode %d, playing %q, pending %q", a.fmMode, a.pl.Radio(), a.radioStarting)
+	if a.fmMode != 2 || a.pl.Radio() != "" || a.playIntent.Radio() != "" {
+		t.Fatalf("mode %d, playing %q, pending %q", a.fmMode, a.pl.Radio(), a.playIntent.Radio())
 	}
 }
 

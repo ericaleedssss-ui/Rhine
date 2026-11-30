@@ -15,6 +15,7 @@ import (
 	"netease-music-mygo/internal/download"
 	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/player"
+	"netease-music-mygo/internal/playintent"
 )
 
 type pageKind int
@@ -221,9 +222,7 @@ type app struct {
 
 	fmMode        int // the FM mode chosen, in fmModes
 	fmCoversState fmCoverStack
-	radioStarting string // the radio asked for its first songs, or ""
-	playGen       int
-	playlistPlay  *playlistPlay
+	playIntent    playintent.Pending
 
 	scrub       float64
 	scrubbing   bool

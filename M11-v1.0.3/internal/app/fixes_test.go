@@ -67,12 +67,12 @@ func TestFixRadioRequestOwnership(t *testing.T) {
 	a := newTestApp()
 	old := a.requestRadio(styleRadio("摇滚"))
 	a.pl.AttachRadio("manual selection", func(func([]netease.Track)) {})
-	if a.acceptRadio(old) || a.radioStarting != "" {
+	if a.acceptRadio(old) || a.playIntent.Radio() != "" {
 		t.Fatal("accepted a reply after playback was replaced")
 	}
 	old = a.requestRadio(styleRadio("摇滚"))
 	latest := a.requestRadio(styleRadio("摇滚"))
-	if a.acceptRadio(old) || a.radioStarting == "" || !a.acceptRadio(latest) {
+	if a.acceptRadio(old) || a.playIntent.Radio() == "" || !a.acceptRadio(latest) {
 		t.Fatal("same-name requests were not distinguished")
 	}
 	old = a.requestRadio(heartRadio)
@@ -121,7 +121,7 @@ func TestRoamStyleLanguageToggle(t *testing.T) {
 			t.Fatalf("after %s: %s / %s, want %s / %s", step.click, style, language, step.style, step.language)
 		}
 	}
-	if a.radioStarting != "" {
+	if a.playIntent.Radio() != "" {
 		t.Fatal("deselecting the last tile left a station loading")
 	}
 	if got := styleWords("伤感|日语"); got != "伤感 日语" {
@@ -151,8 +151,8 @@ func TestRoamReturnToOrdinaryFM(t *testing.T) {
 	if mode := wait(t, calls, "ordinary FM mode"); mode != netease.FMExplore {
 		t.Fatalf("requested %q", mode)
 	}
-	if a.radioStarting != fmRadio(netease.FMExplore) {
-		t.Fatalf("still roaming: %q", a.radioStarting)
+	if a.playIntent.Radio() != fmRadio(netease.FMExplore) {
+		t.Fatalf("still roaming: %q", a.playIntent.Radio())
 	}
 	tt.Frame()
 	saveFixFrame(t, tt, "fm-ordinary.png")

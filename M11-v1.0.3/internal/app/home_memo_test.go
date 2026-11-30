@@ -413,8 +413,8 @@ func TestHomeFMShortcut(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("the FM feed was not requested")
 	}
-	if a.route.page != pageHome || a.radioStarting != fmRadio(fmModes[a.fmMode].mode) {
-		t.Fatalf("route = %v, station = %q", a.route.page, a.radioStarting)
+	if a.route.page != pageHome || a.playIntent.Radio() != fmRadio(fmModes[a.fmMode].mode) {
+		t.Fatalf("route = %v, station = %q", a.route.page, a.playIntent.Radio())
 	}
 }
 
@@ -430,8 +430,8 @@ func TestHomeFMCardOpensPage(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if a.route.page != pageFM || a.pl.Radio() != "" || a.radioStarting != "" || a.pl.Playing() {
-				t.Fatalf("route %v, station %q, pending %q, playing %v", a.route.page, a.pl.Radio(), a.radioStarting, a.pl.Playing())
+			if a.route.page != pageFM || a.pl.Radio() != "" || a.playIntent.Radio() != "" || a.pl.Playing() {
+				t.Fatalf("route %v, station %q, pending %q, playing %v", a.route.page, a.pl.Radio(), a.playIntent.Radio(), a.pl.Playing())
 			}
 		})
 	}

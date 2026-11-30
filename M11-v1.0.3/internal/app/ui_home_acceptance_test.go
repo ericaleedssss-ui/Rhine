@@ -77,7 +77,7 @@ func TestHomeEmptyStateFrames(t *testing.T) {
 		if state == "loading" {
 			a.homeSections.dailyLoading, a.homeSections.modes.loading, a.homeSections.recent.loading = true, true, true
 			a.homeSections.weekly.loading, a.homeRank.loading, a.homeLoading = true, true, true
-			a.radioStarting = "fm:test"
+			a.requestRadio("fm:test")
 		}
 		if state == "failure" {
 			a.homeSections.dailyErr = "每日推荐加载失败"

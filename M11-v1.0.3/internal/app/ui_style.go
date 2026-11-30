@@ -183,7 +183,7 @@ func (r *roamer) refill(label string) error {
 
 // roamChoice returns the selected style and language, including one loading.
 func (a *app) roamChoice() (style, language string) {
-	name := a.radioStarting
+	name := a.playIntent.Radio()
 	if name == "" {
 		name = a.pl.Radio()
 	}
@@ -380,7 +380,7 @@ func (a *app) languagePill(c *ui.Context, s *roamStyle) {
 			ui.Text(c, s.glyph).FontSize(15).FontWeight(800).TextColor(ink)
 		}
 		label := s.label
-		if on && isRoam(a.radioStarting) {
+		if on && isRoam(a.playIntent.Radio()) {
 			label = "正在调频…"
 		}
 		ui.Text(c, label).FontSize(13.5).FontWeight(500).TextColor(p.text).SingleLine()
@@ -436,7 +436,7 @@ func (a *app) styleTile(c *ui.Context, s *roamStyle) ui.Element {
 	p := a.pal
 	style, language := a.roamChoice()
 	on := style == s.label || language == s.label
-	starting := on && isRoam(a.radioStarting)
+	starting := on && isRoam(a.playIntent.Radio())
 	tile := ui.ButtonBase(c).Column().Height(72).Gap(6).Radius(14).AlignItems(ui.Center).Justify(ui.Center).FocusRing(false).Label(s.label).
 		Border(1.5, ui.Transparent)
 	bg, edge, ink := p.hover, ui.Transparent, p.text

@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/playintent"
 )
 
 // Radios play on without end: the personal FM, in one of its modes, as
@@ -138,35 +139,25 @@ func (a *app) startRadio(name, failed string) {
 }
 
 // requestRadio asks for the first songs of the radio name.
-func (a *app) requestRadio(name string) playRequest {
-	req := a.requestPlay()
-	a.radioStarting = name
-	return req
+func (a *app) requestRadio(name string) playintent.Request {
+	return a.playIntent.StartRadio(name, a.pl.Choice(), a.accountScope.Current())
 }
 
 // cancelRadioStart forgets the radio asked for, if one is.
-func (a *app) cancelRadioStart() {
-	if a.radioStarting != "" {
-		a.requestPlay()
-	}
-}
+func (a *app) cancelRadioStart() { a.playIntent.CancelRadio() }
 
-func (a *app) acceptRadio(req playRequest) bool {
-	if req.gen != a.playGen {
-		return false
-	}
-	a.radioStarting = ""
-	return a.acceptPlay(req)
+func (a *app) acceptRadio(req playintent.Request) bool {
+	return a.playIntent.FinishRadio(req, a.pl.Choice(), a.accountScope.Current())
 }
 
 // chooseFMMode leaves style roaming, including a pending first response.
 func (a *app) chooseFMMode(mode int) {
 	a.fmMode = mode
-	if a.radioStarting == fmRadio(fmModes[mode].mode) {
+	if a.playIntent.Radio() == fmRadio(fmModes[mode].mode) {
 		return
 	}
 	on := a.pl.Radio()
-	pending := a.radioStarting != ""
+	pending := a.playIntent.Radio() != ""
 	a.cancelRadioStart()
 	if strings.HasPrefix(on, "fm:") || isRoam(on) || pending {
 		a.playFM()
@@ -272,7 +263,7 @@ func (a *app) fmPage(c *ui.Context) {
 		a.startMark(c)
 		defer a.endMark(c)
 		// Keep a pending choice visible while the previous station plays on.
-		chosen := a.radioStarting
+		chosen := a.playIntent.Radio()
 		if chosen == "" {
 			chosen = a.pl.Radio()
 		}
@@ -348,7 +339,7 @@ func (a *app) fmCard(c *ui.Context) {
 					ui.Text(c, "根据你的口味，一首接一首，不停推荐").FontSize(13.5).TextColor(white.Alpha(0.75))
 					ui.Row(c).Margin(18, 0, 0, 0).Children(func() {
 						label := "开始收听"
-						if a.radioStarting != "" && strings.HasPrefix(a.radioStarting, "fm:") {
+						if a.playIntent.Radio() != "" && strings.HasPrefix(a.playIntent.Radio(), "fm:") {
 							label = "正在调频…"
 						}
 						if pillButton(c.Key("start"), iconPlay, label, white, ui.Hex("#1d1d1f")).Clicked() {
@@ -505,7 +496,7 @@ func (a *app) heartCard(c *ui.Context, p palette) {
 			label = "登录后开启"
 		case on:
 			label = "正在播放"
-		case a.radioStarting == heartRadio:
+		case a.playIntent.Radio() == heartRadio:
 			label = "正在开启…"
 		}
 		if pillButton(c.Key("heart"), iconHeartFill, label, p.accent, p.onAccent).Clicked() {
