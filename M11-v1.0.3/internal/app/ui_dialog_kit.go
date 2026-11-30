@@ -47,6 +47,23 @@ func dialogFooter(c *ui.Context, buttons func()) {
 	ui.Row(c).Padding(14, 28, 22, 28).Gap(10).AlignItems(ui.Center).Justify(ui.End).Children(buttons)
 }
 
+// deleteDialogFooter shares the cancel/confirm behavior. The caller still
+// owns confirmation text, panel presentation, and the deletion itself.
+func deleteDialogFooter(c *ui.Context, ink paneInk, busy bool, cancel, confirm func()) {
+	dialogFooter(c, func() {
+		if settingButton(c.Key("cancel"), ink, "取消", nil, busy, false).Clicked() && !busy {
+			cancel()
+		}
+		label := "删除"
+		if busy {
+			label = "正在删除…"
+		}
+		if dangerButton(c.Key("delete"), label, iconTrash, busy).Clicked() {
+			confirm()
+		}
+	})
+}
+
 // primaryButton is the button that does what a dialog is for: a capsule in
 // the accent.
 func primaryButton(c *ui.Context, label string, icon *ui.SVG, pal palette, disabled bool) ui.Element {

@@ -145,14 +145,7 @@ func (a *app) downloadDeleteDialog(c *ui.Context) {
 				body = fmt.Sprintf("确定删除选中的 %d 首本地文件吗？删除后需要重新下载。", len(d.items))
 			}
 			dialogHeader(c, ink, "从本地删除", body, func() { d.open = false })
-			dialogFooter(c, func() {
-				if settingButton(c.Key("cancel"), ink, "取消", nil, false, false).Clicked() {
-					d.open = false
-				}
-				if dangerButton(c.Key("delete"), "删除", iconTrash, false).Clicked() {
-					a.deleteDownload()
-				}
-			})
+			deleteDialogFooter(c, ink, false, func() { d.open = false }, a.deleteDownload)
 		})
 	})
 }

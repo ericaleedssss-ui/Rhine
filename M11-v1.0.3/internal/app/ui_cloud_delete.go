@@ -121,18 +121,7 @@ func (a *app) cloudDeleteDialog(c *ui.Context) {
 					d.open = false
 				}
 			})
-			dialogFooter(c, func() {
-				if settingButton(c.Key("cancel"), ink, "取消", nil, d.busy, false).Clicked() && !d.busy {
-					d.open = false
-				}
-				label := "删除"
-				if d.busy {
-					label = "正在删除…"
-				}
-				if dangerButton(c.Key("delete"), label, iconTrash, d.busy).Clicked() {
-					a.cloudDeleteConfirmed()
-				}
-			})
+			deleteDialogFooter(c, ink, d.busy, func() { d.open = false }, a.cloudDeleteConfirmed)
 		})
 	})
 	if !open && !d.busy {
