@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"netease-music-mygo/internal/download"
 	"netease-music-mygo/internal/local"
 	"netease-music-mygo/internal/netease"
 )
@@ -26,16 +27,15 @@ func (a *app) openWithAudio(path string) {
 
 func (a *app) playLocalFiles(paths []string) {
 	req := a.requestPlay()
-	artDir := a.downloadArtDir
+	artDir := a.downloadCoverDir()
 	go func() {
-		converter := app{downloadArtDir: artDir}
 		tracks := make([]netease.Track, 0, len(paths))
 		for _, path := range paths {
 			if !local.Playable(filepath.Ext(path)) {
 				continue
 			}
 			if song, err := local.Read(path); err == nil {
-				tracks = append(tracks, converter.downloadFileTrack(*song))
+				tracks = append(tracks, download.FileTrack(*song, artDir))
 			}
 		}
 		a.post(func() {

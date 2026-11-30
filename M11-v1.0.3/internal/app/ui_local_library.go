@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"netease-music-mygo/internal/download"
 	"netease-music-mygo/internal/local"
 	"netease-music-mygo/internal/netease"
 )
@@ -115,7 +116,7 @@ func (a *app) addLocalFolder(dir string) {
 		lib.status = "请选择具体音乐文件夹"
 		return
 	}
-	if slices.ContainsFunc(lib.roots, func(r musicRoot) bool { return downloadPathKey(r.Path) == downloadPathKey(abs) }) {
+	if slices.ContainsFunc(lib.roots, func(r musicRoot) bool { return local.PathKey(r.Path) == local.PathKey(abs) }) {
 		lib.status = "这个文件夹已经在资料库中"
 		return
 	}
@@ -144,13 +145,12 @@ func (a *app) scanLocalLibrary(roots []musicRoot) {
 	gen := lib.generation
 	lib.status = "正在读取本地音乐…"
 	next := slices.Clone(roots)
-	artDir := a.downloadArtDir
+	artDir := a.downloadCoverDir()
 	go func() {
 		defer cancel()
 		failures := 0
 		// Track conversion uses the existing local artwork cache and
 		// tag conversion without sharing mutable view state.
-		converter := app{downloadArtDir: artDir}
 		for i := range next {
 			songs, err := local.ScanContext(ctx, next[i].Path)
 			if ctx.Err() != nil {
@@ -166,8 +166,8 @@ func (a *app) scanLocalLibrary(roots []musicRoot) {
 				if ctx.Err() != nil {
 					return
 				}
-				tr := converter.downloadFileTrack(s)
-				tr.ID = downloadFileID(tr.LocalPath)
+				tr := download.FileTrack(s, artDir)
+				tr.ID = download.FileID(tr.LocalPath)
 				if s.NeteaseID > 0 {
 					onlineIDs[tr.ID] = s.NeteaseID
 				}

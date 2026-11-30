@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"netease-music-mygo/internal/local"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -31,7 +32,7 @@ func (a *app) playlistCover(pl *netease.Playlist) string {
 }
 
 func songCoverKey(path string) string {
-	return "file:" + downloadPathKey(path)
+	return "file:" + local.PathKey(path)
 }
 
 func (a *app) trackCover(tr *netease.Track) string {

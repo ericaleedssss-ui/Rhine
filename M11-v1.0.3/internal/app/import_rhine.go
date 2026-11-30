@@ -14,6 +14,8 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"netease-music-mygo/internal/download"
+	"netease-music-mygo/internal/local"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -63,7 +65,7 @@ func importLegacyRhine(source, downloads, dest string) error {
 		if err != nil {
 			return fmt.Errorf("解析旧版下载目录：%w", err)
 		}
-		if pathWithin(downloads, dir) || strings.EqualFold(downloads, dir) {
+		if local.PathWithin(downloads, dir) || strings.EqualFold(downloads, dir) {
 			return errors.New("新版数据目录不能位于旧版下载目录内")
 		}
 	}
@@ -100,8 +102,7 @@ func importLegacyRhine(source, downloads, dest string) error {
 		}
 	}
 	if downloads != "" {
-		a := &app{downloadArtDir: filepath.Join(dir, "imported-download-covers")}
-		items, err := a.scanDownloadFolder(downloads, nil)
+		items, err := download.ScanFolder(downloads, nil, filepath.Join(dir, "imported-download-covers"))
 		if err != nil {
 			log.Print("旧版数据导入：无法打开指定的下载目录")
 		}

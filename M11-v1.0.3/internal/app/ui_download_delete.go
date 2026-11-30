@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/download"
+	"netease-music-mygo/internal/local"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -34,7 +35,7 @@ func (a *app) confirmDeleteDownload(tr netease.Track) {
 		a.redraw()
 		return
 	}
-	if cur := a.pl.Current(); cur != nil && cur.LocalPath != "" && downloadPathKey(cur.LocalPath) == downloadPathKey(path) {
+	if cur := a.pl.Current(); cur != nil && cur.LocalPath != "" && local.PathKey(cur.LocalPath) == local.PathKey(path) {
 		a.toast = "这首歌正在播放，请先切歌再删除"
 		a.redraw()
 		return
@@ -63,7 +64,7 @@ func (a *app) deleteDownload() {
 		return
 	}
 	for _, it := range a.downloads {
-		if it.ReadOnly && downloadPathKey(it.Path) == downloadPathKey(d.path) {
+		if it.ReadOnly && local.PathKey(it.Path) == local.PathKey(d.path) {
 			d.open = false
 			a.toast = "旧版下载文件为只读"
 			a.redraw()
@@ -77,7 +78,7 @@ func (a *app) deleteDownload() {
 	}
 	keep := a.downloads[:0]
 	for _, it := range a.downloads {
-		if it.Track.ID != d.track.ID && downloadPathKey(it.Path) != downloadPathKey(d.path) {
+		if it.Track.ID != d.track.ID && local.PathKey(it.Path) != local.PathKey(d.path) {
 			keep = append(keep, it)
 		}
 	}
@@ -99,7 +100,7 @@ func (a *app) deleteDownloadItems(items []download.Item) {
 	failed := 0
 	playing := a.pl.Current()
 	for _, it := range items {
-		if it.ReadOnly || (playing != nil && playing.LocalPath != "" && downloadPathKey(playing.LocalPath) == downloadPathKey(it.Path)) {
+		if it.ReadOnly || (playing != nil && playing.LocalPath != "" && local.PathKey(playing.LocalPath) == local.PathKey(it.Path)) {
 			failed++
 			continue
 		}
@@ -107,11 +108,11 @@ func (a *app) deleteDownloadItems(items []download.Item) {
 			failed++
 			continue
 		}
-		removed[downloadPathKey(it.Path)] = true
+		removed[local.PathKey(it.Path)] = true
 	}
 	keep := a.downloads[:0]
 	for _, it := range a.downloads {
-		if !removed[downloadPathKey(it.Path)] {
+		if !removed[local.PathKey(it.Path)] {
 			keep = append(keep, it)
 		}
 	}

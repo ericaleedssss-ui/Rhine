@@ -3,13 +3,9 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
-	"hash/fnv"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -130,175 +126,39 @@ func (a *app) loadDownloads(scan bool) {
 		return
 	}
 	if a.downloadArtDir == "" {
-		if cache, e := mygo.App.Path(mygo.PathCache); e == nil {
-			a.downloadArtDir = filepath.Join(cache, "download-covers")
-		}
+		a.downloadArtDir = a.downloadCoverDir()
 	}
 	a.downloadsErr = ""
-	store := a.downloadStore()
-	_, statErr := os.Stat(store.Path)
-	missing := os.IsNotExist(statErr)
-	items, err := store.Load()
-	broken := err != nil && !os.IsNotExist(err)
-	if broken {
-		items = nil
+	items, rebuild, scanErr := a.downloadStore().LoadFolder(dir, scan, a.downloadArtDir)
+	if scanErr != nil {
+		a.downloadsErr = "无法读取下载文件夹"
 	}
-	if scan || broken || missing {
-		items, err = a.scanDownloadFolder(dir, items)
-		if err != nil {
-			a.downloadsErr = "无法读取下载文件夹"
-		}
-	} else {
-		items = listedDownloads(dir, items)
-	}
-	sortDownloads(items)
 	a.downloads = items
 	a.downloadsLoaded = true
 	a.noteLocalFiles()
 	a.fixDownloads()
-	if err == nil && (scan || broken || missing) {
+	if scanErr == nil && rebuild {
 		if err := a.saveDownloads(); err != nil {
 			a.downloadsErr = "无法保存下载记录"
 		}
 	}
 }
 
-// scanDownloadFolder reads the songs in dir, taking the details of those the
-// index knows and reading the rest from their tags or names.
-func (a *app) scanDownloadFolder(dir string, indexed []download.Item) ([]download.Item, error) {
-	byPath := make(map[string]download.Item, len(indexed))
-	for _, it := range indexed {
-		byPath[downloadPathKey(it.Path)] = it
-	}
-	songs, err := local.Scan(dir)
-	if err != nil {
-		return listedDownloads(dir, indexed), err
-	}
-	out := make([]download.Item, 0, len(songs)+len(indexed))
-	seen := make(map[string]bool, len(songs))
-	for _, s := range songs {
-		key := downloadPathKey(s.Path)
-		seen[key] = true
-		it, ok := byPath[key]
-		if !ok {
-			it = download.Item{Track: a.downloadFileTrack(s), Path: s.Path}
-			// Downloaded by Cloudy, it says which song it is.
-			it.Tagged = s.NeteaseID > 0
-		} else {
-			it.Path = s.Path
-			it.Track = downloadDetails(it.Track, s)
-		}
-		if info, err := os.Stat(s.Path); err == nil {
-			if it.Size == 0 {
-				it.Size = info.Size()
-			}
-			if it.At.IsZero() {
-				it.At = info.ModTime()
-			}
-		}
-		out = append(out, it)
-	}
-	// A file the scanner could not read still belongs to the listener if
-	// the index knows it: keep it listed, so playback can report the fault.
-	for _, it := range indexed {
-		key := downloadPathKey(it.Path)
-		if seen[key] {
-			continue
-		}
-		if _, err := os.Stat(it.Path); err == nil && (it.ReadOnly || pathWithin(dir, it.Path)) {
-			out = append(out, it)
-		}
-	}
-	return out, nil
-}
-
-// downloadDetails fills what an index entry left empty from the file's tags.
-func downloadDetails(tr netease.Track, s local.Song) netease.Track {
-	if s.Track > 0 {
-		tr.No = netease.Num(s.Track)
-	}
-	if s.Disc > 0 {
-		tr.Cd = netease.Num(s.Disc)
-	}
-	if tr.Name == "" {
-		tr.Name = s.Title
-	}
-	if len(tr.Artists) == 0 {
-		artist := strings.TrimSpace(s.Artist)
-		if artist == "" {
-			artist = "未知歌手"
-		}
-		tr.Artists = []netease.Artist{{Name: artist}}
-	}
-	if tr.Album.Name == "" {
-		tr.Album.Name = s.Album
-	}
-	if tr.Duration <= 0 {
-		tr.Duration = s.Duration.Milliseconds()
-	}
-	return tr
-}
-
-// existingDownloads keeps those of items whose file is still there.
-func existingDownloads(items []download.Item) []download.Item {
-	out := items[:0]
-	for _, it := range items {
-		if _, err := os.Stat(it.Path); err == nil {
-			out = append(out, it)
-		}
-	}
-	return out
-}
-
-func sortDownloads(items []download.Item) {
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].At.Equal(items[j].At) {
-			return items[i].Path < items[j].Path
-		}
-		return items[i].At.After(items[j].At)
-	})
-}
-
-// downloadPathKey compares paths as the system does: Windows ignores case,
-// the others do not.
-func downloadPathKey(path string) string {
-	if abs, err := filepath.Abs(path); err == nil {
-		path = abs
-	}
-	path = filepath.Clean(path)
-	if runtime.GOOS == "windows" {
-		path = strings.ToLower(path)
-	}
-	return path
-}
-
-// pathWithin reports whether path is in dir or one of its folders.
-func pathWithin(dir, path string) bool {
-	rel, err := filepath.Rel(dir, path)
-	if err != nil {
-		return false
-	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
-}
-
-func listedDownloads(dir string, items []download.Item) []download.Item {
-	return existingDownloads(slices.DeleteFunc(items, func(it download.Item) bool { return !it.ReadOnly && !pathWithin(dir, it.Path) }))
-}
-
-// saveDownloads keeps the active view and the records from other folders.
-// In particular, an unplugged drive must not be treated as deleted files.
+// saveDownloads also refreshes the app's local playback lookup.
 func (a *app) saveDownloads() error {
 	a.noteLocalFiles()
-	store := a.downloadStore()
-	previous, _ := store.Load()
-	dir := a.downloadFolder()
-	items := append([]download.Item(nil), a.downloads...)
-	for _, it := range previous {
-		if !it.ReadOnly && !pathWithin(dir, it.Path) {
-			items = append(items, it)
-		}
+	return a.downloadStore().SaveFolder(a.downloadFolder(), a.downloads)
+}
+
+// downloadCoverDir resolves the platform path before work leaves the UI thread.
+func (a *app) downloadCoverDir() string {
+	if a.downloadArtDir != "" {
+		return a.downloadArtDir
 	}
-	return store.Save(items)
+	if dir, err := mygo.App.Path(mygo.PathCache); err == nil {
+		return filepath.Join(dir, "download-covers")
+	}
+	return ""
 }
 
 // downloadTracks are the downloaded songs as the player queues them: each
@@ -433,20 +293,17 @@ func (a *app) finishDownload(item download.Item, err error) {
 	a.downloadJob, a.downloadCancel = nil, nil
 	defer a.saveDownloadQueue()
 	switch {
-	case err == nil && !pathWithin(a.downloadFolder(), item.Path):
+	case err == nil && !local.PathWithin(a.downloadFolder(), item.Path):
 		// The folder was changed meanwhile: the song is in the one before,
 		// which the list is not of any more.
-		store := a.downloadStore()
-		items, _ := store.Load()
-		items = slices.DeleteFunc(items, func(old download.Item) bool { return downloadPathKey(old.Path) == downloadPathKey(item.Path) })
-		if store.Save(append(items, item)) != nil {
+		if a.downloadStore().Record(item) != nil {
 			a.toast = "已下载到之前的文件夹，但下载记录没有保存"
 		} else {
 			a.toast = "已下载到之前的文件夹：" + item.Track.Name
 		}
 	case err == nil:
 		a.downloads = slices.DeleteFunc(a.downloads, func(old download.Item) bool {
-			if downloadPathKey(old.Path) == downloadPathKey(item.Path) {
+			if local.PathKey(old.Path) == local.PathKey(item.Path) {
 				return true
 			}
 			if !old.ReadOnly && item.Track.ID > 0 && old.Track.ID == item.Track.ID {
@@ -456,7 +313,7 @@ func (a *app) finishDownload(item download.Item, err error) {
 			return false
 		})
 		a.downloads = append([]download.Item{item}, a.downloads...)
-		sortDownloads(a.downloads)
+		download.SortItems(a.downloads)
 		a.downloadsLoaded = true
 		if saveErr := a.saveDownloads(); saveErr != nil {
 			a.toast = "已下载：" + item.Track.Name + "，但下载记录没有保存"
@@ -521,84 +378,6 @@ func folderRoot(dir string) bool {
 		return filepath.Clean(dir) == filepath.Clean(vol+string(filepath.Separator))
 	}
 	return filepath.Clean(dir) == string(filepath.Separator)
-}
-
-// downloadFileTrack turns a song put in the downloads folder by hand into
-// one the player queues, with the tags its file carries.
-func (a *app) downloadFileTrack(s local.Song) netease.Track {
-	tr := netease.Track{
-		ID:        downloadFileID(s.Path),
-		Name:      s.Title,
-		Duration:  s.Duration.Milliseconds(),
-		No:        netease.Num(s.Track),
-		Cd:        netease.Num(s.Disc),
-		LocalPath: s.Path,
-	}
-	if s.NeteaseID > 0 {
-		// Downloaded by Cloudy: the NetEase song, with its lyrics and menu.
-		tr.ID = s.NeteaseID
-	}
-	if tr.Name == "" {
-		tr.Name = strings.TrimSuffix(filepath.Base(s.Path), filepath.Ext(s.Path))
-	}
-	artist := strings.TrimSpace(s.Artist)
-	if artist == "" {
-		artist = "未知歌手"
-	}
-	tr.Artists = []netease.Artist{{Name: artist}}
-	tr.Album.Name = strings.TrimSpace(s.Album)
-	if tr.Album.Name == "" {
-		tr.Album.Name = "未知专辑"
-	}
-	if cover := a.downloadCover(s); cover != "" {
-		tr.Album.PicURL = cover
-	}
-	return tr
-}
-
-// downloadFileID names a file apart from NetEase's songs: a hash of its
-// path, below zero, the same each time the folder is read.
-func downloadFileID(path string) int64 {
-	h := fnv.New64a()
-	h.Write([]byte(strings.ToLower(filepath.Clean(path))))
-	return -int64(h.Sum64()&0x3fffffffffffffff) - 1
-}
-
-// downloadCover keeps a song's embedded cover as a file, so that the cover
-// cache and the system's now playing read it as they do any other.
-func (a *app) downloadCover(s local.Song) string {
-	if len(s.Picture) == 0 {
-		return ""
-	}
-	dir := a.downloadArtDir
-	if dir == "" {
-		cache, err := mygo.App.Path(mygo.PathCache)
-		if err != nil {
-			return ""
-		}
-		dir = filepath.Join(cache, "download-covers")
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return ""
-	}
-	h := fnv.New64a()
-	h.Write(s.Picture)
-	h.Write([]byte(s.PictureMIME))
-	ext := ".jpg"
-	switch {
-	case strings.Contains(strings.ToLower(s.PictureMIME), "png"):
-		ext = ".png"
-	case strings.Contains(strings.ToLower(s.PictureMIME), "webp"):
-		ext = ".webp"
-	}
-	path := filepath.Join(dir, fmt.Sprintf("%x%s", h.Sum64(), ext))
-	if _, err := os.Stat(path); err == nil {
-		return path
-	}
-	if err := os.WriteFile(path, s.Picture, 0o600); err != nil {
-		return ""
-	}
-	return path
 }
 
 // downloadedSongActions lists what can be done with a song whose file is

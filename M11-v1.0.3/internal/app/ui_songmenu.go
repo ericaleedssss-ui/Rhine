@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/local"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -36,10 +37,10 @@ func (a *app) trackMenuActions(tr *netease.Track, pid int64, detail bool) [][]me
 	}
 	a.loadDownloads(false)
 	save := menuAction{label: "下载到本机", icon: iconDownload, do: func() { a.startDownload(song) }}
-	if tr.LocalPath != "" && (!detail || pathWithin(a.downloadFolder(), tr.LocalPath)) || tr.LocalPath == "" && a.downloaded(tr.ID) {
+	if tr.LocalPath != "" && (!detail || local.PathWithin(a.downloadFolder(), tr.LocalPath)) || tr.LocalPath == "" && a.downloaded(tr.ID) {
 		save = menuAction{label: "从本地删除", icon: iconTrash, do: func() { a.confirmDeleteDownload(song) }}
 	}
-	if detail && tr.LocalPath != "" && !pathWithin(a.downloadFolder(), tr.LocalPath) {
+	if detail && tr.LocalPath != "" && !local.PathWithin(a.downloadFolder(), tr.LocalPath) {
 		save.do = func() {
 			online := song
 			online.LocalPath = ""

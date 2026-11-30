@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"netease-music-mygo/internal/download"
+	"netease-music-mygo/internal/local"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -116,7 +117,7 @@ func (a *app) fixDownloads() {
 			a.post(func() {
 				for i := range a.downloads {
 					current := &a.downloads[i]
-					if downloadPathKey(current.Path) == downloadPathKey(it.Path) &&
+					if local.PathKey(current.Path) == local.PathKey(it.Path) &&
 						current.Track.ID == it.Track.ID && current.Level == it.Level && current.At.Equal(it.At) {
 						current.Track, current.Tagged = fixed.Track, fixed.Tagged
 						a.saveDownloads()
