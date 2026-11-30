@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"runtime"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -368,73 +367,6 @@ func (a *app) profileName() string {
 	return a.profile.Nickname
 }
 
-// accountRow sits at the foot of the sidebar: who is signed in, with a
-// dropdown to open their page or the settings or sign out, or a way to
-// sign in.
-func (a *app) accountRow(c *ui.Context) {
-	p := a.pal
-	b := ui.ButtonBase(c.Key("account")).Height(40).PaddingX(8).Gap(10).Radius(8).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false)
-	if b.Hovered() || a.accountOpen && a.profile != nil {
-		b.Background(p.hover)
-	}
-	if a.profile == nil {
-		a.accountOpen = false
-		b.Label("登录").Children(func() {
-			ui.Box(c).Size(26, 26).Radius(13).Background(p.press).Center().Children(func() {
-				ui.Icon(c, iconUser).Size(14, 14).TextColor(p.muted)
-			})
-			ui.Text(c, "登录网易云音乐").FontSize(13).FontWeight(500).TextColor(p.muted)
-		})
-		if b.Clicked() {
-			a.openLogin()
-		}
-		return
-	}
-	prof := a.profile
-	b.Label(prof.Nickname).Expanded(a.accountOpen).Children(func() {
-		a.avatar(c, prof.AvatarURL, 26, p.press)
-		ui.Text(c, prof.Nickname).FontSize(13).FontWeight(600).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-		ui.Icon(c, iconUpDown).Size(13, 13).TextColor(p.faint)
-	})
-	if b.Clicked() {
-		a.accountOpen = !a.accountOpen
-	}
-	a.accountMenu(c, b)
-}
-
-// accountMenu drops up from the account row, as wide as it, in the colors
-// of the volume popover: the listener's own page and the settings, then
-// signing out.
-func (a *app) accountMenu(c *ui.Context, row ui.Element) {
-	pop := popoverColors(a.pal.dark)
-	ui.PopoverBase(c.Key("account-menu"), row, &a.accountOpen, func(panel ui.Element) {
-		a.pane(panel, 20, false)
-		panel.AttachTo(row, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 6, 0).Padding(6).Gap(1).
-			Role(ui.RoleMenu).FocusGroup(ui.Vertical).Label("账户").TransformOrigin(0.5, 1).
-			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96, Y: 4}, Exit: &ui.Motion{Scale: 0.98}})
-		if w := row.Bounds().W; w > 0 {
-			panel.Width(w)
-		}
-		shortcut := "Ctrl+,"
-		if runtime.GOOS == "darwin" {
-			shortcut = "⌘,"
-		}
-		if a.menuItem(c, iconUser, "我的主页", "").AutoFocus().Clicked() {
-			a.accountOpen = false
-			a.open(route{page: pageUser, id: a.profile.UserID})
-		}
-		if a.menuItem(c, iconSettings, "设置…", shortcut).Clicked() {
-			a.accountOpen = false
-			a.openSettings()
-		}
-		ui.Box(c).Height(0.5).Margin(4, 8).Background(pop.edge)
-		if a.menuItem(c, iconSignOut, "退出登录", "").Clicked() {
-			a.accountOpen = false
-			a.signOut()
-		}
-	})
-}
-
 // menuItem is an item of a dropdown: an icon, its label, and the shortcut
 // that does the same, if any.
 func (a *app) menuItem(c *ui.Context, icon *ui.SVG, label, shortcut string) ui.Element {
@@ -452,89 +384,4 @@ func (a *app) menuItem(c *ui.Context, icon *ui.SVG, label, shortcut string) ui.E
 		}
 	})
 	return b
-}
-
-// myPlaylists lists the listener's playlists under a header that opens
-// and closes them: those they made, if mine, with a button to make one
-// and a menu to rename them, or else with a menu to unsave them.
-func (a *app) myPlaylists(c *ui.Context, title string, lists []netease.Playlist, mine bool, collapsed *bool) {
-	if len(lists) == 0 {
-		return
-	}
-	p := a.pal
-	ui.Row(c.Key(title)).AlignItems(ui.Center).Margin(18, 0, 6, 0).Children(func() {
-		b := ui.ButtonBase(c.Key("toggle")).Grow(1).Height(28).PaddingX(10).Gap(6).Radius(8).
-			AlignItems(ui.Center).Justify(ui.Start).Role(ui.RoleDisclosure).Label(title)
-		if b.Clicked() {
-			*collapsed = !*collapsed
-		}
-		b.Expanded(!*collapsed)
-		if b.Hovered() {
-			b.Background(p.hover)
-		}
-		b.Children(func() {
-			ui.Text(c, title).FontSize(a.side().title).FontWeight(600).TextColor(p.faint).Grow(1)
-			turn := float32(0)
-			if *collapsed {
-				turn = -90
-			}
-			ui.Icon(c, iconDown).Size(12, 12).TextColor(p.faint).Rotate(b.AnimateTo("turn", turn, motionFast))
-		})
-		if mine && iconButton(c.Key("new"), iconPlus, 13, p.faint, "新建歌单").Size(26, 26).Radius(8).Clicked() {
-			a.newPlaylist(nil)
-		}
-	})
-	if !*collapsed {
-		rows := ui.Column(c.Key(title + "-rows")).Gap(4)
-		if a.motion > motionOff {
-			rows.Transition(ui.ElementTransition{Animation: &motionPane, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}})
-		}
-		rows.Children(func() {
-			group := 1
-			if mine {
-				group = 0
-			}
-			shown := a.legacySideShown(c, len(lists), group)
-			a.playlistRows(c, lists[:shown], mine)
-			if shown < len(lists) {
-				kind := mineSaved
-				if mine {
-					kind = mineMade
-				}
-				a.sideMore(c, len(lists), kind)
-			}
-		})
-	}
-}
-
-// playlistRows lists playlists in the sidebar.
-func (a *app) playlistRows(c *ui.Context, lists []netease.Playlist, mine bool) {
-	p := a.pal
-	for i := range lists {
-		pl := &lists[i]
-		selected := a.route.page == pagePlaylist && a.route.id == pl.ID && !a.nowPlaying
-		d := a.side()
-		b := ui.ButtonBase(c.Key(pl.ID)).Height(d.row).PaddingX(8).Gap(10).Radius(8).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(pl.Name)
-		if b.Hovered() && !selected {
-			b.Background(p.hover)
-		}
-		b.Children(func() {
-			if selected {
-				a.navPill(c)
-			}
-			a.cover(c, a.playlistCover(pl), 96, d.cover, d.coverRadius)
-			ui.Text(c, pl.Name).FontSize(d.text).SingleLine().Shrink(1).MinWidth(0)
-		})
-		switch {
-		case mine && pl.SpecialType != 5:
-			a.contextMenu(b, false, func() [][]menuAction { return a.playlistMenu(pl) }, nil)
-		case !mine:
-			a.contextMenu(b, false, func() [][]menuAction {
-				return [][]menuAction{{{label: "取消收藏", do: func() { a.toggleSaved(*pl) }}}}
-			}, nil)
-		}
-		if b.Clicked() {
-			a.open(route{page: pagePlaylist, id: pl.ID})
-		}
-	}
 }

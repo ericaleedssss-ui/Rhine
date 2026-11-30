@@ -99,39 +99,6 @@ func (a *app) openSideCollection(kind string) {
 	a.openMine(kind)
 }
 
-func (a *app) legacySideShown(c *ui.Context, n, group int) int {
-	if a.settings.SidebarAll {
-		return n
-	}
-	_, height := c.Size()
-	top, _ := a.insets(c)
-	_, rowsTop := sideHeaderLayout(top)
-	return min(n, a.sideShown(height, rowsTop).counts[group])
-}
-
-// sideMore is the sidebar's row under a group it lists only the first few
-// of, to the listener's page with them all.
-func (a *app) sideMore(c *ui.Context, n int, kind string) {
-	p := a.pal
-	label := fmt.Sprintf("查看全部 %d 个", n)
-	if kind == mineAlbums {
-		label = fmt.Sprintf("查看全部 %d 张", n)
-	}
-	b := ui.ButtonBase(c.Key("more")).Height(30).PaddingX(10).Gap(6).Radius(8).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(label)
-	color := p.faint
-	if b.Hovered() {
-		b.Background(p.hover)
-		color = p.muted
-	}
-	b.Children(func() {
-		ui.Text(c, label).FontSize(12).TextColor(color).Grow(1)
-		ui.Icon(c, iconForward).Size(11, 11).TextColor(color)
-	})
-	if b.Clicked() {
-		a.openMine(kind)
-	}
-}
-
 // mineQuery is what a search matches, in lower case.
 func mineQuery(q string) string {
 	return strings.ToLower(strings.TrimSpace(q))

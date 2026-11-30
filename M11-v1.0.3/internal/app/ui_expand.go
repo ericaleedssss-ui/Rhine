@@ -542,42 +542,6 @@ func (a *app) pageCover(c *ui.Context, url string) {
 	})
 }
 
-// navPillMatch is the pill behind the page chosen in the sidebar.
-type navPillMatch struct{}
-
-// navPill is that pill, which slides from the page chosen before.
-func (a *app) navPill(c *ui.Context) {
-	alpha := float32(0.12)
-	if a.pal.dark {
-		alpha = 0.16
-	}
-	pill := ui.Box(c.Key("nav-pill")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(8).PassThrough().Background(a.pal.accent.Alpha(alpha))
-	if a.motion == motionFull {
-		pill.Transition(ui.ElementTransition{Animation: &motionPane, Match: navPillMatch{}})
-	}
-}
-
-// scrollFades fades a list under its edges, where there is more of it.
-func (a *app) scrollFades(c *ui.Context, s *ui.ScrollState) {
-	color := a.sideEdge
-	fade := func(key string, shown bool, from ui.Color, to ui.Color, top bool) {
-		if !shown {
-			return
-		}
-		e := ui.Box(c.Key(key)).Absolute().Left(0).Right(0).Height(26).PassThrough()
-		if top {
-			e.Top(0)
-		} else {
-			e.Bottom(0)
-		}
-		e.Draw(func(p *ui.Painter, r ui.Rect) {
-			p.FillGradient(r, ui.LinearGradient{Angle: 180, From: from, To: to}, 0)
-		})
-	}
-	fade("nav-top", s.Y > 1, color, color.Alpha(0), true)
-	fade("nav-foot", s.Y < s.MaxY-1, color.Alpha(0), color, false)
-}
-
 // coverAccent is the accent the cover playing gives, if it gives one: a
 // color of its hue, as rich as an accent needs to be.
 func (a *app) coverAccent() (ui.Color, bool) {

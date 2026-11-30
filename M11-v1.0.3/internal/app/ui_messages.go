@@ -241,20 +241,3 @@ func (a *app) sideDrawer(c *ui.Context, key, label string, open *bool, content f
 		}
 	})
 }
-
-func (a *app) messageNav(c *ui.Context) {
-	p, d := a.pal, a.side()
-	b := ui.ButtonBase(c.Key("message-nav")).Height(d.row).PaddingX(10).Gap(10).Radius(8).AlignItems(ui.Center).
-		Justify(ui.Start).FocusRing(false).Label("站内通知")
-	if b.Hovered() || a.messages.open {
-		b.Background(p.hover)
-	}
-	b.Children(func() {
-		ui.Icon(c, iconComment).Size(d.icon, d.icon).TextColor(p.text)
-		ui.Text(c, "站内通知").FontSize(d.navText).FontWeight(500).TextColor(p.text)
-	})
-	if b.Clicked() {
-		a.collectionSocial.open = false
-		a.openMessages()
-	}
-}

@@ -86,7 +86,6 @@ func (a *app) view(c *ui.Context) {
 			if a.route.page == pageHome {
 				surface, paintBackdrop = a.homeSurface(), a.homeBackdrop(c)
 			}
-			a.sideEdge = surface
 			main := ui.Box(c.Key("main")).Fill().Background(surface)
 			a.updateSidePinLayout(main)
 			if paintBackdrop != nil {
@@ -368,81 +367,6 @@ func (a *app) goForward() {
 	a.pageDir = 1
 }
 
-func (a *app) legacySidebar(c *ui.Context) {
-	// Under the window buttons where they sit over the sidebar, as the
-	// traffic lights do; elsewhere, as close to the top as to the sides.
-	top := float32(14)
-	if c.TitleBar().Left > 0 {
-		top = topBar(c) + 4
-	}
-	// Where nothing in it takes the press, the sidebar moves the window, as
-	// the title bar it reaches up into would.
-	ui.Column(c).Fill().Padding(top, 14, 14, 14).Gap(4).DragWindow().Children(func() {
-		a.searchField(c, ui.Transparent, false)
-
-		nav := ui.Box(c.Key("nav-box")).Grow(1).MinHeight(0).Margin(0, -6)
-		nav.Children(func() {
-			ui.Scroll(c.Key("nav")).TrackScroll(&a.navScroll).Fill().Padding(0, 6).Gap(4).Children(func() {
-				a.legacySideList(c)
-			})
-			a.scrollFades(c, &a.navScroll)
-		})
-
-		// What plays, as a card at the foot of the sidebar, over who listens.
-		// Not with the bar of glass, which says as much, and more, beside it.
-		if tr := a.pl.Current(); tr != nil && !a.settings.LiquidGlass {
-			a.sidebarNowPlaying(c, tr)
-		}
-		a.accountRow(c)
-	})
-}
-
-func (a *app) navItem(c *ui.Context, icon *ui.SVG, label string, r route) {
-	p := a.pal
-	selected := a.route.page == r.page && !a.nowPlaying
-	d := a.side()
-	b := ui.ButtonBase(c.Key(label)).Height(d.row).PaddingX(10).Gap(10).Radius(8).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false)
-	bg := ui.Transparent
-	if b.Hovered() && !selected {
-		bg = p.hover
-	}
-	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond}))
-	color := p.text
-	if selected {
-		color = p.accent
-	}
-	b.Children(func() {
-		if selected {
-			a.navPill(c)
-		}
-		ui.Icon(c, icon).Size(d.icon, d.icon).TextColor(color)
-		ui.Text(c, label).FontSize(d.navText).FontWeight(500).TextColor(p.text)
-	})
-	if b.Clicked() {
-		a.open(r)
-	}
-}
-
-func (a *app) sidebarNowPlaying(c *ui.Context, tr *netease.Track) {
-	p := a.pal
-	card := ui.ButtonBase(c.Key("np-card")).Gap(10).Padding(8).Radius(14).AlignItems(ui.Center).FocusRing(false).Label("正在播放")
-	bg := p.hover
-	if card.Hovered() {
-		bg = p.press
-	}
-	card.Background(card.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond}))
-	card.Children(func() {
-		a.cover(c, tr.Album.PicURL, 96, 40, 8).Shadow(0, 2, 6, 0, p.cardShade)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, tr.Name).FontSize(12.5).FontWeight(600).SingleLine()
-			a.artistLinks(c, tr, p.muted, p.text).FontSize(11.5).SingleLine()
-		})
-	})
-	if card.Clicked() {
-		a.nowPlaying = true
-	}
-}
-
 // playerBarHeight is the height of the player along the foot of the pages.
 const playerBarHeight = 84
 
@@ -451,6 +375,7 @@ const pageGap = 12
 
 // insets returns the room the bars over a page take at its top and its
 // bottom: pages pad their content by it, and scroll under the bars.
+
 func (a *app) insets(c *ui.Context) (top, bottom float32) {
 	width, _ := c.Size()
 	return max(88*headerScale(width), topBar(c)), max(playerBarHeight, 90*playerIslandScale(width))

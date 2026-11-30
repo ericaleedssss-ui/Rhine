@@ -284,7 +284,6 @@ type app struct {
 	rowsWaited            time.Time
 	rowsStart, rowsCount  int
 	sideColor             ui.Color      // what the sidebar shows, as it eases
-	sideEdge              ui.Color      // what its list fades to, under its edges
 	flight                coverFlight   // a cover on its way to the page it opens
 	heldRoute             route         // the page opened from a card
 	heldURL               string        // and the cover the card gave it

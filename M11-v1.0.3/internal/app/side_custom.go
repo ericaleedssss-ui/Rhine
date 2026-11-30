@@ -3,7 +3,6 @@ package app
 import (
 	"math"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -123,47 +122,6 @@ func (a *app) sideReorder(shown []string) {
 	a.changed()
 }
 
-// sideList lists the sidebar's entries and groups as the settings have
-// them; the search results, while there are some, after the entries before
-// the first group.
-func (a *app) legacySideList(c *ui.Context) {
-	showOtherEntries := sync.OnceFunc(func() {
-		if a.searched.query != "" {
-			a.navItem(c, iconSearch, "搜索结果", a.searched)
-		}
-		a.messageNav(c)
-	})
-	for _, id := range a.settings.sideOrder() {
-		if !a.settings.sideOn(id) {
-			continue
-		}
-		it, _ := sideItemOf(id)
-		if it.group {
-			showOtherEntries()
-		}
-		switch id {
-		case "charts":
-			a.navItem(c, it.icon, it.label, route{page: pageCharts})
-		case "downloads":
-			a.navItem(c, it.icon, it.label, route{page: pageDownloads})
-		case "local":
-			a.navItem(c, it.icon, it.label, route{page: pageLocalLibrary})
-		case "recent":
-			a.navItem(c, it.icon, it.label, route{page: pageRecent})
-		case "cloud":
-			a.navItem(c, it.icon, it.label, route{page: pageCloud})
-		case "mine":
-			a.myPlaylists(c, it.label, a.mine, true, &a.mineCollapsed)
-		case "saved":
-			a.myPlaylists(c, it.label, a.saved, false, &a.savedCollapsed)
-		case "albums":
-			a.myAlbumsSection(c)
-		}
-	}
-	showOtherEntries()
-}
-
-// sideSort is a row of the sidebar's list being dragged to a new place.
 type sideSort struct {
 	id       string
 	dragging bool
