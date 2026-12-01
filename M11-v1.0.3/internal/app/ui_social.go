@@ -427,22 +427,13 @@ func (a *app) copyCollectionLink(url string) {
 }
 
 func (a *app) collectionCommentButton(c *ui.Context, label string, n int, thread, title string, id int64) {
-	p := a.pal
-	if n > 0 {
-		label += " " + count(n)
-	}
-	if pillButton(c.Key("collection-comments"), iconComment, label, p.hover.Over(p.bg), p.text).Clicked() {
+	if a.collectionAction(c.Key("collection-comments"), iconComment, label, false, n).Clicked() {
 		a.openCollectionSocial(thread, title, id)
 	}
 }
 
 func (a *app) collectionShareButton(c *ui.Context, url string, n int) {
-	p := a.pal
-	label := "分享"
-	if n > 0 {
-		label += " " + count(n)
-	}
-	if pillButton(c.Key("collection-share"), iconShare, label, p.hover.Over(p.bg), p.text).Clicked() {
+	if a.collectionAction(c.Key("collection-share"), iconShare, "分享链接", false, n).Clicked() {
 		a.copyCollectionLink(url)
 	}
 }

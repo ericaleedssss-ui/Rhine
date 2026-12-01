@@ -223,7 +223,7 @@ func (a *app) podcastPage(c *ui.Context) {
 					if pod.Subed {
 						icon, label = iconCheck, "已订阅"
 					}
-					if pillButton(c.Key("subscribe"), icon, label, p.hover.Over(p.bg), p.text).Clicked() {
+					if a.collectionAction(c.Key("subscribe"), icon, label, pod.Subed).Clicked() {
 						a.toggleSubscribe(d)
 					}
 					a.collectionCommentButton(c, "播客评论", pod.CommentCount, netease.PodcastThread(pod.ID), pod.Name, 0)

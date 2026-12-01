@@ -361,7 +361,7 @@ func (a *app) playlistHeader(c *ui.Context, pl *netease.Playlist) {
 					if pillButton(c.Key("play"), iconPlay, "播放", p.accent, p.onAccent).Clicked() {
 						a.playPlaylist(pl, false)
 					}
-					if a.collectionPill(c.Key("shuffle"), iconShuffle, "随机播放", false).Clicked() {
+					if a.collectionAction(c.Key("shuffle"), iconShuffle, "随机播放", false).Clicked() {
 						a.playPlaylist(pl, true)
 					}
 					if a.savable(pl) {
@@ -370,17 +370,14 @@ func (a *app) playlistHeader(c *ui.Context, pl *netease.Playlist) {
 						if saved {
 							icon, label = iconCheck, "已收藏"
 						}
-						if pl.SubscribedCount > 0 {
-							label += " " + count(pl.SubscribedCount)
-						}
-						if a.collectionPill(c.Key("save"), icon, label, saved).Clicked() {
+						if a.collectionAction(c.Key("save"), icon, label, saved, pl.SubscribedCount).Clicked() {
 							a.toggleSaved(*pl)
 						}
 					}
 					switch {
 					case pl.SpecialType != 5:
 					case a.pl.Radio() == heartRadio:
-						if a.collectionPill(c.Key("heart"), iconX, "退出心动模式", false).Clicked() {
+						if a.collectionAction(c.Key("heart"), iconX, "退出心动模式", true).Clicked() {
 							a.exitRadio()
 						}
 					default:
@@ -388,10 +385,11 @@ func (a *app) playlistHeader(c *ui.Context, pl *netease.Playlist) {
 						if a.playIntent.Radio() == heartRadio {
 							label = "正在开启…"
 						}
-						if a.collectionPill(c.Key("heart"), iconHeartFill, label, false).Clicked() {
+						if a.collectionAction(c.Key("heart"), iconHeartFill, label, false).Clicked() {
 							a.startHeartMode()
 						}
 					}
+					a.playlistCommentsButton(c, pl)
 					// One ⋯, with what the listener can do to the playlist and
 					// what there is to know of it, rather than two side by side.
 					details := a.savable(pl) || pl.SpecialType == 5
@@ -402,24 +400,22 @@ func (a *app) playlistHeader(c *ui.Context, pl *netease.Playlist) {
 						if mine != nil {
 							label = "更多"
 						}
-						more := iconButton(c.Key("more"), iconMore, 18, p.muted, label)
+						more := a.collectionAction(c.Key("more"), iconMore, label, false)
 						if more.Clicked() {
 							var groups [][]menuAction
 							var head func(*ui.Context, paneInk)
-							if mine != nil {
-								groups = append(groups, a.playlistMenu(mine)...)
-							}
 							if customizable {
 								groups = append(groups, a.coverActions(a.playlistCoverKey(pl.ID), ""))
 							}
-							if details {
+							if details || mine != nil {
 								groups = append(groups, a.playlistDetailsMenu(pl)...)
+							}
+							if details {
 								head = a.playlistDetailsHead(pl)
 							}
 							a.menuBelow(more, false, groups, head)
 						}
 					}
-					a.playlistCommentsButton(c, pl)
 				})
 			}
 		})

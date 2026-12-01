@@ -131,18 +131,15 @@ func (a *app) albumHeader(c *ui.Context, al *netease.AlbumProfile) {
 				if saved {
 					label, icon = "已收藏", iconHeartFill
 				}
-				if d := a.albums[al.ID]; d != nil && d.counts.Saved > 0 {
-					label += " " + count(d.counts.Saved)
-				}
-				if a.collectionPill(c.Key("save"), icon, label, saved).Clicked() {
-					a.toggleAlbum(*al)
-				}
-				if pillButton(c.Key("download"), iconDownload, "下载", p.hover.Over(p.bg), p.text).Clicked() {
-					a.downloadAlbum(al)
-				}
 				var counts netease.Counts
 				if d := a.albums[al.ID]; d != nil {
 					counts = d.counts
+				}
+				if a.collectionAction(c.Key("save"), icon, label, saved, counts.Saved).Clicked() {
+					a.toggleAlbum(*al)
+				}
+				if a.collectionAction(c.Key("download"), iconDownload, "下载", false).Clicked() {
+					a.downloadAlbum(al)
 				}
 				a.collectionCommentButton(c, "专辑评论", counts.Comments, netease.AlbumThread(al.ID), al.Name, 0)
 				a.collectionShareButton(c, al.Album.URL(), counts.Shares)

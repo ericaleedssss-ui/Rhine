@@ -137,26 +137,32 @@ type pillPaint struct {
 
 var collectionPillTransition = ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseInOut}
 
-func (a *app) collectionPill(c *ui.Context, icon *ui.SVG, label string, saved bool) ui.Element {
+// collectionAction keeps secondary header controls as icons, with a rim only
+// on hover or focus. The fixed target does not move when that rim appears.
+func (a *app) collectionAction(c *ui.Context, icon *ui.SVG, label string, active bool, total ...int) ui.Element {
 	p := a.pal
-	ink, white := ui.Hex("#16181D"), ui.RGB(255, 255, 255)
-	paint := pillPaint{
-		fill: ink.Alpha(.065), hover: ink.Alpha(.115), rim: ink.Alpha(.075),
-		text: ink, glyph: ink, transition: collectionPillTransition,
+	ink := p.text
+	if active {
+		ink = p.accent
 	}
-	if p.dark {
-		paint.fill, paint.hover, paint.rim = white.Alpha(.085), white.Alpha(.145), white.Alpha(.10)
-		paint.text, paint.glyph = p.text, p.text
+	tip := label
+	if len(total) != 0 && total[0] > 0 {
+		tip += " " + count(total[0])
 	}
-	if saved {
-		paint.glyph = p.accent
-		if p.dark {
-			paint.fill, paint.hover, paint.rim = white.Alpha(.11), white.Alpha(.16), p.accent.Alpha(.48)
-		} else {
-			paint.fill, paint.hover, paint.rim = ink.Alpha(.075), ink.Alpha(.125), p.accent.Alpha(.30)
-		}
+	b := ui.ButtonBase(c).Size(36, 36).Shrink(0).Center().Radius(999).
+		Label(label).Tooltip(tip).TextColor(ink)
+	fill, rim := ui.Transparent, ui.Transparent
+	if b.Hovered() || b.Focused() {
+		fill, rim = p.hover, p.hairline
 	}
-	return paintedPillButton(c, icon, label, paint)
+	pose := ui.Pose{}
+	if b.Pressed() {
+		fill, pose.Scale = p.press, .96
+	}
+	b.Background(b.AnimateColor("fill", fill, motionFade)).
+		Border(.75, b.AnimateColor("rim", rim, motionFade)).AnimatePose(pose, ui.Snappy)
+	b.Children(func() { ui.Icon(c, icon).Size(16, 16) })
+	return b
 }
 
 func paintedPillButton(c *ui.Context, icon *ui.SVG, label string, paint pillPaint) ui.Element {

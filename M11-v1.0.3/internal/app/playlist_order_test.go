@@ -61,3 +61,30 @@ func TestPlaylistOrderEscape(t *testing.T) {
 		t.Fatalf("Escape did not leave order mode on the same playlist: batch %+v, route %+v", a.batch, a.route)
 	}
 }
+
+// The last header action opens the real reorder menu for a self-created playlist.
+func TestOwnPlaylistMoreStartsOrder(t *testing.T) {
+	a := newTestApp()
+	a.profile = &netease.Profile{UserID: 1}
+	pl := &netease.Playlist{ID: 7, Name: "我的歌单", Tracks: []netease.Track{{ID: 1}, {ID: 2}}}
+	pl.Creator.UserID = a.profile.UserID
+	a.mine = []netease.Playlist{*pl}
+	a.playlists[pl.ID] = pl
+	a.route = route{page: pagePlaylist, id: pl.ID}
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	share, hasShare := tt.Find("分享链接")
+	more, hasMore := tt.Find("更多")
+	if !hasShare || !hasMore || more.X <= share.X {
+		t.Fatal("the playlist menu must come after Share")
+	}
+	if err := tt.Click("更多"); err != nil {
+		t.Fatal(err)
+	}
+	if err := chooseItem(tt, "调整顺序"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.ordering(pl.ID) {
+		t.Fatal("the menu did not enter order mode")
+	}
+}
