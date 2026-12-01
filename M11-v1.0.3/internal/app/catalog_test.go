@@ -284,7 +284,9 @@ func TestSearchTabOrder(t *testing.T) {
 	fakeSearch(t)
 	a := newTestApp()
 	a.settings = defaultSettings()
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.searchField(c, ui.Transparent, false)
+	}, 400, 300)
 	tt.Frame()
 	tt.Key(0, ui.KeyTab)
 	tt.Type("春")
@@ -303,7 +305,9 @@ func TestSuggestionOpensPage(t *testing.T) {
 	defer func() { searchSuggest = netease.SearchSuggest }()
 	a := newTestApp()
 	a.settings = defaultSettings()
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.searchField(c, ui.Transparent, false)
+	}, 400, 300)
 	tt.Frame()
 	tt.Click("搜索")
 	tt.Type("迷跡")
@@ -348,7 +352,9 @@ func TestArtistAlbumsAndEvents(t *testing.T) {
 	d := &artistData{profile: &netease.ArtistProfile{Artist: netease.Artist{ID: 12, Name: "乙"}, AccountID: 99}}
 	a.artists[12] = d
 	a.open(route{page: pageArtist, id: 12})
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.searchField(c, ui.Transparent, false)
+	}, 400, 300)
 	tt.Frame()
 
 	if err := tt.Click("专辑"); err != nil {
@@ -393,7 +399,9 @@ func TestFollowArtist(t *testing.T) {
 	a.profile = &netease.Profile{UserID: 1}
 	a.artists[12] = &artistData{profile: &netease.ArtistProfile{Artist: netease.Artist{ID: 12, Name: "乙"}}}
 	a.open(route{page: pageArtist, id: 12})
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.searchField(c, ui.Transparent, false)
+	}, 400, 300)
 	tt.Frame()
 	if err := tt.Click("关注"); err != nil {
 		t.Fatal(err)
@@ -421,7 +429,9 @@ func TestPlayEpisode(t *testing.T) {
 	}
 	a.podcasts[5] = &podcastData{podcast: pod, programs: []netease.Program{ep(1, 11, "第三期"), ep(2, 0, "第二期"), ep(3, 13, "第一期")}, page: paged{loaded: true}}
 	a.open(route{page: pagePodcast, id: 5})
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.searchField(c, ui.Transparent, false)
+	}, 400, 300)
 	tt.Frame()
 	if err := tt.Click("第一期"); err != nil {
 		t.Fatal(err)
@@ -453,7 +463,9 @@ func TestEpisodeOpensPodcast(t *testing.T) {
 	a.playProgram(d, 0)
 	a.pl.SetLyrics(nil)
 	a.nowPlaying, a.npPane = true, paneProgram
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.searchField(c, ui.Transparent, false)
+	}, 400, 300)
 	tt.Advance(time.Second)
 	tt.Frame()
 	// The host, as Now Playing credits them, not the podcast's.
@@ -480,7 +492,9 @@ func TestPodcastsTabLoads(t *testing.T) {
 	defer func() { hotPodcasts, recommendedPodcasts = netease.HotPodcasts, netease.RecommendedPodcasts }()
 	a := newTestApp()
 	a.settings = defaultSettings()
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.searchField(c, ui.Transparent, false)
+	}, 400, 300)
 	tt.Frame()
 	if err := tt.Click("播客"); err != nil {
 		t.Fatal(err)
@@ -499,7 +513,9 @@ func TestPodcastsTabLoads(t *testing.T) {
 func TestPodcastCard(t *testing.T) {
 	a := catalogApp()
 	a.open(route{page: pagePodcasts})
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.searchField(c, ui.Transparent, false)
+	}, 400, 300)
 	tt.Frame()
 	r, ok := tt.Find("夜航电台")
 	if !ok {
@@ -556,7 +572,9 @@ func TestAlbumLinkInRow(t *testing.T) {
 	song := netease.Track{ID: 2, Name: "起风了", Artists: []netease.Artist{{ID: 13, Name: "丙"}}, Album: netease.Album{ID: 8, Name: "迷跡波"}, Duration: 200000}
 	a.artists[13] = &artistData{profile: &netease.ArtistProfile{Artist: netease.Artist{ID: 13, Name: "丙"}, Songs: []netease.Track{song}}}
 	a.open(route{page: pageArtist, id: 13})
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.searchField(c, ui.Transparent, false)
+	}, 400, 300)
 	tt.Frame()
 	// Its name, at the start of the column it fills.
 	r, ok := tt.Find("迷跡波")
@@ -660,7 +678,9 @@ func TestCatalogFrames(t *testing.T) {
 			a := catalogApp()
 			a.artistTab = s.tab
 			a.open(s.r)
-			tt := ui.NewTester(a.view, 1200, 800)
+			tt := ui.NewTester(func(c *ui.Context) {
+				a.searchField(c, ui.Transparent, false)
+			}, 400, 300)
 			tt.SetDark(dark)
 			tt.Advance(time.Second)
 			tt.Frame()
@@ -682,7 +702,9 @@ func TestCatalogFrameBudget(t *testing.T) {
 		a := catalogApp()
 		a.artistTab = s.tab
 		a.open(s.r)
-		tt := ui.NewTester(a.view, 1200, 800)
+		tt := ui.NewTester(func(c *ui.Context) {
+			a.searchField(c, ui.Transparent, false)
+		}, 400, 300)
 		tt.Advance(time.Second)
 		tt.Frame()
 		tt.Advance(time.Second)
