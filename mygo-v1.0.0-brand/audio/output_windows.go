@@ -106,6 +106,18 @@ type wasapiDevice struct {
 	checked                    time.Time
 	want                       string // the output asked for, "" for the default
 	fellBack                   bool   // the default, while the one asked for is gone
+
+	rate        int // frames a second the mixer mixes at for the device
+	writeFrames int // frames a write takes: 10 ms
+
+	// The device to itself (SetExclusive): in its format, pcm, into which
+	// writes encode, with noise the dither's state. Shared, shared is why
+	// although exclusive was asked for, and mix what the system mixes at.
+	exclusive bool
+	pcm       pcmFormat
+	noise     uint32
+	shared    error
+	mix       mixInfo
 }
 
 // defaultID returns the endpoint ID of the default output.
@@ -153,7 +165,7 @@ func openDevice(ahead time.Duration) (device, int, error) {
 		d.close()
 		return nil, 0, err
 	}
-	return d, windowsFrames, nil
+	return d, d.writeFrames, nil
 }
 
 // open opens the output of the endpoint ID want, or the default for "".
@@ -188,9 +200,24 @@ func (d *wasapiDevice) open(ahead time.Duration, want string) error {
 		}
 		d.id = id
 	}
-	if hr := comCall(dev, 3, uintptr(unsafe.Pointer(&iidIAudioClient)), clsctxAll, 0, uintptr(unsafe.Pointer(&d.client))); failed(hr) {
-		return hresult("IMMDevice.Activate", hr)
+	setOpenDevice(d.id)
+	if ex, rate := wanted(); ex {
+		err := d.initExclusive(dev, ahead, rate)
+		if err == nil {
+			err = d.start()
+			// A write fits the device twice over, however little it holds.
+			d.writeFrames = max(min(d.writeFrames, int(d.frames)/2), 1)
+			return err
+		}
+		// Shared, as without, saying why.
+		d.shared = err
+		release(d.client)
+		d.client = 0
 	}
+	if err := d.activate(dev); err != nil {
+		return err
+	}
+	d.mix = mixFormat(d.client)
 	f := waveFormatExtensible{
 		formatTag:      waveFormatExtensibleTag,
 		channels:       channels,
@@ -212,12 +239,6 @@ func (d *wasapiDevice) open(ahead time.Duration, want string) error {
 	if hr := comCall(d.client, 3, audclntShareModeShared, flags, duration, 0, uintptr(unsafe.Pointer(&f)), 0); failed(hr) {
 		return hresult("IAudioClient.Initialize", hr)
 	}
-	if hr := comCall(d.client, 4, uintptr(unsafe.Pointer(&d.frames))); failed(hr) {
-		return hresult("IAudioClient.GetBufferSize", hr)
-	}
-	if hr := comCall(d.client, 14, uintptr(unsafe.Pointer(&iidIAudioRenderClient)), uintptr(unsafe.Pointer(&d.render))); failed(hr) {
-		return hresult("IAudioClient.GetService", hr)
-	}
 	ev, _, err := procCreateEventW.Call(0, 0, 0, 0)
 	if ev == 0 {
 		return fmt.Errorf("audio: CreateEvent failed: %v", err)
@@ -226,11 +247,44 @@ func (d *wasapiDevice) open(ahead time.Duration, want string) error {
 	if hr := comCall(d.client, 13, d.event); failed(hr) {
 		return hresult("IAudioClient.SetEventHandle", hr)
 	}
+	d.rate, d.writeFrames = sampleRate, windowsFrames
+	return d.start()
+}
+
+// activate activates an audio client of dev.
+func (d *wasapiDevice) activate(dev uintptr) error {
+	if hr := comCall(dev, 3, uintptr(unsafe.Pointer(&iidIAudioClient)), clsctxAll, 0, uintptr(unsafe.Pointer(&d.client))); failed(hr) {
+		return hresult("IMMDevice.Activate", hr)
+	}
+	return nil
+}
+
+// start starts the client initialized.
+func (d *wasapiDevice) start() error {
+	if hr := comCall(d.client, 4, uintptr(unsafe.Pointer(&d.frames))); failed(hr) {
+		return hresult("IAudioClient.GetBufferSize", hr)
+	}
+	if hr := comCall(d.client, 14, uintptr(unsafe.Pointer(&iidIAudioRenderClient)), uintptr(unsafe.Pointer(&d.render))); failed(hr) {
+		return hresult("IAudioClient.GetService", hr)
+	}
 	if hr := comCall(d.client, 10); failed(hr) {
 		return hresult("IAudioClient.Start", hr)
 	}
 	d.checked = time.Now()
 	return nil
+}
+
+func (d *wasapiDevice) outputFormat() (Format, int, int64) {
+	if d.exclusive {
+		f := d.pcm
+		return Format{Rate: d.rate, Bits: f.valid, Float: f.float, Channels: f.channels, Exclusive: true}, d.rate, int64(d.frames)
+	}
+	f := Format{Rate: sampleRate, Bits: 32, Float: true, Channels: channels, Shared: d.shared}
+	if d.mix.rate > 0 {
+		// What the system's mixer plays at: what the device is heard at.
+		f.Rate, f.Bits, f.Float, f.Channels = d.mix.rate, d.mix.valid, d.mix.float, d.mix.channels
+	}
+	return f, sampleRate, int64(d.frames)
 }
 
 func (d *wasapiDevice) write(samples []float32) error {
@@ -247,13 +301,24 @@ func (d *wasapiDevice) write(samples []float32) error {
 		if time.Now().After(deadline) {
 			return errAudioClientUnresponded
 		}
-		procWaitForSingleObject.Call(d.event, 100)
+		if d.exclusive {
+			// No event in exclusive push mode: wait for what is missing to
+			// play out, as the device plays it.
+			missing := int64(n) - int64(d.frames-min(padding, d.frames))
+			time.Sleep(max(frames(missing, d.rate), time.Millisecond))
+		} else {
+			procWaitForSingleObject.Call(d.event, 100)
+		}
 	}
 	var p unsafe.Pointer
 	if hr := comCall(d.render, 3, uintptr(n), uintptr(unsafe.Pointer(&p))); failed(hr) {
 		return hresult("IAudioRenderClient.GetBuffer", hr)
 	}
-	copy(unsafe.Slice((*float32)(p), len(samples)), samples)
+	if d.exclusive {
+		d.pcm.encode(unsafe.Slice((*byte)(p), int(n)*d.pcm.frameBytes()), samples, &d.noise)
+	} else {
+		copy(unsafe.Slice((*float32)(p), len(samples)), samples)
+	}
 	if hr := comCall(d.render, 4, uintptr(n), 0); failed(hr) {
 		return hresult("IAudioRenderClient.ReleaseBuffer", hr)
 	}

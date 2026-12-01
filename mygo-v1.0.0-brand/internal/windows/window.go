@@ -81,8 +81,12 @@ type window struct {
 	thumbIcons    []uintptr
 	thumbsAdded   bool
 	// thumbnail is the image shown as the taskbar thumbnail in place of
-	// the window (iconicthumb.go), nil for the window.
-	thumbnail iconicImage
+	// the window (iconicthumb.go), nil for the window. thumbRoom is the
+	// room DWM last asked a thumbnail to fit in, zero before it asks, and
+	// thumbReady the thumbnail it last took, given again at once.
+	thumbnail  iconicImage
+	thumbRoom  [2]int
+	thumbReady *thumbPixels
 	// surface shows the content MyGo draws, in place of the webview.
 	surface *surface
 	// webViews are the web views under the surface (webview_embed.go), and

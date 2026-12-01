@@ -383,13 +383,15 @@ type engine struct {
 		base  int
 	}
 	// drag is the value being dragged within the window.
-	drag        *valueDrag
-	incoming    *platform.DataDragEvent
-	dataOver    uint64
-	closed      bool
-	closing     bool // the window closed during a frame, which closes the engine as it ends
-	dropFormats []transfer.Format
-	dropScratch []transfer.Format
+	drag *valueDrag
+	// dragScrolled is when dragScroll last looked.
+	dragScrolled time.Time
+	incoming     *platform.DataDragEvent
+	dataOver     uint64
+	closed       bool
+	closing      bool // the window closed during a frame, which closes the engine as it ends
+	dropFormats  []transfer.Format
+	dropScratch  []transfer.Format
 	// kept are the pages of the history that Routers keep, and commitPage
 	// the page around the elements being committed.
 	kept       map[uint64]bool

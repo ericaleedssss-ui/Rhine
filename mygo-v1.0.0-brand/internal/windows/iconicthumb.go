@@ -17,6 +17,15 @@ import (
 // media players show the cover of what plays. DWM asks for it with
 // WM_DWMSENDICONICTHUMBNAIL, giving the largest size it takes, and the
 // window answers with a bitmap that fits.
+//
+// The window gives DWM each new image as it comes rather than waiting to be
+// asked (nya-owo/cloudy#89, #223). The taskbar lays its thumbnail out with
+// the bitmap DWM holds as the pointer comes over the button. Without one, it
+// asks the window and waits only for an answer given at once: answered even
+// 30 ms later, it lays the thumbnail out at the window's wide proportions
+// and stretches the square cover into them, until the next time the pointer
+// comes, when DWM holds the bitmap. An app's window, busy with frames on
+// the thread the request comes to, answers later than that.
 
 const (
 	wmDwmSendIconicThumbnail         = 0x0323
@@ -35,6 +44,24 @@ var (
 	procDwmSetIconicLivePreview    = dwmapi.NewProc("DwmSetIconicLivePreviewBitmap")
 )
 
+// dwmSetIconicThumbnail and dwmInvalidateIconicBitmaps call DWM; tests
+// put their own in to see what the window gives it.
+var (
+	dwmSetIconicThumbnail = func(hwnd, bmp uintptr) uintptr {
+		hr, _, _ := procDwmSetIconicThumbnail.Call(hwnd, bmp, 0)
+		return hr
+	}
+	dwmInvalidateIconicBitmaps = func(hwnd uintptr) {
+		procDwmInvalidateIconicBitmaps.Call(hwnd)
+	}
+)
+
+// thumbnailFirstRoom is the room a thumbnail is made for before DWM has
+// asked for one: the smallest it has been seen to ask for (200×102 at 175%
+// on Windows 11 24H2, nya-owo/cloudy#52), which it takes everywhere. A
+// larger room makes no larger cover, held to thumbnailMaxArea.
+var thumbnailFirstRoom = [2]int{200, 102}
+
 func (w *window) SetThumbnail(data []byte) {
 	var img image.Image
 	if len(data) > 0 {
@@ -43,7 +70,7 @@ func (w *window) SetThumbnail(data []byte) {
 		}
 	}
 	had := w.thumbnail != nil
-	w.thumbnail = img
+	w.thumbnail, w.thumbReady = img, nil
 	if !has(procDwmSetIconicThumbnail) {
 		return
 	}
@@ -55,9 +82,18 @@ func (w *window) SetThumbnail(data []byte) {
 		procDwmSetWindowAttribute.Call(w.hwnd, dwmwaForceIconicRepresentation, uintptr(unsafe.Pointer(&on)), 4)
 		procDwmSetWindowAttribute.Call(w.hwnd, dwmwaHasIconicBitmap, uintptr(unsafe.Pointer(&on)), 4)
 	}
-	if img != nil {
-		// Shown already: DWM asks again.
-		procDwmInvalidateIconicBitmaps.Call(w.hwnd)
+	if img == nil {
+		return
+	}
+	// DWM has the new image before the pointer next comes, made for the
+	// room it last asked for, else the first room. Only when it takes none
+	// is it left to ask.
+	room := w.thumbRoom
+	if room == ([2]int{}) {
+		room = thumbnailFirstRoom
+	}
+	if !w.giveThumbnail(room) {
+		dwmInvalidateIconicBitmaps(w.hwnd)
 	}
 }
 
@@ -67,21 +103,33 @@ func (w *window) sendIconicThumbnail(lp uintptr) {
 	if w.thumbnail == nil {
 		return
 	}
-	maxW, maxH := thumbnailRoom(int(hiword(lp)), int(loword(lp)))
+	w.thumbRoom = [2]int{int(hiword(lp)), int(loword(lp))}
+	w.giveThumbnail(w.thumbRoom)
+}
+
+// giveThumbnail gives DWM the thumbnail made for the room it asks for,
+// room, reporting whether it took one: the one made for it already if
+// there is, as DWM waits for no slower answer.
+func (w *window) giveThumbnail(room [2]int) bool {
+	if r := w.thumbReady; r != nil && r.room == room && r.give(w.hwnd) {
+		return true
+	}
+	w.thumbReady = nil
+	maxW, maxH := thumbnailRoom(room[0], room[1])
 	// Windows 11 24H2 refuses some sizes within the room it asks for with
 	// E_INVALIDARG, and shows the app's icon instead (nya-owo/cloudy#52):
 	// smaller again until it takes one.
 	for _, k := range []float64{1, 0.7, 0.5} {
-		bmp := thumbnailBitmap(w.thumbnail, int(float64(maxW)*k), int(float64(maxH)*k))
-		if bmp == 0 {
-			return
+		p := scaleThumbnail(w.thumbnail, int(float64(maxW)*k), int(float64(maxH)*k))
+		if p == nil {
+			return false
 		}
-		hr, _, _ := procDwmSetIconicThumbnail.Call(w.hwnd, bmp, 0)
-		procDeleteObject.Call(bmp)
-		if !failed(hr) {
-			return
+		if p.give(w.hwnd) {
+			p.room, w.thumbReady = room, p
+			return true
 		}
 	}
+	return false
 }
 
 // thumbnailMaxArea is the most pixels a thumbnail bitmap has: Windows 11
@@ -161,27 +209,61 @@ func dwmGetFrameBounds(hwnd uintptr, r *rect) uintptr {
 	return hr
 }
 
-// thumbnailBitmap scales img to fit maxW×maxH, keeping its proportions,
-// into a 32-bit top-down DIB section of premultiplied BGRA, as DWM takes.
-func thumbnailBitmap(img image.Image, maxW, maxH int) uintptr {
+// thumbPixels is a thumbnail scaled for the room DWM asked for, room: w×h
+// pixels of premultiplied BGRA, top down, as DWM takes them.
+type thumbPixels struct {
+	room [2]int
+	w, h int
+	pix  []byte
+}
+
+// scaleThumbnail scales img to fit maxW×maxH, keeping its proportions; nil
+// when nothing fits.
+func scaleThumbnail(img image.Image, maxW, maxH int) *thumbPixels {
 	w, h := fitIn(img.Bounds().Dx(), img.Bounds().Dy(), maxW, maxH)
 	if w <= 0 || h <= 0 {
-		return 0
+		return nil
 	}
 	rgba := image.NewRGBA(image.Rect(0, 0, w, h)) // premultiplied
 	xdraw.CatmullRom.Scale(rgba, rgba.Bounds(), img, img.Bounds(), xdraw.Src, nil)
-	hdr := bitmapInfoHeader{Width: int32(w), Height: -int32(h), Planes: 1, BitCount: 32}
+	pix := rgba.Pix
+	for i := 0; i < len(pix); i += 4 {
+		pix[i], pix[i+2] = pix[i+2], pix[i]
+	}
+	return &thumbPixels{w: w, h: h, pix: pix}
+}
+
+// bitmap is p in a 32-bit top-down DIB section, 0 when none is made.
+func (p *thumbPixels) bitmap() uintptr {
+	hdr := bitmapInfoHeader{Width: int32(p.w), Height: -int32(p.h), Planes: 1, BitCount: 32}
 	hdr.Size = uint32(unsafe.Sizeof(hdr))
 	var bits uintptr
 	bmp, _, _ := procCreateDIBSection.Call(0, uintptr(unsafe.Pointer(&hdr)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
 	if bmp == 0 || bits == 0 {
 		return 0
 	}
-	dst := unsafe.Slice((*byte)(native(bits)), w*h*4)
-	for i := 0; i < len(dst); i += 4 {
-		dst[i], dst[i+1], dst[i+2], dst[i+3] = rgba.Pix[i+2], rgba.Pix[i+1], rgba.Pix[i], rgba.Pix[i+3]
-	}
+	copy(unsafe.Slice((*byte)(native(bits)), len(p.pix)), p.pix)
 	return bmp
+}
+
+// give gives DWM p as hwnd's thumbnail, reporting whether it took it.
+func (p *thumbPixels) give(hwnd uintptr) bool {
+	bmp := p.bitmap()
+	if bmp == 0 {
+		return false
+	}
+	defer procDeleteObject.Call(bmp)
+	return !failed(dwmSetIconicThumbnail(hwnd, bmp))
+}
+
+// thumbnailBitmap scales img to fit maxW×maxH, keeping its proportions,
+// into a 32-bit top-down DIB section of premultiplied BGRA, as DWM takes.
+func thumbnailBitmap(img image.Image, maxW, maxH int) uintptr {
+	p := scaleThumbnail(img, maxW, maxH)
+	if p == nil {
+		return 0
+	}
+	return p.bitmap()
 }
 
 // fitIn is the largest size of w×h's proportions within maxW×maxH.

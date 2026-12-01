@@ -170,6 +170,31 @@ func TestTooltipAnchored(t *testing.T) {
 	}
 }
 
+// TooltipAt puts the tip where it says, here after the row the element is
+// in, and describes the element as Tooltip does.
+func TestTooltipAt(t *testing.T) {
+	tt, now := clockTester(func(c *context) {
+		coreColumn(c).Padding(40).AlignItems(Start).Children(func() {
+			row := coreRow(c).Width(120).PaddingX(10).Label("row")
+			row.Children(func() {
+				coreButton(c, "Scan").Label("scan").TooltipAt("Scans", row, AnchorEnd, AnchorStart)
+			})
+		})
+	}, 400, 300)
+	tick := ticker(tt, now)
+	b, _ := tt.Find("scan")
+	tt.Move(b.X+b.W/2, b.Y+b.H/2)
+	tick(time.Second)
+	tt.Frame()
+	tip, ok := tt.Find("Scans")
+	if !ok {
+		t.Fatalf("no tip; texts %q", tt.Texts())
+	}
+	if tip.X < 40+120 || tip.X > 40+120+30 || abs32(tip.Y+tip.H/2-(b.Y+b.H/2)) > 1 {
+		t.Errorf("the tip's text is at %v, not after the row of %v", tip, b)
+	}
+}
+
 func TestTooltipInnermost(t *testing.T) {
 	tt, now := clockTester(func(c *context) {
 		coreRow(c).Padding(20).Tooltip("The toolbar").Children(func() {

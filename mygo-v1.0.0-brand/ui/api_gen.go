@@ -5672,6 +5672,22 @@ func (_handle Element) Tooltip(s string) Element {
 	return wrapElement(_node.Tooltip(s))
 }
 
+// TooltipAt is Tooltip, whose tip goes elsewhere: its point self on the
+// point at of target's box, as AttachTo puts it, a little apart from it.
+// It keeps clear of what is above and below the element, as a field's
+// popup below a button inside the field:
+//
+//	b.TooltipAt("Scan", field, ui.AnchorEnd, ui.AnchorStart)
+func (_handle Element) TooltipAt(s string, target Element, at Anchor, self Anchor) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.TooltipAt(s, target.nodeFor(_ctx.rt), at, self))
+}
+
 // Top, Right, Bottom and Left place an Absolute element. On an element in
 // its parent's layout, they move it from where the layout put it, as CSS's
 // relative positioning does, without moving its siblings.

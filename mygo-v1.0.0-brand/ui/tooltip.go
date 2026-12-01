@@ -94,6 +94,16 @@ func tooltipBase(c *context, anchor *node, fn func(tip *node)) (*node, bool) {
 // centered, or below it where there is no room above. It describes the
 // element to assistive technology where Description does not.
 func (e *node) Tooltip(s string) *node {
+	return e.TooltipAt(s, e, AnchorTop, AnchorBottom)
+}
+
+// TooltipAt is Tooltip, whose tip goes elsewhere: its point self on the
+// point at of target's box, as AttachTo puts it, a little apart from it.
+// It keeps clear of what is above and below the element, as a field's
+// popup below a button inside the field:
+//
+//	b.TooltipAt("Scan", field, ui.AnchorEnd, ui.AnchorStart)
+func (e *node) TooltipAt(s string, target *node, at, self Anchor) *node {
 	if e.description == "" {
 		e.description = s
 	}
@@ -108,7 +118,22 @@ func (e *node) Tooltip(s string) *node {
 			Background(fill).TextColor(text).FontSize(t.FontSize - 1)
 		tip.Shadow(0, 2, 8, 0, RGBA(0, 0, 0, 0.2))
 		tip.Children(func() { coreText(c, s) })
-		tip.AttachTo(e, AnchorTop, AnchorBottom).Margin(0, 0, t.Space(1.5), 0)
+		gap := t.Space(1.5)
+		tip.AttachTo(target, at, self)
+		switch self {
+		case AnchorLeft:
+			tip.Margin(0, 0, 0, gap)
+		case AnchorRight:
+			tip.Margin(0, gap, 0, 0)
+		case AnchorStart:
+			tip.MarginStart(gap)
+		case AnchorEnd:
+			tip.MarginEnd(gap)
+		case AnchorTopLeft, AnchorTop, AnchorTopRight, AnchorTopStart, AnchorTopEnd:
+			tip.Margin(gap, 0, 0, 0)
+		default:
+			tip.Margin(0, 0, gap, 0)
+		}
 	})
 	return e
 }
