@@ -14,13 +14,15 @@ import (
 // settings are the listener's choices, kept in settings.json in the user
 // data directory.
 type settings struct {
-	ClickAdds                bool `json:"clickAdds,omitempty"`
-	MediaCover               int  `json:"mediaCover,omitempty"`
-	BarDocked                bool `json:"barDocked,omitempty"`
-	IgnoreSystemTransparency bool `json:"ignoreSystemTransparency,omitempty"`
-	MenuPlain                bool `json:"menuPlain,omitempty"`
-	DialogPlain              bool `json:"dialogPlain,omitempty"`
-	AnalysisPlain            bool `json:"analysisPlain,omitempty"`
+	DiscordPresence          bool   `json:"discordPresence,omitempty"`
+	DiscordAppID             string `json:"discordAppId,omitempty"`
+	ClickAdds                bool   `json:"clickAdds,omitempty"`
+	MediaCover               int    `json:"mediaCover,omitempty"`
+	BarDocked                bool   `json:"barDocked,omitempty"`
+	IgnoreSystemTransparency bool   `json:"ignoreSystemTransparency,omitempty"`
+	MenuPlain                bool   `json:"menuPlain,omitempty"`
+	DialogPlain              bool   `json:"dialogPlain,omitempty"`
+	AnalysisPlain            bool   `json:"analysisPlain,omitempty"`
 
 	AlbumGrid          bool    `json:"albumGrid,omitempty"`
 	DailyCoverColor    bool    `json:"dailyCoverColor"`
@@ -222,6 +224,9 @@ type settings struct {
 	// OutputDevice is the endpoint ID of the output music plays through;
 	// empty for the system's default, which it follows.
 	OutputDevice string `json:"outputDevice,omitempty"`
+	// Exclusive has music play through the output alone, at each track's
+	// rate (WASAPI's exclusive mode), on Windows.
+	Exclusive bool `json:"exclusive,omitempty"`
 	// SidebarWidth is how wide the listener dragged the sidebar, 0 for its
 	// own width; SidebarSize how large its rows are: "", large or huge.
 	SidebarWidth int    `json:"sidebarWidth,omitempty"`

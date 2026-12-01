@@ -43,7 +43,7 @@ func (v *timedLyricsState) viewport(c *ui.Context, key string, id int64, h float
 
 // lyricsPane shows the lyrics of tr, and reports whether it has any, for
 // their tools to show with them.
-func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) bool {
+func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolSet {
 	pl := a.pl
 	lines, loaded := a.shownLyrics()
 	if len(lines) == 0 {
@@ -61,11 +61,11 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) bool {
 			ui.Text(c, "纯音乐，请欣赏").FontSize(24).FontWeight(700).TextColor(white.Alpha(0.4))
 		})
 		a.quietCard(c, dim, h*0.18)
-		return false
+		return lyricToolsNone
 	}
 	if lyrics.IsPlain(lines) {
 		a.plainLyrics(c, "plain-lyrics", lines, 24*a.lyricScale(), false)
-		return true
+		return lyricToolsPlain
 	}
 	shift := a.lyricShift(tr.ID)
 	pos := pl.Position() + shift
@@ -87,7 +87,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) bool {
 		scroll.Effect(scrollEdgeFade{depth: 72, top: easeRange(v.scroll.Y, 0, 16), bottom: 1})
 	}
 	st := linesStyle{size: 30 * a.lyricScale() * npLyricGrow(a.more.npPaneW), weight: 800, lineHeight: 1.25, shift: shift,
-		edges: !a.settings.LyricPerspective}
+		edges: !a.settings.LyricPerspective, scrolled: v.scroll.Y - beforeY}
 	if a.settings.LyricPerspective {
 		st.tilt = 2 * clamp01(float32(a.settings.LyricTilt))
 		if a.motion != motionOff {
@@ -114,7 +114,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) bool {
 	defer a.quietCard(c, dim, h*0.18)
 	st.quiet = quiet
 	a.timedLines(c, scroll, lines, pos, cur, lag, st, nil)
-	return true
+	return lyricToolsAll
 }
 
 // linesStyle is how timedLines sets its lines: the size, weight and
@@ -126,6 +126,7 @@ type linesStyle struct {
 	focusY     float32 // active line's anchor in the pane, or 0 in the regular view
 	blur       bool    // the lines other than the one sung are blurred
 	blurLevel  float32 // how much, 0 to 1, 0.5 as designed
+	scrolled   float32 // movement since the previous layout
 	edges      bool    // lines fade as they near the pane's top and foot
 	arcY       float32 // arc center in the previous layout's coordinates
 	arcInset   float32 // horizontal room reserved for the arc's rightmost point
@@ -134,6 +135,12 @@ type linesStyle struct {
 	bounce     float32 // the strength of the automatic scroll's overshoot
 	quiet      bool
 	shift      time.Duration // how early they run, as a line clicked seeks
+}
+
+// lineEdge uses the shown position, including both scroll and the glide.
+func lineEdge(b, view ui.Rect, scrolled, lag float32) float32 {
+	mid := b.Y + b.H/2 - scrolled - lag - view.Y
+	return min(easeRange(mid, 0, npLyricEdge), easeRange(view.H-mid, 0, npLyricEdge))
 }
 
 // timedLines fills scroll with lines that follow the track playing at
@@ -171,8 +178,7 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 				}
 				if b := line.LayoutBounds(); st.edges && view.H > 0 && b.H > 0 {
 					// Where it is in the pane, as it shows, held back by lag.
-					mid := b.Y + b.H/2 - lag - view.Y
-					edge := min(easeRange(mid, 0, npLyricEdge), easeRange(view.H-mid, 0, npLyricEdge))
+					edge := lineEdge(b, view, st.scrolled, lag)
 					if edge < 1 {
 						line.Opacity(edge)
 					}

@@ -88,6 +88,24 @@ func suggestionList(res netease.Suggestions) []suggestion {
 	return out[:min(len(out), 10)]
 }
 
+// searchButton is the magnifier of the search field, which searches as Enter
+// does. Tab passes it by, for Enter is there in the field already; and with
+// nothing to search for it is the plain icon of the field.
+func searchButton(c *ui.Context, color ui.Color, on bool) ui.Element {
+	b := ui.Row(c).Size(24, 28).Shrink(0).Margin(0, -5, 0, 0).Center().Radius(999).
+		Role(ui.RoleButton).Label("提交搜索").TextColor(color).KeepFocus()
+	bg, pose := ui.Transparent, ui.Pose{}
+	if on && b.Hovered() {
+		bg = ui.RGBA(128, 128, 128, 0.14)
+	}
+	if on && b.Pressed() {
+		pose.Scale = 0.88
+	}
+	b.Background(b.AnimateColor("bg", bg, motionFade)).AnimatePose(pose, ui.Snappy)
+	b.Children(func() { ui.Icon(c, iconSearch).Size(14, 14) })
+	return b
+}
+
 // searchField is the search field atop the sidebar, which suggests what
 // its query may be after as it is typed, and, empty, lists the searches
 // before.
@@ -115,7 +133,7 @@ func (a *app) searchField(c *ui.Context, coverTint ui.Color, hoverSurface bool) 
 		field.Border(1, a.pal.accent.Alpha(.7))
 	}
 	field.Children(func() {
-		ui.Icon(c, iconSearch).Size(13*u, 13*u).TextColor(ink.muted)
+		submit := searchButton(c.Key("submit"), ink.muted, strings.TrimSpace(a.query) != "")
 		cb := ui.ComboboxBase(c.Key("search"), &a.query)
 		in := cb.Input.Bind(&a.searchBox).Grow(1).MinWidth(0).
 			Placeholder("搜索歌曲、歌手、播客").FontSize(13 * u).Label("搜索")
@@ -127,11 +145,8 @@ func (a *app) searchField(c *ui.Context, coverTint ui.Color, hoverSurface bool) 
 		a.searchHadFocus = in.Focused()
 		q := strings.TrimSpace(a.query)
 		s := &a.suggestions
-		switch {
-		case in.Focused() && cb.Open() && q != "":
+		if in.Focused() && cb.Open() && q != "" {
 			a.suggest(q)
-		case s.query != "":
-			a.dismissSuggestions()
 		}
 		// Empty, it lists the searches before, if any.
 		if q == "" && len(a.settings.SearchHistory) == 0 {
@@ -193,9 +208,12 @@ func (a *app) searchField(c *ui.Context, coverTint ui.Color, hoverSurface bool) 
 		if key, ok := cb.Chosen(); ok {
 			cb.SetOpen(false)
 			a.choose(key, q)
-		} else if in.Submitted() && q != "" {
+		} else if q != "" && (in.Submitted() || submit.Clicked()) {
 			cb.SetOpen(false)
 			a.search(q)
+		}
+		if s.query != "" && (!in.Focused() || !cb.Open() || q == "") {
+			a.dismissSuggestions()
 		}
 		a.songRecognitionButton(c)
 	})

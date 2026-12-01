@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"math/big"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -43,19 +44,27 @@ func webAPICBC(b []byte, key string) []byte {
 }
 
 func webAPI(path string, data map[string]any, out any) error {
+	return weapiPost(path, data, out)
+}
+
+func weapiPost(path string, data map[string]any, out any) error {
+	return webAPIWith(httpClient.Jar.Cookies(siteURL), path, data, out)
+}
+
+// webAPIWith uses the captured session and never applies late response cookies.
+func webAPIWith(cookies []*http.Cookie, path string, data map[string]any, out any) error {
 	// Use the existing site session and request handling.
 	if data == nil {
 		data = make(map[string]any)
 	}
-	data["csrf_token"] = ""
-	if httpClient.Jar != nil {
-		for _, c := range httpClient.Jar.Cookies(siteURL) {
-			if c.Name == "__csrf" {
-				data["csrf_token"] = c.Value
-				break
-			}
+	csrf := ""
+	for _, c := range cookies {
+		if c.Name == "__csrf" {
+			csrf = c.Value
+			break
 		}
 	}
+	data["csrf_token"] = csrf
 	body, err := json.Marshal(data)
 	if err != nil {
 		return err
@@ -71,7 +80,28 @@ func webAPI(path string, data map[string]any, out any) error {
 	slices.Reverse(reversed)
 	key := webAPIKey()
 	k := new(big.Int).Exp(new(big.Int).SetBytes(reversed), big.NewInt(int64(key.E)), key.N)
-	return post("/weapi/"+strings.TrimPrefix(path, "/api/"), url.Values{
-		"params": {string(encrypted)}, "encSecKey": {fmt.Sprintf("%0*x", key.Size()*2, k)},
-	}, out)
+	form := url.Values{"params": {string(encrypted)}, "encSecKey": {fmt.Sprintf("%0*x", key.Size()*2, k)}}
+	u := apiBase + "/weapi/" + strings.TrimPrefix(path, "/api/") + "?" + url.Values{"csrf_token": {csrf}}.Encode()
+	req, err := http.NewRequest(http.MethodPost, u, strings.NewReader(form.Encode()))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("User-Agent", UserAgent)
+	req.Header.Set("Origin", apiBase)
+	req.Header.Set("Referer", apiBase+"/")
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	client := *httpClient
+	client.Jar = nil
+	res, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("netease: %s", res.Status)
+	}
+	return json.NewDecoder(res.Body).Decode(out)
 }

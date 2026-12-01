@@ -17,6 +17,13 @@
 | 公共弹窗、菜单、封面、动画 | `ui_dialog_kit.go`（含 `deleteDialogFooter`）、`ui_expand.go:dialogProgress`、`menu.go`、`motion_kit.go`。封面入口 `ui_kit.go:coverBitmap`，内存状态 `artwork.go:artCache`，磁盘层 `art_disk.go`；空闲回收在 `view_memory.go` / `cache_trim.go`。 | 用现有调用方的事件/帧预算验证交互；封面缓存看 `artwork_test.go`。 |
 | 平台、自动化、正式构建 | 系统专用入口沿现有 `*_windows.go` / `*_other.go`；自动化 `automation*.go` → `internal/automationpipe` ↔ `cmd/rhine-mcp`。`release.mod` 使用同级 MyGo fork；构建/签名入口见 [构建说明](M11-v1.0.3/BUILD-WINDOWS.md) / [发布说明](M11-v1.0.3/RELEASING.md)。 | 自动化改动跑关联 `internal/app`、`internal/automationpipe` / `cmd/rhine-mcp`；只有涉及框架或安装契约才读并验证对应工程。 |
 
+### Cloudy 1.4.5 适配入口
+
+- Windows 音频：`outputs.go`/`settingsPlaybackPage` → `internal/player` → 本仓 `mygo-v1.0.0-brand/audio` 的 WASAPI 独占与共享回退；`OutputFormat` 是设备实际格式，不以请求值代替。更换采样率、默认设备、被占用与蓝牙回退需实机测试。
+- 桌面歌词边缘与拖动：`desk_edge.go` 求歌词与工具条位置；`ui_float.go` 与 `desk_watch.go` 接入现有独立窗口。继续用 `DeskX/DeskY` 存歌词锚点，不以工具条位置替代。详情歌词淡化仍在 `ui_lyrics_timed.go`。
+- 点歌、调整歌单：`ui_playlist.go:playPicked/queueShown` 保留来源与行内搜索队列；`playlist_order.go` 接 MyGo 列表拖放，写入用 `internal/netease` 的账号快照。收藏与评论继续走 `ui_social.go` 及现有杂志式侧栏，未替换成上游抽屉。
+- Discord 动态：`presence.go` / `internal/discord`，默认关闭；需 Rhine 自己的 Discord 应用 ID，不沿用上游标识。
+
 ## 改动前先确认的性能契约
 
 - **首页**：入场翻票冻结 `homeAdmission.faces` 位图，`c.After` 只在阶段边界唤醒视图，翻转 Painter 局部最高 120 Hz；音符 Painter 最高 60 Hz，未到下一段用 `p.After`。不能换成全窗逐帧重建，也不要把局部上限当实测帧率。

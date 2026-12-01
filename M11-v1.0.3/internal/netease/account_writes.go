@@ -19,10 +19,19 @@ func SnapshotAccountWrites() AccountWrites {
 	post := func(path string, data map[string]any, out any) error {
 		return eapiSend(context.Background(), eapiAs{cookies: cookies}, path, data, out)
 	}
+	web := func(path string, data map[string]any, out any) error { return webAPIWith(cookies, path, data, out) }
 	return AccountWrites{
-		Like:           func(id int64, like bool) error { return likeWith(post, id, like) },
+		Like: func(id int64, like bool) error {
+			playlistEdits.Lock()
+			defer playlistEdits.Unlock()
+			return likeWith(web, id, like)
+		},
 		CreatePlaylist: func(name string) (*Playlist, error) { return createPlaylistWith(post, name) },
-		AddToPlaylist:  func(pid int64, ids ...int64) error { return manipulateWith(post, "add", pid, ids) },
+		AddToPlaylist: func(pid int64, ids ...int64) error {
+			playlistEdits.Lock()
+			defer playlistEdits.Unlock()
+			return manipulateWith(web, "add", pid, ids)
+		},
 	}
 }
 

@@ -32,13 +32,16 @@ type deskState struct {
 	// toolsAt is the tools' capsule over unlocked lyrics, in the window,
 	// over whether the pointer is over the lyrics, which shows it; through
 	// that the window lets the pointer through, being away from both.
-	toolsAt  ui.Rect
-	settleAt time.Time // keep the controls on screen once dragging ends
-	over     bool
-	through  bool
-	moreWin  *mygo.Window
-	moreShut time.Time
-	more     deskMore
+	toolsAt   ui.Rect
+	place     deskPlace
+	drag      deskDrag
+	turnShift int
+	settleAt  time.Time // keep the controls on screen once dragging ends
+	over      bool
+	through   bool
+	moreWin   *mygo.Window
+	moreShut  time.Time
+	more      deskMore
 }
 
 // watchDesk follows, while the desktop lyrics are open, the pointer over
@@ -83,6 +86,7 @@ func (a *app) stopDeskWatch() {
 	a.desk.settleAt = time.Time{}
 	a.desk.over, a.desk.through = false, false
 	a.desk.toolsAt = ui.Rect{}
+	a.desk.drag = deskDrag{}
 	a.dropFloat(&a.desk.unlockWin)
 }
 
@@ -116,9 +120,9 @@ func (a *app) deskTick() {
 	if due := a.desk.settleAt; !due.IsZero() && !now.Before(due) && w.IsVisible() && a.deskFly.win == nil && !deskMouseHeld() {
 		a.desk.settleAt = time.Time{}
 		b := w.Bounds()
-		if x, y := a.deskSpot(b.X, b.Y); x != b.X || y != b.Y {
+		if x, y := a.deskSpot(b.X, b.Y-a.deskShiftNow()); x != b.X || y != b.Y {
 			a.placeDesk(x, y)
-			s.DeskX, s.DeskY = x, y
+			s.DeskX, s.DeskY = x, y-a.deskShiftNow()
 			a.placeDeskMore()
 		}
 		a.changed()
@@ -164,8 +168,11 @@ func (a *app) showDeskUnlock(on bool) {
 		return
 	}
 	b := a.deskWin.Bounds()
-	x := b.X + b.Width/2 - deskUnlockSize/2
-	y := b.Y + deskToolsRoom - 20 - deskUnlockSize/2
+	t := a.deskToolsNow()
+	x, y := b.X+int(t.X+t.W/2)-deskUnlockSize/2, b.Y+int(t.Y+t.H/2)-deskUnlockSize/2
+	if a.desk.vertical {
+		y = b.Y + int(t.Y) + 15 - deskUnlockSize/2 // by the first of them
+	}
 	if u == nil {
 		u = a.floatWindow(" 解锁桌面歌词", x, y, deskUnlockSize, deskUnlockSize, a.deskUnlockView, func() {
 			a.showDeskUnlock(false)

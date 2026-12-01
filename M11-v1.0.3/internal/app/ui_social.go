@@ -418,9 +418,36 @@ func (a *app) collectionCommentRow(c *ui.Context, cm netease.Comment) {
 	})
 }
 
-func (a *app) playlistCommentsButton(c *ui.Context, pl *netease.Playlist) {
-	if iconButton(c.Key("playlist-comments"), iconComment, 16, a.pal.muted, "歌单评论").Clicked() {
-		a.messages.open = false
-		a.openCollectionSocial(fmt.Sprintf("A_PL_0_%d", pl.ID), pl.Name, pl.ID)
+func (a *app) copyCollectionLink(url string) {
+	if copyText(url) == nil {
+		a.toast = "已复制链接"
+	} else {
+		a.toast = "复制链接失败"
 	}
+}
+
+func (a *app) collectionCommentButton(c *ui.Context, label string, n int, thread, title string, id int64) {
+	p := a.pal
+	if n > 0 {
+		label += " " + count(n)
+	}
+	if pillButton(c.Key("collection-comments"), iconComment, label, p.hover.Over(p.bg), p.text).Clicked() {
+		a.openCollectionSocial(thread, title, id)
+	}
+}
+
+func (a *app) collectionShareButton(c *ui.Context, url string, n int) {
+	p := a.pal
+	label := "分享"
+	if n > 0 {
+		label += " " + count(n)
+	}
+	if pillButton(c.Key("collection-share"), iconShare, label, p.hover.Over(p.bg), p.text).Clicked() {
+		a.copyCollectionLink(url)
+	}
+}
+
+func (a *app) playlistCommentsButton(c *ui.Context, pl *netease.Playlist) {
+	a.collectionCommentButton(c, "歌单评论", pl.CommentCount, netease.PlaylistThread(pl.ID), pl.Name, pl.ID)
+	a.collectionShareButton(c, pl.URL(), pl.ShareCount)
 }

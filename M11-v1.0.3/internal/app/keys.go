@@ -200,8 +200,16 @@ func (a *app) lyricScale() float32 {
 // or late they run, kept for each song. They are of the view rather than over
 // it, as the tabs are: two capsules in a hairline, their words as faint as
 // the tabs' until the pointer is on them, and a value set brighter than one
-// left as it was.
-func (a *app) lyricTools(c *ui.Context, id int64, at ui.Rect) {
+// left as it was. set says which of them the lyrics showing have use for.
+type lyricToolSet int
+
+const (
+	lyricToolsNone lyricToolSet = iota
+	lyricToolsPlain
+	lyricToolsAll
+)
+
+func (a *app) lyricTools(c *ui.Context, id int64, at ui.Rect, set lyricToolSet) {
 	s := &a.settings
 	shift := s.LyricShift[id]
 	move := func(by int) {
@@ -268,23 +276,20 @@ func (a *app) lyricTools(c *ui.Context, id int64, at ui.Rect) {
 			}, number(fmt.Sprintf("%d%%", scale)))
 			chip("larger", "歌词字号增大", 30, false, func() { size(0.1) }, word("A", 16))
 		})
-		group("time", func() {
-			chip("earlier", "歌词提前 0.1 秒", 44, false, func() { move(100) }, word("提前", 13))
-			chip("reset", "恢复歌词时间", 52, shift != 0, func() { move(-shift) }, number(fmt.Sprintf("%+.1fs", float64(shift)/1000)))
-			chip("later", "歌词延后 0.1 秒", 44, false, func() { move(-100) }, word("延后", 13))
-		})
-		group("under", func() {
-			at := a.lyricUnder()
-			for i, label := range lyricUnderLabels {
-				chip("under-"+label, "显示"+label, 44, i == at, func() { a.setLyricUnder(i) }, word(label, 13))
-			}
-		})
-		// The rest of the lyrics' settings, in the settings.
-		group("more", func() {
-			chip("more", "更多歌词设置", 30, false, func() { a.openSettingsAt(settingsLyrics) }, func(fg ui.Color) ui.Element {
-				return ui.Icon(c, iconSettings).Size(14, 14).TextColor(fg)
+		if set == lyricToolsAll {
+			group("time", func() {
+				chip("earlier", "歌词提前 0.1 秒", 44, false, func() { move(100) }, word("提前", 13))
+				chip("reset", "恢复歌词时间", 52, shift != 0, func() { move(-shift) }, number(fmt.Sprintf("%+.1fs", float64(shift)/1000)))
+				chip("later", "歌词延后 0.1 秒", 44, false, func() { move(-100) }, word("延后", 13))
 			})
-		})
+			group("under", func() {
+				at := a.lyricUnder()
+				for i, label := range lyricUnderLabels {
+					chip("under-"+label, "显示"+label, 44, i == at, func() { a.setLyricUnder(i) }, word(label, 13))
+				}
+			})
+		}
+
 	})
 }
 

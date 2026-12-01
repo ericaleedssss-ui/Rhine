@@ -34,6 +34,7 @@ func (a *app) loadLiked(uid int64) {
 			for _, id := range ids {
 				a.liked[id] = true
 			}
+			a.heartsGone(a.liked, time.Now())
 		})
 	}()
 }
@@ -297,9 +298,10 @@ func (a *app) likeAnswered(gen accountscope.Token, id int64, like bool, err erro
 	delete(a.likePending, id)
 	if err != nil {
 		a.setLiked(id, !like)
-		a.toast = "操作失败，请稍后再试"
+		a.toast = likeFailed(err, "操作失败，请稍后再试")
 		return
 	}
+	a.heartMade(id, like, time.Now())
 	a.redCountChanged(id)
 	// The liked songs' playlist changed: load it anew when shown.
 	for _, pl := range a.mine {
@@ -313,6 +315,16 @@ func (a *app) likeAnswered(gen accountscope.Token, id int64, like bool, err erro
 }
 
 // programLikeAnswered applies a reply only to the login that requested it.
+// likeFailed is what a heart NetEase refused says: its reason when it gives
+// one, as the liked songs being full (#234), which "try again later" would
+// only mislead about; otherwise fallback.
+func likeFailed(err error, fallback string) string {
+	if r := netease.Reason(err); r != "" {
+		return "操作失败：" + r
+	}
+	return fallback
+}
+
 func (a *app) programLikeAnswered(gen accountscope.Token, id int64, like bool, err error) {
 	if gen != a.accountScope.Current() || a.profile == nil {
 		return

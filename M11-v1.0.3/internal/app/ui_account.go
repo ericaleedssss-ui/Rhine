@@ -67,6 +67,8 @@ func (a *app) signedIn(prof *netease.Profile) {
 		a.homeMemo.listening = nil
 	}
 	a.accountScope.Advance()
+	a.orderEdits = nil
+	a.orderRevision++
 	a.closeSongRecognition()
 	a.songRecognition = recognitionView{}
 	a.picked = pickedUp{}

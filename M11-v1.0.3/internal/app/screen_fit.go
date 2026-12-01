@@ -164,7 +164,7 @@ func (a *app) refitFloats() {
 		}
 		pos := clampFloat(d, b.X, b.Y, b.Width, b.Height)
 		if !mini {
-			keep := a.deskKeep(a.desk.vertical, b.Width)
+			keep := a.deskBodyRect(a.desk.vertical, b.Width)
 			pos = clampFloat(deskDisplayArea(d), b.X+int(keep.X), b.Y+int(keep.Y), int(keep.W), int(keep.H))
 			pos.x -= int(keep.X)
 			pos.y -= int(keep.Y)

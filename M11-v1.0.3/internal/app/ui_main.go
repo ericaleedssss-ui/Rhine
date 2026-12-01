@@ -51,7 +51,7 @@ func (a *app) view(c *ui.Context) {
 	}
 	p := a.pal
 	t.Accent, t.AccentText = p.accent, p.onAccent
-	if accent, ok := a.coverAccent(); ok && a.settingsOpen {
+	if accent, ok := a.coverAccent(); ok && (a.settingsOpen || a.settingsDrawn) {
 		// The settings' switches take the color of what plays, a little
 		// quieter, not to outshine the rest of the pane.
 		t.Accent = accent.Mix(ui.RGB(128, 128, 128), 0.22)
@@ -188,14 +188,23 @@ func (a *app) shortcuts(c *ui.Context) {
 	// As the global key, for when those are off.
 	c.OnShortcut(ui.Cmd|ui.Alt, ui.KeyV, a.likeCurrent)
 	c.OnShortcut(ui.Cmd, ui.KeyF, func() {
+		if a.nowPlaying && a.npPane == paneWall && a.pl.Current() != nil {
+			a.openWallFind()
+			return
+		}
 		a.nowPlaying = false
 		a.searchBox.Focus(c)
 	})
+	if !a.nowPlaying && !a.menu.open && a.ordering(a.route.id) {
+		c.OnShortcut(0, ui.KeyEscape, a.cancelBatch)
+	}
 	if a.nowPlaying {
 		if !a.menu.open {
 			c.OnShortcut(0, ui.KeyF11, func() { a.setNpFull(!a.npFull) })
 			c.OnShortcut(0, ui.KeyEscape, func() {
-				if a.npComments {
+				if a.npPane == paneWall && a.wallState.find.open {
+					a.closeWallFind()
+				} else if a.npComments {
 					a.npComments = false
 				} else if a.more.listening.active {
 					a.closeListening(a.more.listening.returnPane)

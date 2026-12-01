@@ -72,6 +72,9 @@ type download struct {
 	durationMs  int64
 	slowCuts    int
 	lastSlowCut time.Time
+	cushion     time.Duration
+	waiting     time.Time
+	hurried     uint64
 }
 
 // startDownload fetches url, of size bytes if known, into part, a file
@@ -151,7 +154,7 @@ var errSlowConnection = errors.New("player: audio connection too slow")
 
 const (
 	slowStarves = 3
-	slowWindow  = 12 * time.Second
+	slowWindow  = 40 * time.Second
 	slowGap     = 6 * time.Second
 	slowMax     = 4
 )
@@ -406,6 +409,14 @@ func (d *download) avail(off int64) int64 {
 	return 0
 }
 
+// pastEnd reports whether off is at or past the song's end, as the
+// connection ahead found it: a reader there has all it will get, without
+// waiting for the head to bring in what lies before (#123). Its caller
+// holds the lock.
+func (d *download) pastEnd(off int64) bool {
+	return d.ahead != nil && d.ahead.ended && off >= d.a1
+}
+
 // jump has a connection of its own fetch the song from off on, if that
 // is far past what is in and no connection ahead is about to get there:
 // the listener jumped ahead in a song still coming in, and hears it from
@@ -440,7 +451,7 @@ func (d *download) waitAt(off, n int64) bool {
 	d = d.root()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for d.avail(off) < n && !d.done && view.errContext() == nil {
+	for d.avail(off) < n && !d.done && !d.pastEnd(off+d.avail(off)) && view.errContext() == nil {
 		if view.parent == nil {
 			d.jump(off)
 		}
@@ -632,7 +643,7 @@ type downloadReader struct {
 // has consumed data and is waiting again. Each connection tracks its own
 // rate so a seek never compares offsets from different responses.
 func (d *download) noteStarve(pos int64, now time.Time) {
-	if !d.rangeOK || d.noJump || d.durationMs <= 0 || d.size <= 0 || d.slowCuts >= slowMax {
+	if !d.rangeOK || d.noJump || d.durationMs <= 0 || d.size <= 0 {
 		return
 	}
 	f, offset := d.head, d.n
@@ -649,12 +660,18 @@ func (d *download) noteStarve(pos int64, now time.Time) {
 		}
 	}
 	f.starves = append(keep, streamStarve{now, offset})
-	if len(f.starves) < slowStarves || now.Sub(d.lastSlowCut) < slowGap {
+	if len(f.starves) < 2 {
 		return
 	}
 	first := f.starves[0]
 	elapsed := now.Sub(first.at).Seconds()
 	if elapsed <= 0 || float64(offset-first.offset)/elapsed >= float64(d.size)*1000/float64(d.durationMs) {
+		return
+	}
+	if elapsed >= 1 {
+		d.cushion = min(12*time.Second, max(2*time.Second, d.cushion*2))
+	}
+	if len(f.starves) < slowStarves || now.Sub(d.lastSlowCut) < slowGap || d.slowCuts >= slowMax {
 		return
 	}
 	d.slowCuts++
@@ -668,20 +685,41 @@ func (r *downloadReader) Read(p []byte) (int, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	waited := false
-	for d.avail(r.pos) <= 0 && !d.done && r.d.errContext() == nil {
+	hurried := d.hurried
+	for d.avail(r.pos) <= 0 && !d.done && !d.pastEnd(r.pos) && r.d.errContext() == nil {
 		if r.d.parent == nil {
 			if r.read && !waited {
-				d.noteStarve(r.pos, time.Now())
+				d.waiting = time.Now()
+				defer func() { d.waiting = time.Time{} }()
+				d.noteStarve(r.pos, d.waiting)
 			}
 			d.jump(r.pos)
 		}
 		waited = true
 		d.cond.Wait()
 	}
+	if waited && r.read && r.d.parent == nil && d.cushion > 0 && d.durationMs > 0 {
+		want := int64(float64(d.size) * float64(d.cushion/time.Millisecond) / float64(d.durationMs))
+		want = min(want, max(0, d.size-r.pos))
+		if d.file == nil {
+			want = min(want, max(0, maxMemoryDownload-r.pos))
+		}
+		if d.avail(r.pos) < want && !d.done && !d.pastEnd(r.pos+d.avail(r.pos)) {
+			timedOut := false
+			timer := time.AfterFunc(15*time.Second, func() { d.mu.Lock(); timedOut = true; d.cond.Broadcast(); d.mu.Unlock() })
+			defer timer.Stop()
+			for d.avail(r.pos) < want && !d.done && !d.pastEnd(r.pos+d.avail(r.pos)) && r.d.errContext() == nil && !timedOut && hurried == d.hurried {
+				d.cond.Wait()
+			}
+		}
+	}
 	if err := r.d.errContext(); err != nil {
 		return 0, err
 	}
 	if d.avail(r.pos) <= 0 {
+		if d.pastEnd(r.pos) {
+			return 0, io.EOF
+		}
 		if d.err != nil {
 			return 0, d.err
 		}
@@ -694,6 +732,26 @@ func (r *downloadReader) Read(p []byte) (int, error) {
 	r.pos += int64(n)
 	r.read = true
 	return n, nil
+}
+
+// hurry releases a cushion wait on an explicit seek.
+func (d *download) hurry() { d = d.root(); d.mu.Lock(); d.hurried++; d.cond.Broadcast(); d.mu.Unlock() }
+func (d *download) dry(after time.Duration) bool {
+	d = d.root()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return !d.waiting.IsZero() && time.Since(d.waiting) >= after
+}
+
+func (s *checkedStream) endFetched() bool {
+	dl, _ := s.source()
+	if dl == nil {
+		return false
+	}
+	d := dl.root()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ahead != nil && d.ahead.ended
 }
 
 // A stream decodes a download for package audio, and measures the
@@ -818,17 +876,20 @@ func (d *download) spectrum(rate int, frames int64) *spectrum {
 	return newSpectrum(rate, frames)
 }
 
-// mp3Stream decodes a download for package audio, seeking by bytes: songs
-// are encoded at a constant bit rate, so time and bytes are in proportion.
-// It also measures the spectrum of what it decodes, for the visualizers.
+// mp3Stream decodes a download for package audio, seeking by bytes: at a
+// constant bit rate time and bytes are in proportion, and a variable bit
+// rate file carries a table of contents (Xing or VBRI) that maps one to the
+// other. It also measures the spectrum of what it decodes, for the
+// visualizers.
 type mp3Stream struct {
 	dl      *download
 	dec     *gomp3.Decoder
 	rate    int
-	frames  int64 // the song's length in frames, from its duration
-	start   int64 // the first audio frame's byte, after the ID3 tag
-	pos     int64 // the frame decoded next
-	skip    int   // bytes of decoded audio to drop after a seek
+	frames  int64       // the song's length in frames, from its duration
+	start   int64       // the first audio frame's byte, after the ID3 tag
+	toc     []seekPoint // a VBR file's table of contents, or nil
+	pos     int64       // the frame decoded next
+	skip    int         // bytes of decoded audio to drop after a seek
 	buf     []byte
 	spec    *spectrum
 	drop    func() // lets the download go, as the stream closes
@@ -844,6 +905,7 @@ func openMP3Stream(dl *download, durationMs int64) (*mp3Stream, error) {
 	s.dec, s.rate = dec, dec.SampleRate()
 	s.frames = durationMs * int64(s.rate) / 1000
 	s.start = id3Size(dl)
+	s.toc = vbrTOC(dl, s.start)
 	s.spec = dl.spectrum(s.rate, s.frames)
 	return s, nil
 }
@@ -908,8 +970,14 @@ func (s *mp3Stream) SetPosition(frame int64) error {
 		if size <= 0 {
 			size = s.dl.waitFor(math.MaxInt64)
 		}
-		off = s.start + int64(float64(size-s.start)*float64(from)/float64(s.frames))
-		off = findFrame(s.dl, off)
+		if size > s.start {
+			frac := float64(from) / float64(s.frames)
+			off = s.start + int64(float64(size-s.start)*frac)
+			if s.toc != nil {
+				off = tocOffset(s.toc, frac)
+			}
+			off = findFrame(s.dl, min(max(off, s.start), size-1))
+		}
 	}
 	dec, err := gomp3.NewDecoder(&downloadReader{d: s.dl, pos: off})
 	if err != nil {

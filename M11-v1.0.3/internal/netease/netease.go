@@ -153,7 +153,11 @@ type Playlist struct {
 	SpecialType int     `json:"specialType"` // 5: the listener's liked songs
 	Privacy     int     `json:"privacy"`     // 10: only its creator sees it
 	Subscribed  bool    `json:"subscribed"`  // the listener saved it
-	Creator     struct {
+	// How many saved it, commented on it and shared it, on its page.
+	SubscribedCount int `json:"subscribedCount"`
+	CommentCount    int `json:"commentCount"`
+	ShareCount      int `json:"shareCount"`
+	Creator         struct {
 		UserID   int64  `json:"userId"`
 		Nickname string `json:"nickname"`
 	} `json:"creator"`
@@ -494,6 +498,16 @@ var ErrNoCopyright = fmt.Errorf("%w: no copyright", ErrUnavailable)
 
 var errUnsupportedStreamFormat = errors.New("unsupported stream format")
 
+// StreamTypes lists the formats the cloud drive can store and Rhine can decode.
+var StreamTypes = []string{"mp3", "flac", "wav", "m4a", "aac", "wma"}
+var losslessTypes = []string{"mp3", "flac", "wav"}
+
+// UnsupportedFormatError carries the format through the quality fallback.
+type UnsupportedFormatError struct{ Type string }
+
+func (e *UnsupportedFormatError) Error() string        { return "unsupported format " + e.Type }
+func (e *UnsupportedFormatError) Is(target error) bool { return target == errUnsupportedStreamFormat }
+
 // StreamError means the address request failed, not that the song cannot play.
 type StreamError struct {
 	Code  int
@@ -666,8 +680,8 @@ func streamFromSongURLData(code int, d songURLData, level string) (*Stream, erro
 			s.Type = "flac"
 		}
 	}
-	if s.Type != "" && s.Type != "mp3" && s.Type != "flac" && s.Type != "wav" {
-		return nil, fmt.Errorf("%w: %s", errUnsupportedStreamFormat, s.Type)
+	if !slices.Contains(StreamTypes, s.Type) || Lossless(level) && !slices.Contains(losslessTypes, s.Type) {
+		return nil, &UnsupportedFormatError{Type: s.Type}
 	}
 	if d.Peak != nil {
 		s.Peak = *d.Peak

@@ -98,20 +98,21 @@ type Player struct {
 	mediaCoverSize int
 	mediaCoverGen  uint64
 
-	track      *netease.Track
-	out        *audio.Player
-	stream     stream
-	info       *netease.Stream // what the current track streams
-	fade       fader
-	gain       float64 // the current track's normalizing gain
-	loading    bool
-	playing    bool // what the listener wants: false while paused
-	err        string
-	gen        int                // counts loads, to drop the results of stale ones
-	cancelLoad context.CancelFunc // stops a load that is no longer selected
-	retryTimer *time.Timer
-	timeline   *time.Timer
-	retries    int // reconnections for the current selection
+	track           *netease.Track
+	out             *audio.Player
+	stream          stream
+	info            *netease.Stream // what the current track streams
+	fade            fader
+	gain            float64 // the current track's normalizing gain
+	loading         bool
+	playing         bool // what the listener wants: false while paused
+	err             string
+	gen             int                // counts loads, to drop the results of stale ones
+	cancelLoad      context.CancelFunc // stops a load that is no longer selected
+	retryTimer      *time.Timer
+	timeline        *time.Timer
+	timelineStalled bool
+	retries         int // reconnections for the current selection
 
 	lyrics        []lyrics.Line
 	lyricsLoaded  bool
@@ -239,6 +240,12 @@ func (p *Player) keepTimeline() {
 			if p.playing && p.track != nil && p.out != nil && !p.seeking {
 				mygo.NowPlaying.SetPosition(p.Position())
 			}
+			if stalled := p.stalled(); stalled != p.timelineStalled {
+				p.timelineStalled = stalled
+				if p.Changed != nil {
+					p.Changed()
+				}
+			}
 			p.keepTimeline()
 		})
 	})
@@ -246,6 +253,7 @@ func (p *Player) keepTimeline() {
 }
 
 func (p *Player) stopTimeline() {
+	p.timelineStalled = false
 	if p.timeline != nil {
 		p.timeline.Stop()
 		p.timeline = nil
@@ -522,7 +530,21 @@ func (p *Player) Queue() []netease.Track { return p.queue }
 func (p *Player) Playing() bool { return p.playing }
 
 // Loading reports whether the current track is still loading.
-func (p *Player) Loading() bool { return p.loading || p.awaiting }
+func (p *Player) Loading() bool { return p.loading || p.awaiting || p.stalled() }
+
+// stalledAfter is how long the stream waits for bytes before the track
+// counts as loading again: what is decoded ahead plays on that long.
+const stalledAfter = 1200 * time.Millisecond
+
+// stalled reports whether the track ran dry as it played, its connection
+// slower than it plays.
+func (p *Player) stalled() bool {
+	if !p.playing || p.stream == nil || p.out == nil {
+		return false
+	}
+	dl, _ := p.stream.source()
+	return dl != nil && dl.dry(stalledAfter)
+}
 
 // Ready reports whether the current track has loaded, to play.
 func (p *Player) Ready() bool { return p.out != nil }
@@ -532,6 +554,15 @@ func (p *Player) Err() string { return p.err }
 
 // Stream returns what the current track streams, once loaded, or nil.
 func (p *Player) Stream() *netease.Stream { return p.info }
+
+// SampleRate returns the rate the current track decodes at, once loaded,
+// or 0.
+func (p *Player) SampleRate() int {
+	if p.stream == nil {
+		return 0
+	}
+	return p.stream.SampleRate()
+}
 
 func (p *Player) Shuffle() bool      { return p.shuffle }
 func (p *Player) Repeat() RepeatMode { return p.repeat }
@@ -707,6 +738,11 @@ func (p *Player) Seek(t time.Duration) {
 		p.pending = t
 		return
 	}
+	if p.stream != nil {
+		if dl, _ := p.stream.source(); dl != nil {
+			dl.hurry()
+		}
+	}
 	out := p.out
 	// Paused, it jumps at once; but a seek on its way paused it only for
 	// the jump, and this one takes its place, playing on from there.
@@ -735,6 +771,10 @@ func (p *Player) Seek(t time.Duration) {
 	p.sync()
 }
 
+// FullVolume is the least volume shown as 100%, rounded: from it the
+// player plays at full volume.
+const FullVolume = 0.995
+
 func (p *Player) SetVolume(v float64) {
 	p.volume = v
 	p.applyGain()
@@ -743,7 +783,13 @@ func (p *Player) SetVolume(v float64) {
 // applyGain sets the volume of what plays: the listener's, which the ear
 // hears in powers, and the track's gain, if normalizing.
 func (p *Player) applyGain() {
-	g := p.volume * p.volume
+	v := p.volume
+	if v >= FullVolume {
+		// Shown as 100%, it is: a gain of 1 exactly, which an output with
+		// the device to itself hands it sample for sample.
+		v = 1
+	}
+	g := v * v
 	if p.Normalize != nil && p.Normalize() {
 		g *= p.gain
 	}
@@ -960,7 +1006,9 @@ func (p *Player) loadAudio(at, skipped int, play bool, from time.Duration, direc
 			p.gain = normGain(info)
 			p.stretcher = newStretch(checked, p.speedOf(&t))
 			p.curSpeed = p.stretcher.speed
-			p.out = audio.NewPlayer(newShaper(p.stretcher, &p.fx, &p.fxGlide))
+			shaped := newShaper(p.stretcher, &p.fx, &p.fxGlide)
+			audio.SetRate(shaped.SampleRate())
+			p.out = audio.NewPlayer(shaped)
 			// From its middle, as a session picked up again, it fades in.
 			level := 1.0
 			if p.pending > 0 {
@@ -1157,6 +1205,13 @@ func (p *Player) openContext(ctx context.Context, t netease.Track, level string)
 	}
 	info, err := songURL(ctx, t.ID, level)
 	if err != nil {
+		// A type the player cannot take, from the cloud drive (APE, OGG):
+		// said so, and skipped, rather than stopping on NetEase's word for
+		// it (#88).
+		var format *netease.UnsupportedFormatError
+		if errors.As(err, &format) {
+			return nil, nil, &UnsupportedError{Format: strings.ToUpper(format.Type)}
+		}
 		return nil, nil, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -1233,7 +1288,7 @@ func (p *Player) Restore(s Session) {
 // finish keeps a broken stream from looking like a song played to its end.
 func (p *Player) finish(s *checkedStream) {
 	err := s.Err()
-	if err == nil && p.out.Duration()-p.out.Position() > 2*time.Second {
+	if err == nil && !s.endFetched() && p.out.Duration()-p.out.Position() > 2*time.Second {
 		err = errors.New("歌曲音频不完整，请重新加载")
 	}
 	if err != nil {

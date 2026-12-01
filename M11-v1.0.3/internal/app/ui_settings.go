@@ -122,7 +122,7 @@ func (a *app) settingsPanel(c *ui.Context) {
 	}
 	w, h := c.Size()
 	ink := a.inkOn(false)
-	a.dialog(c, "settings", 0.3, &a.settingsOpen, func(panel ui.Element) {
+	a.settingsDrawn = a.dialogProgress(c, "settings", 0.3, &a.settingsOpen, func(panel ui.Element, _ float32, _ bool) {
 		panel.Width(min(940, w-48)).Height(max(h-72, 320)).TextColor(ink.text).Label("设置")
 		a.settingsPane(panel, 26, false)
 		panel.Children(func() {
@@ -749,6 +749,7 @@ func (a *app) settingsPlaybackPage(k *settingsKit) {
 			}
 		})
 		a.outputRow(c, k.row)
+		a.exclusiveRow(k)
 	})
 	k.group("播放列表", func() {
 		k.row("单击歌曲时", "加入模式立即播放选中的歌曲，并保留原队列。搜索结果也沿用加入模式", func() {
@@ -761,6 +762,16 @@ func (a *app) settingsPlaybackPage(k *settingsKit) {
 				s.ClickAdds = i == 1
 				a.changed()
 			})
+		})
+	})
+	k.group("Discord", func() {
+		k.row("Discord 动态", "在 Discord 中展示当前播放的歌曲，默认关闭", func() { k.toggle("discord-presence", "Discord 动态", &s.DiscordPresence, false, a.syncPresence) })
+		k.row("Discord 应用 ID", "填写 Rhine 对应的 Discord Application ID；留空则使用发行版配置", func() {
+			input := ui.TextInput(c.Key("discord-app-id"), &s.DiscordAppID).Label("Discord 应用 ID").Width(182)
+			if input.Changed() {
+				a.syncPresence()
+				a.changed()
+			}
 		})
 	})
 	k.group("定时", func() { a.sleepRow(c, k.row) })

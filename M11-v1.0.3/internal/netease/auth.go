@@ -1,6 +1,7 @@
 package netease
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo"
 )
@@ -508,19 +510,54 @@ func RecentPlays(limit int) ([]Play, error) {
 }
 
 // Like likes a song, adding it to the listener's liked songs, or unlikes it.
-func Like(id int64, like bool) error { return likeWith(eapiPost, id, like) }
+func Like(id int64, like bool) error {
+	playlistEdits.Lock()
+	defer playlistEdits.Unlock()
+	return likeWith(weapiPost, id, like)
+}
+
+func likeRequest(id int64, like bool) (string, map[string]any) {
+	return "/api/song/like", map[string]any{"trackId": strconv.FormatInt(id, 10), "like": strconv.FormatBool(like), "time": "3"}
+}
 
 func likeWith(post accountPost, id int64, like bool) error {
 	var res struct {
-		Code int    `json:"code"`
-		Msg  string `json:"msg"`
+		Code    int    `json:"code"`
+		Msg     string `json:"msg"`
+		Message string `json:"message"`
 	}
-	data := map[string]any{"alg": "itembased", "trackId": strconv.FormatInt(id, 10), "like": strconv.FormatBool(like), "time": "3"}
-	if err := post("/api/radio/like", data, &res); err != nil {
+	path, data := likeRequest(id, like)
+	if err := post(path, data, &res); err != nil {
 		return err
 	}
 	if res.Code != 200 {
-		return fmt.Errorf("netease: like: code %d %s", res.Code, res.Msg)
+		return &RefusedError{Op: "like", Code: res.Code, Msg: cmp.Or(res.Msg, res.Message)}
 	}
 	return nil
+}
+
+// RefusedError is NetEase turning a request down, with the reason it gave.
+type RefusedError struct {
+	Op   string
+	Code int
+	Msg  string
+}
+
+func (e *RefusedError) Error() string {
+	return fmt.Sprintf("netease: %s: code %d %s", e.Op, e.Code, e.Msg)
+}
+
+// Reason returns the reason NetEase gave for refusing err, in its own words
+// for the listener, or "" if it gave none.
+func Reason(err error) string {
+	var r *RefusedError
+	if !errors.As(err, &r) {
+		return ""
+	}
+	msg := strings.TrimSpace(r.Msg)
+	// A reason is a short sentence; anything else is no message for anyone.
+	if utf8.RuneCountInString(msg) > 40 || strings.ContainsAny(msg, "{}<>") {
+		return ""
+	}
+	return msg
 }

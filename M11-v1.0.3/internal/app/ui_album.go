@@ -12,12 +12,17 @@ import (
 
 // albumDetail loads an album from NetEase; tests replace it.
 var albumDetail = netease.AlbumDetail
+var readAlbumCounts = netease.AlbumCounts
 
 // albumData is what the app has of an album.
 type albumData struct {
 	album   *netease.AlbumProfile
 	loading bool
 	err     string
+	// An in-flight count refresh applies the delta of local saves made since it started.
+	counts      netease.Counts
+	counting    bool
+	countsDelta int
 }
 
 func (a *app) loadAlbum(id int64) {
@@ -39,8 +44,38 @@ func (a *app) loadAlbum(id int64) {
 				return
 			}
 			d.album = al
+			a.loadAlbumCounts(id, d)
 		})
 	}()
+}
+
+func (a *app) loadAlbumCounts(id int64, d *albumData) {
+	if d.counting {
+		return
+	}
+	d.counting = true
+	delta := d.countsDelta
+	go func() {
+		got, err := readAlbumCounts(id)
+		a.post(func() {
+			d.counting = false
+			if a.albums[id] != d || err != nil {
+				return
+			}
+			got.Saved = max(0, got.Saved+d.countsDelta-delta)
+			d.counts = got
+		})
+	}()
+}
+
+func (d *albumData) savedCounted(saved bool) {
+	if saved {
+		d.countsDelta++
+		d.counts.Saved++
+	} else {
+		d.countsDelta--
+		d.counts.Saved = max(0, d.counts.Saved-1)
+	}
 }
 
 func (a *app) albumPage(c *ui.Context) {
@@ -96,15 +131,21 @@ func (a *app) albumHeader(c *ui.Context, al *netease.AlbumProfile) {
 				if saved {
 					label, icon = "已收藏", iconHeartFill
 				}
+				if d := a.albums[al.ID]; d != nil && d.counts.Saved > 0 {
+					label += " " + count(d.counts.Saved)
+				}
 				if a.collectionPill(c.Key("save"), icon, label, saved).Clicked() {
 					a.toggleAlbum(*al)
 				}
 				if pillButton(c.Key("download"), iconDownload, "下载", p.hover.Over(p.bg), p.text).Clicked() {
 					a.downloadAlbum(al)
 				}
-				if iconButton(c.Key("album-comments"), iconComment, 16, p.muted, "专辑评论").Clicked() {
-					a.openCollectionSocial(fmt.Sprintf("R_AL_3_%d", al.ID), al.Name, 0)
+				var counts netease.Counts
+				if d := a.albums[al.ID]; d != nil {
+					counts = d.counts
 				}
+				a.collectionCommentButton(c, "专辑评论", counts.Comments, netease.AlbumThread(al.ID), al.Name, 0)
+				a.collectionShareButton(c, al.Album.URL(), counts.Shares)
 			})
 		})
 	})

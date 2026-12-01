@@ -350,7 +350,9 @@ func (a *app) playlistHeader(c *ui.Context, pl *netease.Playlist) {
 			a.introLine(c, "歌单简介", pl.Description)
 			if a.batchActive(pl.ID) {
 				hint := "选择歌曲，完成后在下方选择下载、喜欢、下一首播放或加入队列"
-				if pl.SpecialType == 5 {
+				if a.ordering(pl.ID) {
+					hint = "拖动歌曲调整顺序，松手即保存"
+				} else if pl.SpecialType == 5 {
 					hint = "选择歌曲，完成后在下方选择下载、取消喜欢或加入队列"
 				}
 				ui.Text(c, hint).FontSize(12.5).TextColor(p.muted).Margin(10, 0, 0, 0)
@@ -367,6 +369,9 @@ func (a *app) playlistHeader(c *ui.Context, pl *netease.Playlist) {
 						icon, label := iconPlus, "收藏"
 						if saved {
 							icon, label = iconCheck, "已收藏"
+						}
+						if pl.SubscribedCount > 0 {
+							label += " " + count(pl.SubscribedCount)
 						}
 						if a.collectionPill(c.Key("save"), icon, label, saved).Clicked() {
 							a.toggleSaved(*pl)
@@ -587,6 +592,10 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 			pose(index, 4, 5)
 			index.Children(func() {
 				if batch {
+					if a.ordering(pid) {
+						songGrip(c, p, selected)
+						return
+					}
 					a.batchCheck(c, selected)
 					return
 				}
@@ -707,13 +716,7 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 		})
 		if row.Clicked() {
 			a.greyIntent++
-			play := func() {
-				if a.route.page == pageSearch || a.settings.ClickAdds {
-					a.pl.PlayNow(*tr)
-				} else {
-					a.playPlaylistQueue(a.playlistsForCurrentRoute(), tracks, i)
-				}
-			}
+			play := func() { a.playPicked(tracks, i) }
 			switch {
 			case batch:
 				a.toggleBatch(rowID)
@@ -723,6 +726,12 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 				a.playGrey(tr, play)
 			}
 		}
+	}
+	// In order mode only, MyGo owns the drag gesture, drop indicator and edge scrolling.
+	a.trackList.Reorder, a.trackList.Fixed = nil, nil
+	if own := a.orderable(tracks); own != nil && a.ordering(own.ID) && !grid && len(groups) == 0 {
+		a.trackList.Fixed = func(row int) bool { return row == 0 || row > len(tracks) }
+		a.trackList.Reorder = func(indices []int, to int) { a.dropPlaylistRows(own.ID, tracks, indices, to) }
 	}
 	list := ui.List(c.Key(a.route), &a.trackList, rows, func(i int) {
 		if i == 0 {

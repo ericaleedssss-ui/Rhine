@@ -226,6 +226,8 @@ func (a *app) podcastPage(c *ui.Context) {
 					if pillButton(c.Key("subscribe"), icon, label, p.hover.Over(p.bg), p.text).Clicked() {
 						a.toggleSubscribe(d)
 					}
+					a.collectionCommentButton(c, "播客评论", pod.CommentCount, netease.PodcastThread(pod.ID), pod.Name, 0)
+					a.collectionShareButton(c, pod.URL(), pod.ShareCount)
 				})
 			})
 		})

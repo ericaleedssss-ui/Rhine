@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/accountscope"
+	"netease-music-mygo/internal/discord"
 	"netease-music-mygo/internal/download"
 	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/player"
@@ -61,6 +62,12 @@ type pageVisit struct {
 // app is the state both windows show. Everything in it is read and changed
 // on the main thread: by the views, and by goroutines through post.
 type app struct {
+	presence           *discord.Client
+	presenceID         string
+	settingsDrawn      bool
+	hearts             []madeHeart
+	orderEdits         map[int64]*orderEdit
+	orderRevision      uint64
 	automation         *automationServer
 	songRecognition    recognitionView
 	recognized         recognizedSongs
@@ -495,6 +502,7 @@ func Run() error {
 			a.toast = message + "，已跳过"
 		}
 		a.pl.Changed = func() {
+			a.syncPresence()
 			a.syncTrayIcon()
 			a.noteQueueSource()
 			a.keepSession()
@@ -653,6 +661,7 @@ func Run() error {
 	})
 	// Windows session termination reaches OnQuit without OnBeforeQuit.
 	mygo.App.OnQuit(func() {
+		a.closePresence()
 		close(updateChecksDone)
 		a.cancelSongRecognition()
 		a.stopAutomation()
