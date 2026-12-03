@@ -62,6 +62,12 @@ type pageVisit struct {
 // app is the state both windows show. Everything in it is read and changed
 // on the main thread: by the views, and by goroutines through post.
 type app struct {
+	dialogsUp          int
+	together           togetherState
+	resume             resumeState
+	homeModulesOpen    bool
+	homeDrawer         bool
+	homeSort           sideSort
 	presence           *discord.Client
 	presenceID         string
 	settingsDrawn      bool
@@ -392,6 +398,10 @@ func (a *app) redraw() {
 	if a.miniWin != nil {
 		a.miniWin.Invalidate()
 	}
+	if a.more.miniMore.win != nil {
+		// Its queue lights the song playing.
+		a.more.miniMore.win.Invalidate()
+	}
 }
 
 // shotHook, when set, drives the app to check its design.
@@ -492,6 +502,9 @@ func Run() error {
 			a.commitWeekProgress()
 			a.finishHomeListen(t, ended)
 			a.remember(t, played, ended)
+			if ended {
+				a.together.natural = true
+			}
 		}
 		a.pl.SongStopped = func() {
 			a.sleepMinutes = 0
@@ -503,6 +516,8 @@ func Run() error {
 		}
 		a.pl.Changed = func() {
 			a.syncPresence()
+			a.togetherNoteLocal()
+			a.followResume()
 			a.syncTrayIcon()
 			a.noteQueueSource()
 			a.keepSession()
@@ -647,6 +662,8 @@ func Run() error {
 		a.flushVolumeSave()
 		a.settings.save()
 		a.saveSession()
+		a.noteSpot()
+		a.saveResume()
 		if write := a.transcriptWrite(); write != nil {
 			write()
 		}
@@ -661,6 +678,7 @@ func Run() error {
 	})
 	// Windows session termination reaches OnQuit without OnBeforeQuit.
 	mygo.App.OnQuit(func() {
+		a.togetherCloseAccount()
 		a.closePresence()
 		close(updateChecksDone)
 		a.cancelSongRecognition()

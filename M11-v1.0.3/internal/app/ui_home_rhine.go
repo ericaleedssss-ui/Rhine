@@ -1441,6 +1441,8 @@ func (a *app) rhineHomePlaylists(c *ui.Context, width float32, cols int, u float
 	title, top := "今日为你推荐", 34*u
 	if a.profile == nil {
 		title, top = "推荐歌单", 54*u
+	} else if !a.settings.homeDefault() {
+		title = "推荐歌单"
 	}
 	ui.Column(c.Key("curated")).Margin(top, 0, 0, 0).Gap(20 * u).Children(func() {
 		a.rhineHomeHeading(c, title, "", u)

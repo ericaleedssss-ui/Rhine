@@ -172,13 +172,13 @@ func (a *app) nowPlayingView(c *ui.Context) {
 	tr := pl.Current()
 	a.listeningSync(c, tr)
 	if a.npPane == paneComments && a.more.scoreComments == nil {
-		a.npComments, a.npPane = true, a.lyricsPaneChosen()
+		a.openNpComments()
 		if tr.ProgramID != 0 {
 			a.npPane = paneProgram
 		}
 	}
 	w, h := c.Size()
-	a.npDrawer = a.paneProgress(c, "np-comments-drawer", a.npComments && commentable(tr) && a.more.scoreComments == nil)
+	a.npDrawer = a.paneProgress(c, "np-comments-drawer", a.npCommentsOut() && commentable(tr) && a.more.scoreComments == nil)
 	art := a.art.get(netease.Sized(tr.Album.PicURL, 600), true)
 	shown := a.npArt
 	tint := ui.RGB(120, 120, 130)
@@ -418,6 +418,9 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 				}
 				var infoEl ui.Element
 				actions := func(size float32) {
+					if a.inTogether() {
+						a.togetherAvatars(c.Key("together"), size+4, white, a.pal.bg)
+					}
 					a.likeCountButton(c.Key("like"), tr, size, white.Alpha(0.7))
 					a.commentCountButton(c.Key("comment-count"), tr, size, white.Alpha(0.7))
 					a.dislikeButton(c, tr, size, white.Alpha(0.7))

@@ -61,7 +61,11 @@ func (a *app) homePage(c *ui.Context) {
 			}
 			a.underTop = a.headGone > .5
 			defer a.endMark(c)
-			banner := a.rhineHomeLead(c, inner, u)
+			var banner ui.Element
+			custom := a.profile != nil && !a.settings.homeDefault() && a.homeSections.admission.front == nil
+			if !custom {
+				banner = a.rhineHomeLead(c, inner, u)
+			}
 			if a.profile != nil {
 				admission := &a.homeSections.admission
 				gap, alpha := float32(22)*u, float32(1)
@@ -85,7 +89,13 @@ func (a *app) homePage(c *ui.Context) {
 					}
 				})
 				a.rhineHomeRecent(c, cols, u)
-				a.rhineHomePlaylists(c, inner, cols, u)
+				a.homeModulesBookmark(c)
+				if custom {
+					a.customHomeModules(c, inner, cols, u)
+				} else {
+					a.homeRecommendationFold(c, cols)
+					a.rhineHomePlaylists(c, inner, cols, u)
+				}
 			} else {
 				a.rhineGuestScore(c.Key("weekly-sample"), inner, u, func() {
 					banner.Focus()
@@ -358,8 +368,17 @@ func (a *app) playlistHeader(c *ui.Context, pl *netease.Playlist) {
 				ui.Text(c, hint).FontSize(12.5).TextColor(p.muted).Margin(10, 0, 0, 0)
 			} else {
 				ui.Row(c).Gap(10).Margin(10, 0, 0, 0).Children(func() {
-					if pillButton(c.Key("play"), iconPlay, "播放", p.accent, p.onAccent).Clicked() {
-						a.playPlaylist(pl, false)
+					i, at, resume := a.resumeAt(pl)
+					label := "播放"
+					if resume {
+						label = "继续播放"
+					}
+					if pillButton(c.Key("play"), iconPlay, label, p.accent, p.onAccent).Clicked() {
+						if resume {
+							a.resumeList(pl, i, at)
+						} else {
+							a.playPlaylist(pl, false)
+						}
 					}
 					if a.collectionAction(c.Key("shuffle"), iconShuffle, "随机播放", false).Clicked() {
 						a.playPlaylist(pl, true)
@@ -629,7 +648,12 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 				if len(tr.Alias) > 0 {
 					spans = append(spans, ui.Span{Text: "（" + tr.Alias[0] + "）", Color: p.faint})
 				}
-				ui.RichText(c, spans...).FontSize(14).SingleLine()
+				ui.Row(c.Key("title-line")).AlignItems(ui.Center).Children(func() {
+					ui.RichText(c, spans...).Grow(1).MinWidth(0).FontSize(14).SingleLine()
+					if !batch && rowActsFit(w-reserve) && (hovered || a.rowActsHeld(tr)) {
+						a.rowActs(c, row, tr, pid, true)
+					}
+				})
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					if tr.Explicit() {
 						explicitBadge(c, p.muted, p.bg, 13)

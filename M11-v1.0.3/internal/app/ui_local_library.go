@@ -220,17 +220,20 @@ func (a *app) localLibraryPage(c *ui.Context) {
 	lib, p := &a.localLibrary, a.pal
 	if root := a.selectedLocalRoot(); root != nil {
 		a.toolRows(c, root.Tracks, true, func(c *ui.Context) {
-			a.heading(c, filepath.Base(root.Path), "本地音乐")
-			ui.Row(c).Gap(10).Margin(0, 0, 16, 0).Children(func() {
-				if ui.Button(c.Key("back"), "返回文件夹").Clicked() {
-					lib.selected = ""
-				}
-				if pillButton(c.Key("play"), iconPlay, "播放文件夹", p.accent, p.onAccent).Disabled(len(root.Tracks) == 0).Clicked() {
-					a.playList(root.Tracks, false)
-				}
-				if ui.Button(c.Key("original"), "打开文件夹").Clicked() {
-					a.revealLocalFolder(root.Path)
-				}
+			covers := listCovers(root.Tracks)
+			cover := ""
+			if len(covers) > 0 {
+				cover = covers[0]
+			}
+			a.listHeader(c, listHead{kind: "本地", title: filepath.Base(root.Path), meta: fmt.Sprintf("%d 首 · %s", len(root.Tracks), root.Path), cover: cover, covers: covers, tracks: root.Tracks,
+				buttons: func(c *ui.Context, _ bool) {
+					if a.collectionAction(c.Key("back"), iconBack, "返回文件夹", false).Clicked() {
+						lib.selected = ""
+					}
+					if a.collectionAction(c.Key("original"), iconFolder, "打开文件夹", false).Clicked() {
+						a.revealLocalFolder(root.Path)
+					}
+				},
 			})
 		})
 		return

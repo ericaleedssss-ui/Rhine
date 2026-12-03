@@ -310,3 +310,24 @@ func (a *app) pauseKeys(on bool) {
 	}
 	a.registeredKeys = nil
 }
+
+const seekStep = 5 * time.Second
+
+func (a *app) seekBy(delta time.Duration) {
+	if a.pl.Current() == nil {
+		return
+	}
+	duration := a.pl.Duration()
+	if duration <= 0 {
+		return
+	}
+	a.pl.Seek(max(0, min(a.pl.Position()+delta, duration-time.Second)))
+}
+
+func (a *app) seekKeys(c *ui.Context) {
+	if a.menu.open || a.dialogsUp > 0 || a.settingsOpen {
+		return
+	}
+	c.OnShortcut(0, ui.KeyLeft, func() { a.seekBy(-seekStep) })
+	c.OnShortcut(0, ui.KeyRight, func() { a.seekBy(seekStep) })
+}

@@ -7,6 +7,8 @@ import (
 )
 
 type moreState struct {
+	rowActs    int64
+	miniMore   miniMore
 	intro      introState
 	switchedAt time.Time
 	gridCols   int

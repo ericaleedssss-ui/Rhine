@@ -16,12 +16,13 @@ type homeSection[T any] struct {
 }
 
 type homeSectionState struct {
-	guestScoreAt time.Time
-	admission    homeAdmission
-	dailyLoading bool
-	dailyErr     string
-	modes        homeSection[netease.HomeRecommendation]
-	radarDay     string
+	recommendationsOpen bool
+	guestScoreAt        time.Time
+	admission           homeAdmission
+	dailyLoading        bool
+	dailyErr            string
+	modes               homeSection[netease.HomeRecommendation]
+	radarDay            string
 
 	discoveryPlayback                            discoveryPlaybackState
 	radarSwitchAt, radarEntered                  time.Time

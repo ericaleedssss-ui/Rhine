@@ -19,6 +19,9 @@
 
 ### Cloudy 1.4.5 适配入口
 
+- 一起听入口在 `ui_listening.go:listeningPane`、`ui_songmenu.go:togetherAction` 和播放控件头像。`together.go` 持有房间、账号取消和播放器同步，`internal/together` 管状态机，`internal/netease:SnapshotTogether` 按登录快照发请求。进度条水滴在 `ui_together_drops.go` 的局部 Painter。用各层的 `together*_test.go` 做离线验证，手机网易云互通需要独立实测。
+- 歌曲右键和行内快捷操作见 `ui_songmenu.go`、`ui_row_actions.go`、`ui_pane.go:songMenu`。只在歌曲菜单启用搜索布局，测试见 `songmenu_test.go`、`row_actions_test.go`。歌单续播由 `home_recent_playlists.go:playPlaylistQueue` 标记来源，`resume.go` 按账号保存进度。
+- 首页模块自定义和书签浮层在 `home_custom.go`，默认布局走原来的 `rhineHomeLead`。迷你窗口设置见 `mini_more.go`，锁定和尺寸限制在 `ui_float.go:placeMini/miniView`。
 - Windows 音频：`outputs.go`/`settingsPlaybackPage` → `internal/player` → 本仓 `mygo-v1.0.0-brand/audio` 的 WASAPI 独占与共享回退；`OutputFormat` 是设备实际格式，不以请求值代替。更换采样率、默认设备、被占用与蓝牙回退需实机测试。
 - 桌面歌词边缘与拖动：`desk_edge.go` 求歌词与工具条位置；`ui_float.go` 与 `desk_watch.go` 接入现有独立窗口。继续用 `DeskX/DeskY` 存歌词锚点，不以工具条位置替代。详情歌词淡化仍在 `ui_lyrics_timed.go`。
 - 点歌、调整歌单：`ui_playlist.go:playPicked/queueShown` 保留来源与行内搜索队列；`playlist_order.go` 接 MyGo 列表拖放，写入用 `internal/netease` 的账号快照。收藏与评论继续走 `ui_social.go` 及现有杂志式侧栏，未替换成上游抽屉。

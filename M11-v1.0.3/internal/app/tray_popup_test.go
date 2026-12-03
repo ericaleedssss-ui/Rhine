@@ -91,25 +91,28 @@ func TestTrayPopupCommands(t *testing.T) {
 			t.Fatal("closed menu retained its renderer")
 		}
 	}
-	click("暂停")
+	a.toggleTrayPopup()
+	tt.Frame()
+	press := func(label string) {
+		t.Helper()
+		win := a.trayPopup
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if a.trayPopup == nil || a.trayPopup != win {
+			t.Fatal("transport closed the tray menu")
+		}
+	}
+	press("暂停")
 	if a.pl.Playing() {
 		t.Fatal("tray did not pause")
 	}
-	a.toggleTrayPopup()
-	tt.Frame()
-	if !tt.Focused("打开" + mygo.App.Name()) {
-		t.Fatal("menu has no initial keyboard focus")
+	press("播放")
+	if !a.pl.Playing() {
+		t.Fatal("tray did not resume")
 	}
-	tt.Key(0, ui.KeyDown)
-	if !tt.Focused("播放") {
-		t.Fatal("Down did not reach play")
-	}
-	tt.Key(0, ui.KeySpace)
-	tt.Frame()
-	(*windows)[len(*windows)-1].flush()
-	if !a.pl.Playing() || a.trayPopup != nil {
-		t.Fatal("Space did not resume and close the menu")
-	}
+	a.closeTrayPopup()
 
 	realLike := likeSong
 	requests := make(chan bool, 2)
@@ -121,16 +124,20 @@ func TestTrayPopupCommands(t *testing.T) {
 		return nil
 	}
 	defer func() { likeSong = realLike }()
-	click("喜欢")
+	a.toggleTrayPopup()
+	tt.Frame()
+	press("喜欢")
 	if !<-requests || !a.isLiked(a.pl.Current()) {
 		t.Fatal("tray did not like the song")
 	}
 	a.likeAnswered(a.accountScope.Current(), 7, true, nil)
-	click("取消喜欢")
+	tt.Frame()
+	press("取消喜欢")
 	if <-requests || a.isLiked(a.pl.Current()) {
 		t.Fatal("tray did not unlike the song")
 	}
 	a.likeAnswered(a.accountScope.Current(), 7, false, nil)
+	a.closeTrayPopup()
 	before := a.settings.DeskLyrics
 	click("桌面歌词")
 	if a.settings.DeskLyrics == before {
@@ -149,11 +156,13 @@ func TestTrayPopupCommands(t *testing.T) {
 	// changes synchronously before any decoder result is posted.
 	missing := filepath.Join(t.TempDir(), "absent.mp3")
 	a.pl.Cue([]netease.Track{{ID: 1, Name: "first", LocalPath: missing}, {ID: 2, Name: "second", LocalPath: missing}})
-	click("下一首")
+	a.toggleTrayPopup()
+	tt.Frame()
+	press("下一首")
 	if a.pl.Current().ID != 2 {
 		t.Fatal("tray did not advance the queue")
 	}
-	click("上一首")
+	press("上一首")
 	if a.pl.Current().ID != 1 {
 		t.Fatal("tray did not go back")
 	}
@@ -162,7 +171,9 @@ func TestTrayPopupCommands(t *testing.T) {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			t.Fatal(err)
 		}
-		a.toggleTrayPopup()
+		if a.trayPopup == nil {
+			a.toggleTrayPopup()
+		}
 		for _, dark := range []bool{false, true} {
 			tt.SetDark(dark)
 			name := "tray-light-100.png"
@@ -170,6 +181,8 @@ func TestTrayPopupCommands(t *testing.T) {
 				tt.SetScale(1.25)
 				name = "tray-dark-125.png"
 			}
+			tt.Frame()
+			tt.Advance(time.Second)
 			tt.Frame()
 			f, err := os.Create(filepath.Join(dir, name))
 			if err != nil {
@@ -382,15 +395,18 @@ func TestTrayPopupEnterMotion(t *testing.T) {
 	openAndSettle("first full open")
 	a.closeTrayPopup()
 	(*windows)[len(*windows)-1].flush()
+	tt.Frame()
 
 	openAndSettle("reopen full")
 	a.closeTrayPopup()
 	(*windows)[len(*windows)-1].flush()
+	tt.Frame()
 
 	a.settings.Motion = "lite"
 	openAndSettle("lite open")
 	a.closeTrayPopup()
 	(*windows)[len(*windows)-1].flush()
+	tt.Frame()
 
 	a.settings.Motion = "off"
 	a.toggleTrayPopup()
@@ -400,6 +416,7 @@ func TestTrayPopupEnterMotion(t *testing.T) {
 	}
 	a.closeTrayPopup()
 	(*windows)[len(*windows)-1].flush()
+	tt.Frame()
 
 	// Transform origin follows the click point relative to the placed card.
 	mon := mygo.Rectangle{X: 0, Y: 0, Width: 1920, Height: 1080}

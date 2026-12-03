@@ -474,7 +474,10 @@ func (a *app) listeningPane(c *ui.Context, tr *netease.Track) {
 					}
 				}
 			}
-			ui.Text(c, "「一起听」权限 ›").FontSize(13).Padding(6, 14).Radius(14).Background(white.Alpha(.08)).Opacity(.45).Tooltip("尚未接通")
+			if b := pillButton(c.Key("together-entry"), iconTogether, "一起听", white.Alpha(.10), white); b.Clicked() && !s.closing {
+				a.rememberDialogTrigger(b)
+				a.openTogether(a.pl.Current())
+			}
 		})
 	})
 	if !s.suspended && !reduced && (len(s.nodes) > 0 || elapsed < 2300*time.Millisecond || s.closing || s.batchPending) {

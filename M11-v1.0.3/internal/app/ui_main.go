@@ -16,6 +16,7 @@ import (
 const sidebarWidth = 232
 
 func (a *app) view(c *ui.Context) {
+	a.dialogsUp = 0
 	a.mk.frame++
 	if !a.nowPlaying {
 		a.npComments, a.npDrawer = false, 0
@@ -140,6 +141,8 @@ func (a *app) view(c *ui.Context) {
 	a.effectsDialog(c)
 	a.menuOverlay(c)
 	a.lyricDownloadDialog(c)
+	a.togetherDialog(c)
+	a.homeModulesDialog(c)
 	a.downloadQueueDialog(c)
 	a.uploadQueueDialog(c)
 	a.paneToasts(c)
@@ -148,7 +151,7 @@ func (a *app) view(c *ui.Context) {
 	editing := false
 	for _, field := range []ui.Handle{
 		a.searchBox, a.filterBox, a.downloadBox, a.mineView.box, a.settingsSearchBox, a.fontPick.box,
-		a.dm.searchBox, a.dm.composer,
+		a.dm.searchBox, a.dm.composer, a.together.linkBox,
 	} {
 		if c.Focused(field) && c.Resolve(field).Valid() {
 			editing = true
@@ -164,6 +167,7 @@ func (a *app) view(c *ui.Context) {
 		// And where nothing has the focus, as once Now Playing covers the
 		// button that had it.
 		c.OnShortcut(0, ui.KeySpace, a.pl.TogglePlay)
+		a.seekKeys(c)
 	}
 	if a.toast != "" {
 		if a.toastAs != "" {

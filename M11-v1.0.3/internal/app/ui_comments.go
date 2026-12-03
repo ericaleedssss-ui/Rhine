@@ -19,20 +19,31 @@ var (
 // commentState is the comments of the song or episode Now Playing shows:
 // the hot ones, and the latest, loaded a page at a time as they scroll.
 type commentState struct {
-	track   int64
-	thread  string // whose comments they are, as NetEase names it
-	hot     []netease.Comment
-	latest  []netease.Comment
-	total   int
-	more    bool
-	loaded  bool
-	loading bool
-	err     string
-	scroll  ui.ScrollState
+	track     int64
+	thread    string // whose comments they are, as NetEase names it
+	hot       []netease.Comment
+	latest    []netease.Comment
+	total     int
+	more      bool
+	loaded    bool
+	loading   bool
+	err       string
+	scroll    ui.ScrollState
+	scrollNew ui.ScrollState
+	newest    bool
 }
 
 // commentPage is how many comments a page loads.
 const commentPage = 30
+
+func (cs *commentState) showsNewest() bool { return cs.newest || cs.loaded && len(cs.hot) == 0 }
+func (cs *commentState) choosable() bool   { return len(cs.hot) > 0 }
+
+func (a *app) npCommentsOut() bool { return a.npComments && a.npPane == paneLyrics }
+
+func (a *app) openNpComments() {
+	a.npPane, a.npComments = paneLyrics, true
+}
 
 // commentsFor makes the comments those of tr, loading their first page
 // once it changed: Now Playing does it as it shows, for the count on the
@@ -201,19 +212,44 @@ func (a *app) commentsPane(c *ui.Context, tr *netease.Track) {
 		return
 	}
 	now := c.Now()
-	scroll := ui.Scroll(c.Key("comments")).Grow(1).TrackScroll(&cs.scroll).Padding(4, 8, 48, 0)
+	split := a.more.scoreComments == nil && a.nowPlaying && a.npPane == paneLyrics && cs.choosable()
+	if split {
+		ui.Row(c.Key("comment-view")).Gap(8).Padding(0, 8, 4, 8).Children(func() {
+			for i, label := range []string{"精彩", "最新"} {
+				selected := cs.newest == (i == 1)
+				ink := a.commentInk()
+				bg := ink.Alpha(0)
+				if selected {
+					bg = ink.Alpha(0.13)
+				}
+				if pillButton(c.Key(label), nil, label, bg, ink).Clicked() {
+					cs.newest = i == 1
+				}
+			}
+		})
+	}
+	key, position := "comments", &cs.scroll
+	if split && cs.showsNewest() {
+		key, position = "comments-new", &cs.scrollNew
+	}
+	scroll := ui.Scroll(c.Key(key)).Grow(1).TrackScroll(position).Padding(4, 8, 48, 0)
 	var end ui.Rect
 	scroll.Children(func() {
 		ui.Column(c).Gap(2).Children(func() {
 			// Deletion can replace both slices while building a comment row.
 			hot, latest := cs.hot, cs.latest
-			if len(hot) > 0 {
+			if len(hot) > 0 && (!split || !cs.newest) {
 				commentHeading(c, "精彩评论")
 				for i := range hot {
 					a.commentRow(c.Key(commentKey{true, hot[i].ID}), &hot[i], now, cs, d)
 				}
 			}
-			commentHeading(c, "最新评论 "+count(cs.total))
+			if split && !cs.newest {
+				return
+			}
+			if !split {
+				commentHeading(c, "最新评论 "+count(cs.total))
+			}
 			for i := range latest {
 				a.commentRow(c.Key(commentKey{false, latest[i].ID}), &latest[i], now, cs, d)
 			}

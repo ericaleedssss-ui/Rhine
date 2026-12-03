@@ -483,6 +483,7 @@ func (a *app) settingsAppearancePage(k *settingsKit) {
 func (a *app) settingsHomePage(k *settingsKit) {
 	s := &a.settings
 	a.headerNavSettings(k)
+	a.homeSettings(k)
 	const sidebarAllDesc = "开启后可在侧栏滚动浏览全部歌单和专辑。关闭时按窗口高度显示预览。"
 	k.group("收藏侧栏", func() {
 		k.row("列出全部歌单", sidebarAllDesc, func() {

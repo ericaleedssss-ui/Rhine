@@ -183,6 +183,6 @@ func (a *app) hotCard(c *ui.Context, dim, size float32, place func(ui.Element)) 
 		})
 	})
 	if card.Clicked() {
-		a.npComments = true
+		a.openNpComments()
 	}
 }

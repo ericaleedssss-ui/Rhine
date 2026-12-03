@@ -14,15 +14,20 @@ import (
 // settings are the listener's choices, kept in settings.json in the user
 // data directory.
 type settings struct {
-	DiscordPresence          bool   `json:"discordPresence,omitempty"`
-	DiscordAppID             string `json:"discordAppId,omitempty"`
-	ClickAdds                bool   `json:"clickAdds,omitempty"`
-	MediaCover               int    `json:"mediaCover,omitempty"`
-	BarDocked                bool   `json:"barDocked,omitempty"`
-	IgnoreSystemTransparency bool   `json:"ignoreSystemTransparency,omitempty"`
-	MenuPlain                bool   `json:"menuPlain,omitempty"`
-	DialogPlain              bool   `json:"dialogPlain,omitempty"`
-	AnalysisPlain            bool   `json:"analysisPlain,omitempty"`
+	HomeOrder                []string `json:"homeOrder,omitempty"`
+	HomeHidden               []string `json:"homeHidden,omitempty"`
+	MiniLocked               bool     `json:"miniLocked,omitempty"`
+	MiniStill                bool     `json:"miniStill,omitempty"`
+	MiniUnpinned             bool     `json:"miniUnpinned,omitempty"`
+	DiscordPresence          bool     `json:"discordPresence,omitempty"`
+	DiscordAppID             string   `json:"discordAppId,omitempty"`
+	ClickAdds                bool     `json:"clickAdds,omitempty"`
+	MediaCover               int      `json:"mediaCover,omitempty"`
+	BarDocked                bool     `json:"barDocked,omitempty"`
+	IgnoreSystemTransparency bool     `json:"ignoreSystemTransparency,omitempty"`
+	MenuPlain                bool     `json:"menuPlain,omitempty"`
+	DialogPlain              bool     `json:"dialogPlain,omitempty"`
+	AnalysisPlain            bool     `json:"analysisPlain,omitempty"`
 
 	AlbumGrid          bool    `json:"albumGrid,omitempty"`
 	DailyCoverColor    bool    `json:"dailyCoverColor"`

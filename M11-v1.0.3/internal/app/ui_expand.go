@@ -251,6 +251,9 @@ func (a *app) paneMotion(panel ui.Element) {
 // by its color, dim at most, not its opacity: that would take the panel with
 // it, whose glass would see nothing through it until the last frame.
 func (a *app) dialog(c *ui.Context, key string, dim float32, open *bool, fn func(panel ui.Element)) {
+	if *open {
+		a.dialogsUp++
+	}
 	a.dialogProgress(c, key, dim, open, func(panel ui.Element, _ float32, _ bool) { fn(panel) })
 }
 

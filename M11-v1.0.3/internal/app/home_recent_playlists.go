@@ -70,6 +70,7 @@ func (a *app) playPlaylistQueue(pl *netease.Playlist, tracks []netease.Track, st
 	if pl != nil && slices.ContainsFunc(tracks, func(t netease.Track) bool { return t.Playable() }) {
 		a.rememberPlaylist(pl, time.Now())
 	}
+	a.markResumeSource(pl, tracks)
 	a.pl.PlayQueue(tracks, start)
 }
 

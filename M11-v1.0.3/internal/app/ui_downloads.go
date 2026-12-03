@@ -54,8 +54,8 @@ func (a *app) downloadCovers() []string {
 	return urls
 }
 
-// downloadsHeader is the page as a playlist is: its newest cover, what it
-// says, where it is kept, and what plays or reads it.
+// downloadsHeader is the page as a playlist is (listHeader): its newest
+// cover, what it says, and what plays, shows or reads it.
 func (a *app) downloadsHeader(c *ui.Context) {
 	p := a.pal
 	tracks := a.downloadTracks()
@@ -91,11 +91,7 @@ func (a *app) downloadsHeader(c *ui.Context) {
 						a.openDownloadFolder()
 					}
 					count := a.downloadQueueCount() + len(a.downloadFailed)
-					queueLabel := "下载队列"
-					if count > 0 {
-						queueLabel = fmt.Sprintf("下载队列 %d", count)
-					}
-					if pillButton(c.Key("queue"), iconQueue, queueLabel, p.hover.Over(p.bg), p.text).Clicked() {
+					if a.listQueueButton(c.Key("queue"), "下载队列", count).Clicked() {
 						a.openDownloadQueue()
 					}
 					// What is done seldom, as a playlist keeps its own: the

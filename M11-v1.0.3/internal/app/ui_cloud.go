@@ -98,41 +98,27 @@ func (a *app) cloudPage(c *ui.Context) {
 	}
 	tracks := s.drive.Songs
 	header := func(c *ui.Context) {
-		p := a.pal
-		a.heading(c, "我的音乐云盘", cloudUsage(s.drive))
-		if s.err != "" {
-			ui.Text(c, s.err).FontSize(12).TextColor(p.muted).Margin(0, 0, 8, 0)
+		covers := listCovers(tracks)
+		cover := ""
+		if len(covers) > 0 {
+			cover = covers[0]
 		}
-		ui.Row(c).Wrap().GapX(10).GapY(8).Margin(0, 0, 18, 0).Children(func() {
-			if len(tracks) > 0 {
-				if pillButton(c.Key("play"), iconPlay, "播放全部", p.accent, p.onAccent).Clicked() {
-					a.playList(tracks, false)
+		a.listHeader(c, listHead{kind: "云盘", title: "我的音乐云盘", meta: cloudUsage(s.drive), warn: s.err, cover: cover, covers: covers, tracks: tracks,
+			buttons: func(c *ui.Context, _ bool) {
+				if a.collectionAction(c.Key("upload"), iconUpload, "上传音乐", false).Clicked() {
+					a.pickUploads()
 				}
-				if pillButton(c.Key("shuffle"), iconShuffle, "随机播放", p.hover.Over(p.bg), p.text).Clicked() {
-					a.playList(tracks, true)
-				}
-			}
-			if pillButton(c.Key("upload"), iconUpload, "上传音乐", p.hover.Over(p.bg), p.text).Clicked() {
-				a.pickUploads()
-			}
-			queueLabel := "上传列表"
-			if n := a.uploadQueueCount(); n > 0 {
-				queueLabel = fmt.Sprintf("上传列表 %d", n)
+				queueLabel := "上传列表"
 				if q := &a.up.queue; q.running != nil && q.size > 0 && q.done > 0 {
-					queueLabel += fmt.Sprintf(" · %d%%", q.done*100/q.size)
+					queueLabel = fmt.Sprintf("上传中 %d%%", q.done*100/q.size)
 				}
-			}
-			if pillButton(c.Key("uploads"), iconQueue, queueLabel, p.hover.Over(p.bg), p.text).Clicked() {
-				a.openUploadQueue()
-			}
-			a.batchEntry(c)
-			label := "刷新"
-			if s.loading {
-				label = "正在刷新…"
-			}
-			if pillButton(c.Key("reload"), iconReload, label, p.hover.Over(p.bg), p.text).Clicked() {
-				a.loadCloud(true)
-			}
+				if a.listQueueButton(c.Key("uploads"), queueLabel, a.uploadQueueCount()).Clicked() {
+					a.openUploadQueue()
+				}
+				a.batchEntry(c)
+			}, more: func() [][]menuAction {
+				return [][]menuAction{{{label: "刷新", icon: iconReload, do: func() { a.loadCloud(true) }}}}
+			},
 		})
 	}
 	if len(tracks) == 0 {

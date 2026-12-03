@@ -77,6 +77,12 @@ func (a *app) npScrubber(c *ui.Context, st *scrubState, track, fill ui.Color, he
 		}
 		y := r.Y + (r.H-thick)/2
 		head, cy := r.X+r.W*frac, r.Y+r.H/2
+		drops := false
+		if st == &a.npScrub && !st.active && !pressed {
+			head, drops = a.stepTogetherDrops(p, st, r, head, dur)
+		} else {
+			st.drops.set = false
+		}
 		p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: thick}, track, thick/2)
 		// What has downloaded, a shade lighter.
 		if got, ok := pl.Downloaded(); ok && float32(got) < 1 {
@@ -93,7 +99,9 @@ func (a *app) npScrubber(c *ui.Context, st *scrubState, track, fill ui.Color, he
 		} else {
 			p.Fill(played, fill, thick/2)
 		}
-		if st.lens && knob > 0.01 {
+		if drops {
+			a.drawTogetherDrops(p, st, r, cy, fill, knob)
+		} else if st.lens && knob > 0.01 {
 			w, h := 30*knob, 18*knob
 			k := ui.Rect{X: head - w/2, Y: cy - h/2, W: w, H: h}
 			p.Fill(k, white, h/2)

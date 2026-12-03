@@ -107,6 +107,12 @@ func TestSongMenuOnRightClick(t *testing.T) {
 			t.Fatalf("the menu has no %s: %q", label, tt.Texts())
 		}
 	}
+	// Search in the context menu, not the global search input.
+	tt.Type("复制链接")
+	tt.Frame()
+	if !tt.HasText("复制链接") || tt.HasText("复制歌名") {
+		t.Fatalf("context menu did not filter its actions: %q", tt.Texts())
+	}
 	if err := chooseItem(tt, "复制链接"); err != nil {
 		t.Fatal(err)
 	}

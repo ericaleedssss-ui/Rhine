@@ -48,7 +48,7 @@ func (a *app) trackMenuActions(tr *netease.Track, pid int64, detail bool) [][]me
 		}
 	}
 	groups := [][]menuAction{
-		{next},
+		a.withComments([]menuAction{a.primaryTrackAction(song, next)}, song),
 		{
 			{label: "复制歌名", icon: iconCopy, do: func() { copyText(tr.Name) }},
 			{label: "复制歌名和歌手", icon: iconCopy, do: func() { copyText(tr.Name + " - " + tr.ArtistNames()) }},
@@ -63,12 +63,12 @@ func (a *app) trackMenuActions(tr *netease.Track, pid int64, detail bool) [][]me
 		})
 	}
 	files := []menuAction{save}
-	files = append(files, a.ownLyricsActions(song)...)
-	if detail {
+	if commentable(&song) {
 		files = append(files, menuAction{label: "下载歌词", icon: iconLyrics, do: func() { a.openLyricDownload(song) }})
-		if song.Album.PicURL != "" {
-			files = append(files, a.coverAction(tr))
-		}
+	}
+	files = append(files, a.ownLyricsActions(song)...)
+	if song.Album.PicURL != "" {
+		files = append(files, a.coverAction(tr))
 	}
 	groups = append(groups, files)
 	// Its artists' and album's pages, those NetEase has.
@@ -92,7 +92,7 @@ func (a *app) trackMenuActions(tr *netease.Track, pid int64, detail bool) [][]me
 	if label, do := a.dislikeKind(tr); do != nil {
 		groups = append(groups, []menuAction{{label: label, icon: iconTrash, do: do}})
 	}
-	if a.route.page == pageCloud {
+	if a.route.page == pageCloud && a.cloud.drive != nil {
 		if id, _ := a.cloud.drive.File(song); id > 0 {
 			groups = append(groups, []menuAction{{label: "从云盘删除", icon: iconTrash, do: func() {
 				a.confirmCloudDelete([]netease.Track{song})
@@ -103,6 +103,24 @@ func (a *app) trackMenuActions(tr *netease.Track, pid int64, detail bool) [][]me
 }
 
 // playNext puts tracks right after the song playing, and says so.
+func (a *app) primaryTrackAction(song netease.Track, fallback menuAction) menuAction {
+	if !shareable(&song) {
+		return fallback
+	}
+	return a.togetherAction(song)
+}
+
+func (a *app) togetherAction(song netease.Track) menuAction {
+	label, note := "一起听…", ""
+	if a.inTogether() {
+		label = "一起听"
+		if a.together.room.Connected {
+			note = a.togetherPartnerName()
+		}
+	}
+	return menuAction{label: label, note: note, icon: iconTogether, do: func() { a.openTogether(&song) }}
+}
+
 func (a *app) playNext(tracks []netease.Track) {
 	n := a.pl.PlayNext(tracks)
 	switch {
@@ -153,11 +171,14 @@ func (a *app) songMenuLabeled(c *ui.Context, tr *netease.Track, size float32, co
 	if !a.nowPlaying {
 		accent = []ui.Color{a.pal.accent}
 	}
-	b := iconButton(c, iconMore, size, color, label, accent...)
+	b := iconButton(c, crisp(iconMore), size, color, label, accent...)
 	if b.Clicked() {
 		// The details of what plays, which the sound effects shape too.
 		fx := menuAction{label: "音效", icon: iconWave, note: a.effectsNote(), do: a.openEffects}
 		a.menuBelow(b, a.nowPlaying || a.pal.dark, append([][]menuAction{{fx, a.qualityAction(tr)}}, a.songActions(tr, 0)...), a.songHead(tr))
+		if a.menu.open {
+			a.menu.songMenu = true
+		}
 	}
 	return b
 }
@@ -166,6 +187,9 @@ func (a *app) songMenuLabeled(c *ui.Context, tr *netease.Track, size float32, co
 // on el, what shows it.
 func (a *app) songContext(el ui.Element, tr *netease.Track, pid int64) {
 	a.contextMenu(el, a.nowPlaying, func() [][]menuAction { return a.songActions(tr, pid) }, a.songHead(tr))
+	if a.menu.open && a.menu.sourceID == el.ID() {
+		a.menu.songMenu = true
+	}
 }
 
 func (a *app) npSongMenu(c *ui.Context, tr *netease.Track, size float32, color ui.Color) ui.Element {
@@ -194,9 +218,18 @@ func (a *app) qualityAction(tr *netease.Track) menuAction {
 			note = qualityShort(q.label)
 		}
 		levels = append(levels, menuAction{label: q.label, checked: on, tag: levelNeeds(q.level),
-			locked: a.levelLocked(q.level), do: func() { a.setQuality(q.level) }})
+			locked: a.trackLevelLocked(tr, q.level), do: func() { a.setQuality(q.level) }})
 	}
 	return menuAction{label: "音质", icon: iconHeadset, note: note, sub: [][]menuAction{levels}}
+}
+
+func (a *app) trackLevelLocked(tr *netease.Track, level string) string {
+	if tr != nil && a.cloud.drive != nil {
+		if id, _ := a.cloud.drive.File(*tr); id > 0 {
+			return ""
+		}
+	}
+	return a.levelLocked(level)
 }
 
 func qualityShort(label string) string {
@@ -208,7 +241,7 @@ func (a *app) setQuality(level string) {
 	if level == a.settings.Quality {
 		return
 	}
-	if why := a.levelLocked(level); why != "" {
+	if why := a.trackLevelLocked(a.pl.Current(), level); why != "" {
 		a.say("quality", why)
 		return
 	}

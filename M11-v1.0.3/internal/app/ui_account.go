@@ -80,11 +80,15 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.queueRechecked = time.Time{}
 	a.playlistSquare = playlistSquareState{}
 	a.resetHomeForAccount()
+	a.homeModulesOpen = false
 	a.style = styleState{}
 	a.messages = messageState{}
 	a.resetPrivateMessages()
 	a.collectionSocial = collectionSocialState{}
 	a.playIntent.ResetAccount()
+	a.noteSpot()
+	a.saveResume()
+	a.resume = resumeState{}
 	a.profile = prof
 	a.uploadsFor(prof)
 	if a.listen.syncTimer != nil {
@@ -97,6 +101,8 @@ func (a *app) signedIn(prof *netease.Profile) {
 	// Playback picks up where it was left, once the session that lets
 	// the listener play their songs is back.
 	a.restoreSession()
+	a.togetherSignedIn(prof)
+
 	a.recheckQueue(true)
 	a.restoreDownloadQueue()
 	a.mine, a.saved, a.recPlaylists, a.liked = nil, nil, nil, nil

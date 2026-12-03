@@ -1163,7 +1163,9 @@ func (a *app) placeMini() {
 		a.miniWin.Show()
 	}
 	pos.apply(a.miniWin)
-	a.miniWin.SetAlwaysOnTop(true)
+	a.miniWin.SetAlwaysOnTop(!a.settings.MiniUnpinned)
+	a.miniWin.SetMinimumSize(miniW, miniH)
+	a.miniWin.SetResizable(!a.settings.MiniLocked)
 	if a.morph.win == nil {
 		a.miniWin.SetOpacity(1)
 	}
@@ -1195,6 +1197,7 @@ func (a *app) closeMini() {
 	if a.morph.win != nil {
 		return
 	}
+	a.closeMiniMore()
 	var x, y int
 	if a.miniWin != nil {
 		b := a.miniWin.Bounds()
@@ -1220,7 +1223,13 @@ func (a *app) miniView(c *ui.Context) {
 	pl := a.pl
 	tr := pl.Current()
 	root := ui.Box(c.Key("mini")).Fill().Radius(26).TextColor(white).
-		Background(a.miniSurface()).Border(1, white.Alpha(0.14)).DragWindow()
+		Background(a.miniSurface()).Border(1, white.Alpha(0.14))
+	if !a.settings.MiniLocked {
+		root.DragWindow()
+	}
+	if a.more.miniMore.win == nil {
+		a.seekKeys(c)
+	}
 	over := root.Hovered() && !a.desk.through
 	a.desk.over = over
 	root.Children(func() {
@@ -1239,6 +1248,17 @@ func (a *app) miniView(c *ui.Context) {
 					ink := white.Alpha(0.35)
 					if over {
 						ink = white.Alpha(0.85)
+					}
+					if iconButton(c.Key("mini-settings"), iconSettings, 14, ink, "迷你窗口设置").Size(26, 26).Clicked() {
+						a.toggleMiniMore()
+					}
+					lock, lockLabel := iconUnlock, "锁定迷你窗口"
+					if a.settings.MiniLocked {
+						lock, lockLabel = iconLock, "解锁迷你窗口"
+					}
+					if iconButton(c.Key("mini-lock"), lock, 14, ink, lockLabel).Size(26, 26).Clicked() {
+						a.settings.MiniLocked = !a.settings.MiniLocked
+						a.miniMoreSet()
 					}
 					if iconButton(c.Key("back"), iconExpand, 14, ink, "回到主窗口").Size(26, 26).Clicked() {
 						a.closeMini()
@@ -1282,7 +1302,11 @@ func (a *app) miniCover(c *ui.Context, tr *netease.Track) {
 		if tr == nil {
 			ui.Box(c).Size(miniDisc, miniDisc).Radius(999).Center().Background(white.Alpha(0.08)).Children(func() { mascotView(c, 52) })
 		} else {
-			a.barDisc(c, tr, miniDisc, discSmooth)
+			if !a.miniSpins() {
+				a.coverFill(c, tr.Album.PicURL, miniDisc, miniDisc/2)
+			} else {
+				a.barDisc(c, tr, miniDisc, discSmooth)
+			}
 		}
 		if hovered {
 			ui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Right(0).Radius(999).Center().PassThrough().Background(ui.RGBA(0, 0, 0, .35)).TextColor(white).Children(func() {

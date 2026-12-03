@@ -101,6 +101,7 @@ type paneMenu struct {
 	source      ui.Handle
 	sourceAt    ui.Rect
 	nowPlaying  bool
+	songMenu    bool
 	query       string
 	playerGlass bool
 }
@@ -223,7 +224,7 @@ func (a *app) menuOverlay(c *ui.Context) {
 		m.x, m.y, m.up = r.X, r.Y+r.H+8, r.Y-8
 	}
 	// Rhine: Windows menus use the DWM backdrop provided by MyGo flyouts.
-	if m.open && !fly && !m.nowPlaying && !m.playerGlass && runtime.GOOS == "windows" && a.win != nil && a.settings.glassChoice(glassMenu) == glassFrosted && !a.opaqueGlass {
+	if m.open && !fly && !m.nowPlaying && !m.songMenu && !m.playerGlass && runtime.GOOS == "windows" && a.win != nil && a.settings.glassChoice(glassMenu) == glassFrosted && !a.opaqueGlass {
 		if m.native == nil {
 			_, height := c.Size()
 			a.openAcrylicMenu(m, height)
@@ -241,7 +242,7 @@ func (a *app) menuOverlay(c *ui.Context) {
 	}
 	x, y := min(max(m.x, 8), w-width-8), m.y
 	tall := min(m.height(), max(1, h-16))
-	if m.nowPlaying {
+	if m.nowPlaying || m.songMenu {
 		tall = m.detailHeight(h)
 	}
 	if y+tall > h-8 {
@@ -414,6 +415,10 @@ func (a *app) openAcrylicMenu(m *paneMenu, height float32) {
 }
 
 func (a *app) menuContent(c *ui.Context, m *paneMenu, ink paneInk, height float32) {
+	if m.songMenu {
+		a.npMenuContent(c, m, ink, height)
+		return
+	}
 	if sub := m.sub; sub != nil {
 		if a.menuRow(c.Key("back"), menuAction{label: "返回", title: sub.label, icon: iconBack}, false, ink).Clicked() {
 			m.sub = nil
@@ -448,7 +453,7 @@ func (a *app) menuGroups(c *ui.Context, groups [][]menuAction, ink paneInk) {
 			row := a.menuRow(c, act, act.sub != nil, ink)
 			if row.Clicked() {
 				if act.sub != nil {
-					a.menu.sub = &act
+					a.menu.sub, a.menu.query = &act, ""
 				} else {
 					a.rememberDialogTrigger(row)
 					a.menu.open, a.menu.sub = false, nil
@@ -629,6 +634,9 @@ func (m *paneMenu) listed() [][]menuAction {
 }
 
 func (m *paneMenu) searchable() bool {
+	if m.songMenu && m.sub == nil {
+		return true
+	}
 	n := 0
 	for _, g := range m.listed() {
 		n += len(g)
@@ -677,9 +685,9 @@ func (m *paneMenu) detailHeight(winH float32) float32 {
 		search = menuSearchHeight
 	}
 	if m.sub != nil {
-		return 12 + menuRowHeight + menuLineHeight + search + min(menuRows(m.sub.sub), menuListHeight)
+		return min(max(1, winH-16), 12+menuRowHeight+menuLineHeight+search+min(menuRows(m.sub.sub), menuListHeight))
 	}
-	return m.chrome() + search + min(menuRows(m.groups), m.room(winH))
+	return min(max(1, winH-16), m.chrome()+search+min(menuRows(m.groups), m.room(winH)))
 }
 
 func (m *paneMenu) chrome() float32 {
@@ -695,7 +703,7 @@ func (m *paneMenu) room(winH float32) float32 {
 	if m.searchable() {
 		room -= menuSearchHeight
 	}
-	return max(min(room, menuTallest), 3*menuRowHeight)
+	return max(1, min(room, menuTallest))
 }
 
 func (a *app) menuSearch(c *ui.Context, ink paneInk) {
@@ -728,7 +736,7 @@ func (a *app) npMenuContent(c *ui.Context, m *paneMenu, ink paneInk, h float32) 
 		}
 		menuLine(c.Key("back-line"), ink)
 		a.menuSearch(c, ink)
-		ui.Scroll(c.Key("menu-list")).MaxHeight(menuListHeight).Gap(1).Children(func() { a.menuGroups(c, matching(sub.sub, m.query), ink) })
+		ui.Scroll(c.Key("menu-list")).MaxHeight(min(menuListHeight, max(1, h-12-menuRowHeight-menuLineHeight-menuSearchHeight))).Gap(1).Children(func() { a.menuGroups(c, matching(sub.sub, m.query), ink) })
 		return
 	}
 	if m.head != nil {
@@ -737,7 +745,7 @@ func (a *app) npMenuContent(c *ui.Context, m *paneMenu, ink paneInk, h float32) 
 	}
 	a.menuSearch(c, ink)
 	groups := matching(m.groups, m.query)
-	if room := m.room(h); menuRows(m.groups) > room {
+	if room := max(1, h-m.chrome()-menuSearchHeight); menuRows(m.groups) > room {
 		ui.Scroll(c.Key("menu-groups")).MaxHeight(room).Gap(1).Children(func() { a.menuGroups(c, groups, ink) })
 	} else {
 		a.menuGroups(c, groups, ink)

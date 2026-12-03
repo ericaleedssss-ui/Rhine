@@ -67,6 +67,8 @@ func (a *app) keepSession() {
 	sessionAfter(sessionEvery, func() {
 		a.sessionDue = false
 		a.saveSession()
+		a.noteSpot()
+		a.saveResume()
 		if a.pl.Playing() {
 			a.keepSession()
 		}
@@ -100,6 +102,7 @@ func (a *app) restoreSession() {
 	}
 	a.savedSession = string(b)
 	a.pl.Restore(s)
+	a.restoreResumeList()
 	if s.Radio != "" && a.pl.Current() != nil {
 		a.pl.AttachRadio(s.Radio, a.radioFeed(s.Radio))
 	}

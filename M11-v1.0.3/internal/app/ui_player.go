@@ -15,7 +15,8 @@ import (
 // scrubState is a progress bar's own: the value dragged, while it is, and
 // the levels of the music its smoke follows.
 type scrubState struct {
-	v float64
+	drops togetherDrops
+	v     float64
 	// held is set while the pointer pressed on the bar is down, wherever
 	// it has gone since: Pressed is false off the bar, which is thin.
 	held   bool
@@ -313,7 +314,7 @@ func (a *app) volumeButton(c *ui.Context, color ui.Color) {
 	if !a.nowPlaying {
 		accent = []ui.Color{a.pal.accent}
 	}
-	b := iconButton(c.Key("volume-button"), volumeIcon(a.volume), 16, color, "音量", accent...)
+	b := iconButton(c.Key("volume-button"), crisp(volumeIcon(a.volume)), 16, color, "音量", accent...)
 	h := &a.volumeHover
 	now := c.Now()
 	if b.Clicked() {
@@ -585,13 +586,16 @@ func (a *app) playerBar(c *ui.Context) {
 	pin, reserve := a.sidePinProgress(), a.collectionSideWidth(ww)+sideBodyGap
 	const (
 		toolsGap       = 2
-		toolsWidth     = 6*32 + 5*toolsGap
 		transportWidth = 200
 		infoGap        = 12
 		actionGap      = 4
 		titleSize      = 13.5
 		titleWeight    = 600
 	)
+	toolsWidth := float32(6*32 + 5*toolsGap)
+	if a.inTogether() {
+		toolsWidth += togetherAvatarsWidth(18) + toolsGap
+	}
 	slot := countSlot(16, true)
 	discSize := 48 * unit
 	cover := discSize / 2
@@ -726,26 +730,29 @@ func (a *app) playerBar(c *ui.Context) {
 		})
 
 		ui.Row(c).Grow(1).Basis(0).MinWidth(toolsWidth).Justify(ui.End).AlignItems(ui.Center).Gap(toolsGap).Children(func() {
+			if a.inTogether() {
+				a.togetherAvatars(c.Key("together"), 18, p.text, p.bg)
+			}
 			desk := muted
 			if a.settings.DeskLyrics {
 				desk = p.accent
 			}
-			deskBtn := iconButton(c.Key("desk-lyrics"), iconSubtitles, 16, desk, "桌面歌词", p.accent)
+			deskBtn := iconButton(c.Key("desk-lyrics"), crisp(iconSubtitles), 16, desk, "桌面歌词", p.accent)
 			a.deskBtn = deskBtn.LayoutBounds()
 			if deskBtn.Clicked() {
 				a.toggleDeskLyrics()
 			}
-			if iconButton(c.Key("mini"), iconMiniWin, 16, muted, "迷你窗口", p.accent).Clicked() {
+			if iconButton(c.Key("mini"), crisp(iconMiniWin), 16, muted, "迷你窗口", p.accent).Clicked() {
 				a.showMini()
 			}
 			trans := muted
 			if a.settings.LyricTrans {
 				trans = p.accent
 			}
-			if iconButton(c.Key("lyric-trans"), iconTranslate, 16, trans, "歌词翻译").Clicked() {
+			if iconButton(c.Key("lyric-trans"), crisp(iconTranslate), 16, trans, "歌词翻译").Clicked() {
 				a.toggleLyricTrans()
 			}
-			add := iconButton(c.Key("add-to-playlist"), iconListPlus, 16, muted, "添加当前歌曲到歌单", p.accent).
+			add := iconButton(c.Key("add-to-playlist"), crisp(iconBarAdd), 16, muted, "添加当前歌曲到歌单", p.accent).
 				Disabled(tr == nil || tr.ProgramID != 0 || tr.ID <= 0)
 			if tr != nil && add.Clicked() {
 				a.addToPlaylistMenu(add, tr)

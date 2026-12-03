@@ -139,6 +139,9 @@ func (a *app) sendComment(tr *netease.Track) {
 			}
 			cs.latest = append([]netease.Comment{*cm}, cs.latest...)
 			cs.total++
+			// It shows first of the latest, which come to it.
+			cs.newest = true
+			cs.scrollNew.ScrollTo(0, 0, motionPage)
 		})
 	}()
 }
@@ -250,13 +253,17 @@ func (a *app) commentCountButton(c *ui.Context, tr *netease.Track, size float32,
 	}
 	wrap := ui.Box(c).Width(width).Height(size + 16).AlignItems(ui.Start).Shrink(0)
 	wrap.Children(func() {
-		on := a.npComments || a.npPane == paneComments
+		on := a.npCommentsOut() || a.npPane == paneComments
 		tint := color
 		if on {
 			tint = white
 		}
 		if iconButton(c.Key("comments"), iconComment, size*0.9, tint, "评论").Cursor(ui.CursorPointer).Clicked() {
-			a.npComments = !on
+			if on {
+				a.npComments = false
+			} else {
+				a.openNpComments()
+			}
 		}
 		if n > 0 {
 			ui.Text(c.Key("comment-count"), commentBadge(n)).FontSize(max(10, size*0.46)).FontWeight(700).FontFeatures("tnum").

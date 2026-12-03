@@ -17,7 +17,7 @@ func npDrawerWidth(w float32) float32 {
 }
 
 func (a *app) nowPlayingComments(c *ui.Context, tr *netease.Track, w float32) {
-	open := a.npComments && commentable(tr) && a.more.scoreComments == nil
+	open := a.npCommentsOut() && commentable(tr) && a.more.scoreComments == nil
 	k := a.npDrawer
 	if k == 0 || !commentable(tr) {
 		return
