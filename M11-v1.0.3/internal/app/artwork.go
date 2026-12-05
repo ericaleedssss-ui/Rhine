@@ -219,7 +219,7 @@ func (c *artCache) getArtwork(url string, backdrop, sticker, animate bool) *artw
 
 // artRelease is how long a cover keeps its pixels once loaded: past the
 // frame that first shows it, and the smaller copies it shows from there.
-const artRelease = 2 * time.Second
+const artRelease = time.Second
 
 // Failed covers retry after a short backoff, rather than remaining blank
 // until restart or making a new request on every frame while offline.

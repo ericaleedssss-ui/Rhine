@@ -44,3 +44,34 @@ func TestViewMemoryWaitsForIdleAndSavings(t *testing.T) {
 	}
 	check(now.Add(memoryQuietGap-time.Millisecond), now, false)
 }
+
+// Heavy views drop references already counted as live by the previous GC.
+func TestHeavyViewMemoryReclaimsAfterSettling(t *testing.T) {
+	a := newTestApp()
+	a.route.page = pageHome
+	now := time.Now()
+	a.viewMemory.last = now.Add(-time.Second)
+	reclaim, release := reclaimableViewMemory, returnViewMemory
+	reclaimableViewMemory = func() uint64 { return 0 }
+	returned := make(chan struct{}, 1)
+	returnViewMemory = func() { returned <- struct{}{} }
+	t.Cleanup(func() { reclaimableViewMemory, returnViewMemory = reclaim, release })
+	a.npK = .5
+	if !a.tryReleaseViewMemory(now, 0, 0) {
+		t.Fatal("forced release did not defer during transition")
+	}
+	a.npK = 0
+	a.homeEdge.quietAt = time.Time{}
+	a.homeSections.recommendationChanged = time.Time{}
+	a.viewMemory.due = now.Add(-time.Millisecond)
+	a.viewMemory.force = true
+	a.releaseViewMemoryDue()
+	select {
+	case <-returned:
+	case <-time.After(time.Second):
+		t.Fatal("closed heavy view did not return memory")
+	}
+	if a.viewMemory.force || !a.viewMemory.due.IsZero() {
+		t.Fatal("one-shot release stayed pending")
+	}
+}

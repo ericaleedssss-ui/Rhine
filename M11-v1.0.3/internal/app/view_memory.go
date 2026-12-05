@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	memoryViewDelay   = 1500 * time.Millisecond
 	memoryWindowDelay = 2500 * time.Millisecond // after MyGo's two-second renderer idle
 	memoryInputQuiet  = 3 * time.Second
 	memoryPageDelay   = 5 * time.Second
@@ -23,6 +24,7 @@ const (
 type viewMemoryState struct {
 	check, event *time.Timer
 	due, last    time.Time
+	force        bool
 }
 
 func (m *viewMemoryState) stop() {
@@ -35,10 +37,20 @@ func (m *viewMemoryState) stop() {
 		m.event = nil
 	}
 	m.due = time.Time{}
+	m.force = false
 }
 
 func (a *app) releaseViewMemory() {
-	a.scheduleViewMemory(memoryInputQuiet)
+	a.scheduleHeavyViewMemory(memoryViewDelay)
+}
+
+// Heavy views may have dropped references that the last GC still counts as live.
+func (a *app) scheduleHeavyViewMemory(delay time.Duration) {
+	if a.win == nil || !mygo.App.IsReady() || a.quitting {
+		return
+	}
+	a.viewMemory.force = true
+	a.scheduleViewMemory(delay)
 }
 
 // Coalesce view exits, route changes, and window events until rendering settles.
@@ -61,8 +73,14 @@ func (a *app) releaseViewMemoryDue() {
 		return
 	}
 	m.due = time.Time{}
-	if a.tryReleaseViewMemory(now, memoryEventGap, memoryEventWorth) {
+	gap, worth := memoryEventGap, uint64(memoryEventWorth)
+	if m.force {
+		gap, worth = 0, 0
+	}
+	if a.tryReleaseViewMemory(now, gap, worth) {
 		a.scheduleViewMemory(memoryInputQuiet)
+	} else {
+		m.force = false
 	}
 }
 

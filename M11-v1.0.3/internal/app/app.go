@@ -598,12 +598,12 @@ func Run() error {
 			a.syncDock()
 			a.privateWindowPaused()
 			a.listeningSuspend(true)
-			a.scheduleViewMemory(memoryWindowDelay)
+			a.scheduleHeavyViewMemory(memoryWindowDelay)
 		})
 		a.win.OnMinimize(func() {
 			a.privateWindowPaused()
 			a.listeningSuspend(true)
-			a.scheduleViewMemory(memoryWindowDelay)
+			a.scheduleHeavyViewMemory(memoryWindowDelay)
 		})
 		a.win.OnRestore(func() {
 			a.listeningSuspend(false)
