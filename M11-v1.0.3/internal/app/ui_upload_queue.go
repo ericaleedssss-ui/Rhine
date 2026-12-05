@@ -2,12 +2,14 @@ package app
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/egoist/mygo/ui"
 )
 
 // queueWindow is the state of one queue's window.
 type queueWindow struct {
+	legacy   bool
 	open     bool
 	selected map[string]bool // by the queue's key
 	list     ui.ListState
@@ -129,6 +131,10 @@ func (a *app) uploadQueueCount() int {
 
 func (a *app) openUploadQueue() {
 	a.up.view.reset()
+	if path := a.legacyUploadQueue(); path != "" {
+		_, err := os.Stat(path)
+		a.up.view.legacy = err == nil
+	}
 	a.redraw()
 }
 
@@ -224,6 +230,11 @@ func (a *app) queueDialog(c *ui.Context, q *queueWindow, entries []queueEntry, w
 		a.pane(panel, 26, false)
 		panel.Children(func() {
 			dialogHeader(c, ink, spec.title, sub, func() { q.open = false })
+			if spec.id == "upload-queue" && q.legacy && len(entries) == 0 {
+				if settingButton(c.Key("restore-legacy-upload"), ink, "恢复并继续旧上传", iconUpload, false, false).Clicked() {
+					a.restoreLegacyUploads()
+				}
+			}
 			fill, edge := a.cardColors()
 			list := ui.Column(c).Grow(1).Shrink(1).MinHeight(0).Margin(0, 28).Radius(20).Background(fill).Border(0.5, edge).Clip()
 			list.Children(func() {
@@ -269,8 +280,11 @@ func (a *app) queueDialog(c *ui.Context, q *queueWindow, entries []queueEntry, w
 func (a *app) queueRow(c *ui.Context, q *queueWindow, spec *queueSpec, e queueEntry, i int) {
 	pal, ink := a.pal, a.inkOn(false)
 	selected := q.selected[e.key]
-	row := ui.CheckboxBase(c.Key(i), &selected).Height(62).PaddingX(12).Gap(12).Radius(14).
+	row := ui.CheckboxBase(c.Key(e.key), &selected).Height(62).PaddingX(12).Gap(12).Radius(14).
 		AlignItems(ui.Center).FocusRing(false).Label(e.title)
+	if a.motion != motionOff {
+		row.Transition(ui.ElementTransition{Animation: &motionFade, Exit: &ui.Motion{Collapse: true}})
+	}
 	bg := ui.Transparent
 	if selected {
 		bg = pal.accent.Alpha(0.12)

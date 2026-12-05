@@ -53,6 +53,9 @@ func (a *app) trackMenuActions(tr *netease.Track, pid int64, detail bool) [][]me
 		playback = append(playback, next)
 	}
 	if cur := a.pl.Current(); cur != nil && cur.ID == song.ID {
+		if again, ok := a.playAgainAction(song); ok {
+			playback = append(playback, again)
+		}
 		if marks, _ := a.choruses(time.Now()); len(marks) > 0 && marks[0].Start < a.pl.Duration() {
 			start := marks[0].Start
 			playback = append(playback, menuAction{label: "跳到副歌", icon: iconNext, do: func() {
@@ -269,4 +272,25 @@ func (a *app) setQuality(level string) {
 			return
 		}
 	}
+}
+
+// playAgainAction schedules one more play of the current song.
+func (a *app) playAgainAction(song netease.Track) (menuAction, bool) {
+	current := func() bool {
+		tr := a.pl.Current()
+		return tr != nil && tr.ID == song.ID && tr.LocalPath == song.LocalPath &&
+			tr.ProgramID == song.ProgramID && !a.inTogether()
+	}
+	if !current() {
+		return menuAction{}, false
+	}
+	label := "再听一遍"
+	if a.pl.Again() {
+		label = "取消再听一遍"
+	}
+	return menuAction{label: label, icon: iconRepeat, do: func() {
+		if current() {
+			a.pl.SetAgain(!a.pl.Again())
+		}
+	}}, true
 }

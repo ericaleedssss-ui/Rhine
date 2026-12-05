@@ -119,7 +119,8 @@ func (a *app) applyDeskLyrics() {
 		if !a.deskWin.IsVisible() {
 			a.deskWin.Show()
 			a.placeDesk(a.deskSpot(s.DeskX, s.DeskY))
-			a.deskWin.SetAlwaysOnTop(true)
+			a.deskWin.SetAlwaysOnTop(!s.DeskDown)
+			a.sinkDesk()
 		}
 	} else {
 		a.stopDeskWatch()
@@ -141,7 +142,7 @@ func (a *app) deskSize() (int, int) {
 // goes back by its anchor, and the more panel with it (mygo places them
 // all again), which jumped as 音译 was turned on or off.
 func (a *app) deskExtraH() int {
-	return int(math.Ceil((deskReadingSize*1.4 + 3) * 1.3))
+	return int(math.Ceil((deskReadingSize*1.4 + 3) * 1.5))
 }
 
 // fitDeskSize makes the lyrics' window as large as the settings now have it.
@@ -439,17 +440,24 @@ func (a *app) deskView(c *ui.Context) {
 			return
 		}
 		a.deskStood = a.deskStood[:0]
-		body := a.deskDraggable(ui.Column(c.Key("body")).Gap(3).AlignItems(ui.Center))
+		align := a.deskAlign()
+		root.AlignItems(align)
+		in, out := a.deskSwapping(c, main, next, a.deskFly.win != nil)
+		inAlpha, inY, outAlpha, outY := a.deskSwapPose(in, out)
+		body := a.deskDraggable(ui.Column(c.Key("body")).Gap(3).AlignItems(align)).Opacity(a.deskOpacity())
 		a.desk.bodyAt = body.LayoutBounds()
-		if look.pill.A > 0 {
-			body.Padding(10, 28).Radius(26).Background(look.pill)
+		pill := look.pill.A > 0
+		if pill {
+			body.Padding(10, 28)
+			a.deskPill(body, look.pill, align)
 		}
 		body.Children(func() {
+			if outAlpha > 0.01 {
+				a.deskSwapOld(c, look, scale, align, pill, outAlpha, outY)
+			}
 			if main.reading != "" {
 				reading := a.deskLine(c, "reading", main.reading, nil, pos, a.deskNextSize(main.reading, deskReadingSize*scale), look, false, false)
-				if nextShown < 1 {
-					reading.Opacity(nextShown)
-				}
+				reading.Opacity(nextShown*inAlpha).Translate(0, inY)
 			}
 			var line ui.Element
 			if main.scroll {
@@ -462,13 +470,11 @@ func (a *app) deskView(c *ui.Context) {
 			if a.deskFly.win != nil {
 				a.deskFly.at = a.deskLineAt
 			}
-			if shown < 1 {
-				line.Opacity(shown)
-			}
+			line.Opacity(shown*inAlpha).Translate(0, inY)
 			if next != "" {
 				under := a.deskLine(c, "next", next, nil, pos, nextSize, look, false, false)
+				under.Opacity(nextShown*inAlpha).Translate(0, inY)
 				if nextShown < 1 {
-					under.Opacity(nextShown)
 					c.AnimationFrame()
 				}
 			}
@@ -496,7 +502,7 @@ func (a *app) deskControls(c *ui.Context, look deskLook, over bool) {
 func (a *app) deskStanding(c *ui.Context, main deskMain, next string, pos time.Duration, look deskLook, nextSize, shown, nextShown float32) ui.Rect {
 	// Room between the columns: a line's words lying on their side reach
 	// past their column a little, and touched its translation's (1.3.10).
-	body := a.deskDraggable(ui.Row(c.Key("body")).Gap(14).AlignItems(ui.Start))
+	body := a.deskDraggable(ui.Row(c.Key("body")).Gap(14).AlignItems(ui.Start)).Opacity(a.deskOpacity())
 	pad := float32(0)
 	if look.pill.A > 0 {
 		pad = 16
@@ -805,7 +811,7 @@ func (a *app) deskTools(c *ui.Context, look deskLook, shown bool) {
 		if s.DeskScale == 0 {
 			s.DeskScale = 1
 		}
-		s.DeskScale = math.Max(0.7, math.Min(s.DeskScale+by, 1.3))
+		s.DeskScale = math.Max(0.5, math.Min(s.DeskScale+by, 1.5))
 		a.changed()
 		a.fitDeskSize()
 	}
@@ -1155,6 +1161,12 @@ func (a *app) placeMini() {
 	if a.miniWin == nil {
 		a.miniWin = a.floatWindow(" 迷你窗口", pos.x, pos.y, miniW, miniH, a.miniView, a.closeMini)
 		rememberFloatSpot(a.miniWin, &s.MiniX, &s.MiniY, &s.MiniDisplay)
+		mini := a.miniWin
+		mini.OnMove(func() {
+			if a.settings.MiniDown && a.miniWin == mini {
+				sinkWindow(mini.NativeHandle())
+			}
+		})
 	}
 	a.miniWin.SetOpacity(0)
 	if automationQuiet() {
@@ -1163,7 +1175,7 @@ func (a *app) placeMini() {
 		a.miniWin.Show()
 	}
 	pos.apply(a.miniWin)
-	a.miniWin.SetAlwaysOnTop(!a.settings.MiniUnpinned)
+	a.applyMiniLayer()
 	a.miniWin.SetMinimumSize(miniW, miniH)
 	a.miniWin.SetResizable(!a.settings.MiniLocked)
 	if a.morph.win == nil {
@@ -1227,20 +1239,48 @@ func (a *app) miniView(c *ui.Context) {
 	if !a.settings.MiniLocked {
 		root.DragWindow()
 	}
+	root.HandleInput(func(ev ui.InputEvent) bool {
+		if ev.Kind == ui.InputPointerDown && ev.Button == 1 {
+			a.toggleMiniMore()
+			return true
+		}
+		return false
+	})
 	if a.more.miniMore.win == nil {
 		a.seekKeys(c)
 	}
 	over := root.Hovered() && !a.desk.through
 	a.desk.over = over
 	root.Children(func() {
+		if a.settings.MiniCoverMode && tr != nil {
+			if bmp := bitmap(a.art.get(netease.Sized(a.trackCover(tr), 512), false)); bmp != nil {
+				ui.Image(c.Key("mini-art"), bmp).Absolute().Top(0).Bottom(0).Left(0).Right(0).
+					Radius(26).Fit(ui.Cover).PassThrough()
+			}
+		}
 		ui.Row(c.Key("top")).Absolute().Top(12).Left(14).Right(12).Gap(13).AlignItems(ui.Start).Children(func() {
-			a.miniCover(c, tr)
+			if !a.settings.MiniCoverMode {
+				a.miniCover(c, tr)
+			}
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Start).Children(func() {
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
 						name, sub := "未在播放", ""
 						if tr != nil {
 							name, sub = tr.Name, firstArtist(tr)
+						}
+						if lines, _ := a.shownLyrics(); len(lines) > 0 && !lyrics.IsPlain(lines) {
+							pos := a.lyricPos()
+							if cur := lyrics.Index(lines, pos); cur >= 0 && cur < len(lines) {
+								name = lines[cur].Text
+								sub = a.floatingLyricUnder(lines[cur])
+								if sub == "" && cur+1 < len(lines) {
+									sub = lines[cur+1].Text
+								}
+							}
+							if pl.Playing() {
+								c.After(a.deskNextChange(lines, pos))
+							}
 						}
 						ui.Text(c, name).FontSize(14).FontWeight(700).SingleLine()
 						ui.Text(c, sub).FontSize(12).TextColor(white.Alpha(0.62)).SingleLine()

@@ -201,6 +201,33 @@ func (a *app) homeManager(c *ui.Context, ink paneInk) {
 	const rowH, rowGap = float32(44), float32(6)
 	const step = rowH + rowGap
 	d := &a.homeSort
+	move := &a.homeModuleMove
+	startMove := func(id string, row ui.Element) {
+		if a.motion != motionOff && !c.Preferences().ReduceMotion {
+			*move = homeModuleMove{id: id, from: row.Bounds().Y}
+		}
+	}
+	animateMove := func(id string, row ui.Element) float32 {
+		if move.id != id {
+			return 0
+		}
+		if move.at.IsZero() {
+			to := row.Bounds()
+			if to.H <= 0 {
+				row.Opacity(0)
+				c.AnimationFrame()
+				return 0
+			}
+			move.at, move.dy = c.Now(), move.from-to.Y
+		}
+		t := clamp01(float32(c.Now().Sub(move.at)) / float32(300*time.Millisecond))
+		if t >= 1 {
+			*move = homeModuleMove{}
+			return 0
+		}
+		c.AnimationFrame()
+		return move.dy * (1 - easeOutCubic(t))
+	}
 	if d.dragging && !slices.Contains(shown, d.id) {
 		d.dragging = false
 	}
@@ -253,6 +280,7 @@ func (a *app) homeManager(c *ui.Context, ink paneInk) {
 			r.Cursor(ui.CursorGrabbing).Shadow(0, 10, 24, -8, ui.RGBA(0, 0, 0, 0.35)).Background(lifted)
 			r.AnimatePose(pose, ui.Animation{Spring: ui.SpringOptions{Duration: 70 * time.Millisecond}})
 		} else {
+			pose.Y += animateMove(id, r)
 			r.AnimatePose(pose, glide)
 		}
 		r.Children(func() {
@@ -269,6 +297,7 @@ func (a *app) homeManager(c *ui.Context, ink paneInk) {
 				hide.Tooltip("至少保留一个模块").Opacity(0.35)
 			}
 			if hide.Clicked() {
+				startMove(id, r)
 				a.setHomeShown(id, false)
 			}
 		})
@@ -305,16 +334,25 @@ func (a *app) homeManager(c *ui.Context, ink paneInk) {
 			caption("已隐藏")
 			for _, id := range hidden {
 				sec, _ := homeSectionOf(id)
-				ui.Row(c.Key(id)).Height(rowH).Gap(10).Padding(6, 8, 6, 8).Radius(14).Background(ink.hover).AlignItems(ui.Center).Children(func() {
+				r := ui.Row(c.Key(id)).Height(rowH).Gap(10).Padding(6, 8, 6, 8).Radius(14).Background(ink.hover).AlignItems(ui.Center)
+				r.Translate(0, animateMove(id, r))
+				r.Children(func() {
 					ui.Box(c).Size(14, 20).Shrink(0)
 					words(sec)
 					if settingButton(c.Key("show"), ink, "显示", iconPlus, false, false).Label("显示 " + sec.label).Clicked() {
+						startMove(id, r)
 						a.setHomeShown(id, true)
 					}
 				})
 			}
 		}
 	})
+}
+
+type homeModuleMove struct {
+	id       string
+	from, dy float32
+	at       time.Time
 }
 
 func (a *app) homeModulesBookmark(c *ui.Context) {

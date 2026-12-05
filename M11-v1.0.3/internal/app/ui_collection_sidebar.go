@@ -105,7 +105,7 @@ func (a *app) sidebar(c *ui.Context, surface ui.Color, paintBackdrop func(*ui.Pa
 	top, _ := a.insets(c)
 	mastTop, rowsTop := sideHeaderLayout(top)
 	mastBottom := mastTop + sideTicketHeight
-	all := a.settings.SidebarAll
+	all := a.settings.SidebarAll || s.showAllGroup != "" || a.settings.SidebarPlaylistOrder == "manual"
 	rows := a.sideList(h, rowsTop, now, reduce)
 	if s.covers.moving {
 		c.AnimationFrame()
@@ -257,6 +257,7 @@ func (a *app) sidebar(c *ui.Context, surface ui.Color, paintBackdrop func(*ui.Pa
 						Translate(0, -groupHeight*(1-f.shift())).ScrollbarInsets(0, -24, 0, 0).TrackScroll(&a.navScroll)
 				}
 				if all {
+					a.configureSidePlaylistDrag(rows)
 					placeScroll(ui.List(c.Key("sidebar-collection-all"), &s.fullList, len(rows))).
 						Padding(0, sideRowInset, groupHeight+fade, sideRowInset).
 						ItemKey(func(i int) any { return rows[i].key }).
@@ -526,6 +527,22 @@ func (a *app) sideGroup(c *ui.Context, m sideMetrics, item sideRowSpec) (clicked
 			a.setSideFolded(item.group, !folded)
 			clicked = true
 			c.AnimationFrame()
+		}
+		expanded := a.collectionSide.showAllGroup == item.group
+		if m.k == 1 && !item.exiting && !folded && (expanded || item.count != "" && item.group != "albums") {
+			label, icon := "在侧栏展开"+item.label, iconDown
+			if expanded {
+				label = "收起侧栏预览"
+			}
+			if iconButton(c.Key("inline"), icon, 12, color, label).Size(24, height).Clicked() {
+				if expanded {
+					a.collectionSide.showAllGroup = ""
+				} else {
+					a.collectionSide.showAllGroup = item.group
+				}
+				clicked = true
+				c.AnimationFrame()
+			}
 		}
 		if item.action == nil || m.k == 0 {
 			return

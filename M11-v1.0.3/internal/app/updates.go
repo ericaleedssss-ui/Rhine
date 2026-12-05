@@ -26,7 +26,6 @@ type updateState struct {
 	open        bool
 	checking    bool
 	auto        bool // the check is the app's own, not the listener's
-	offer       bool // a manual request took over a background check
 	checked     bool // a check finished
 	up          *mygo.Update
 	err         string
@@ -87,15 +86,12 @@ func (a *app) startCheck(auto bool) {
 	if u.checking || u.downloading || u.ready {
 		if !auto {
 			u.open = true
-			if u.checking && u.auto {
-				u.offer = true
-			}
 			u.auto = false
 			a.redraw()
 		}
 		return
 	}
-	u.checking, u.auto, u.err, u.ready, u.offer = true, auto, "", false, false
+	u.checking, u.auto, u.err, u.ready = true, auto, "", false
 	if !auto {
 		u.open = true
 		a.redraw()
@@ -125,8 +121,8 @@ func (a *app) checkedUpdates(up *mygo.Update, err error) {
 		u.up, u.err = up, ""
 	}
 	switch {
-	case u.up != nil && a.settings.UpdateInstall && !u.offer:
-		u.open = !u.auto && u.open
+	case u.up != nil && a.settings.UpdateInstall && u.auto:
+		u.open = false
 		a.installUpdate()
 	case u.up != nil:
 		u.open = true

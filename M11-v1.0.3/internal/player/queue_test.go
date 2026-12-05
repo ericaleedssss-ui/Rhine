@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/audio"
+
 	"netease-music-mygo/internal/netease"
 )
 
@@ -86,5 +88,18 @@ func TestClearUpcoming(t *testing.T) {
 	p.ClearUpcoming()
 	if got := playOrder(p); !slices.Equal(got, []int64{3}) || p.at != 0 {
 		t.Errorf("order %v at %d", got, p.at)
+	}
+}
+
+// Replaying the current song consumes a single request and leaves the queue untouched.
+func TestPlayAgainOnce(t *testing.T) {
+	p := queued(0, 7, 8)
+	out := audio.NewPlayer(&silence{})
+	out.SetVolume(0)
+	p.out = out
+	defer out.Close()
+	p.SetAgain(true)
+	if !p.playAgain() || p.Again() || p.playAgain() || !slices.Equal(playOrder(p), []int64{7, 8}) {
+		t.Fatalf("one-shot replay changed the queue or repeated more than once")
 	}
 }

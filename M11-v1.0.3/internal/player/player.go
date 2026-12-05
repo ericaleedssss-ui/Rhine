@@ -107,6 +107,7 @@ type Player struct {
 	loading         bool
 	playing         bool // what the listener wants: false while paused
 	err             string
+	again           int
 	gen             int                // counts loads, to drop the results of stale ones
 	cancelLoad      context.CancelFunc // stops a load that is no longer selected
 	retryTimer      *time.Timer
@@ -298,6 +299,9 @@ func (p *Player) ended() {
 		}
 		p.playing = false
 		p.sync()
+		return
+	}
+	if p.playAgain() {
 		return
 	}
 	if p.repeat == RepeatOne {
@@ -706,6 +710,7 @@ func (p *Player) TogglePlay() {
 			p.post(func() {
 				if p.out == out && !p.playing {
 					out.Pause()
+					audio.Yield()
 					p.sync()
 				}
 			})

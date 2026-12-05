@@ -49,7 +49,7 @@ func (a *app) exclusiveRow(k *settingsKit) {
 		return
 	}
 	s := &a.settings
-	r := settingRow{label: "独占模式", desc: "Rhine 单独占用输出设备，按每首歌的采样率原样送给声卡，不经过系统混音。音量 100%、关闭音效与音量均衡且设备支持音源格式时，可原样输出解码后的音频。开启时其他程序没有声音，系统音量合成器调不了 Rhine 的音量；停止播放几秒后让出设备"}
+	r := settingRow{label: "独占模式", desc: "Rhine 单独占用输出设备，按每首歌的采样率原样送给声卡，不经过系统混音。音量 100%、关闭音效与音量均衡且设备支持音源格式时，可原样输出解码后的音频。开启时其他程序没有声音，系统音量合成器调不了 Rhine 的音量；暂停后让出独占设备，停止播放几秒后也会让出"}
 	if s.Exclusive {
 		if a.pl.Playing() && !k.probe {
 			k.c.After(time.Second)

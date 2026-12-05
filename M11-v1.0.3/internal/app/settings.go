@@ -14,21 +14,35 @@ import (
 // settings are the listener's choices, kept in settings.json in the user
 // data directory.
 type settings struct {
-	ChorusMarks              bool     `json:"chorusMarks,omitempty"`
-	HomeOrder                []string `json:"homeOrder,omitempty"`
-	HomeHidden               []string `json:"homeHidden,omitempty"`
-	MiniLocked               bool     `json:"miniLocked,omitempty"`
-	MiniStill                bool     `json:"miniStill,omitempty"`
-	MiniUnpinned             bool     `json:"miniUnpinned,omitempty"`
-	DiscordPresence          bool     `json:"discordPresence,omitempty"`
-	DiscordAppID             string   `json:"discordAppId,omitempty"`
-	ClickAdds                bool     `json:"clickAdds,omitempty"`
-	MediaCover               int      `json:"mediaCover,omitempty"`
-	BarDocked                bool     `json:"barDocked,omitempty"`
-	IgnoreSystemTransparency bool     `json:"ignoreSystemTransparency,omitempty"`
-	MenuPlain                bool     `json:"menuPlain,omitempty"`
-	DialogPlain              bool     `json:"dialogPlain,omitempty"`
-	AnalysisPlain            bool     `json:"analysisPlain,omitempty"`
+	SidebarPlaylistOrder     string            `json:"sidebarPlaylistOrder,omitempty"`
+	SidebarManualOrder       map[int64][]int64 `json:"sidebarManualOrder,omitempty"`
+	DeskDown                 bool              `json:"deskDown,omitempty"`
+	DeskHideUnlock           bool              `json:"deskHideUnlock,omitempty"`
+	DeskAlign                string            `json:"deskAlign,omitempty"`
+	DeskOpacity              float64           `json:"deskOpacity,omitempty"`
+	DeskStill                bool              `json:"deskStill,omitempty"`
+	MiniDown                 bool              `json:"miniDown,omitempty"`
+	MiniCoverMode            bool              `json:"miniCoverMode,omitempty"`
+	PageImage                string            `json:"pageImage,omitempty"`
+	PageImageShow            float64           `json:"pageImageShow,omitempty"`
+	PageImageBlur            bool              `json:"pageImageBlur,omitempty"`
+	PageImageLabel           string            `json:"pageImageLabel,omitempty"`
+	PageImages               []pageImageItem   `json:"pageImages,omitempty"`
+	ChorusMarks              bool              `json:"chorusMarks,omitempty"`
+	HomeOrder                []string          `json:"homeOrder,omitempty"`
+	HomeHidden               []string          `json:"homeHidden,omitempty"`
+	MiniLocked               bool              `json:"miniLocked,omitempty"`
+	MiniStill                bool              `json:"miniStill,omitempty"`
+	MiniUnpinned             bool              `json:"miniUnpinned,omitempty"`
+	DiscordPresence          bool              `json:"discordPresence,omitempty"`
+	DiscordAppID             string            `json:"discordAppId,omitempty"`
+	ClickAdds                bool              `json:"clickAdds,omitempty"`
+	MediaCover               int               `json:"mediaCover,omitempty"`
+	BarDocked                bool              `json:"barDocked,omitempty"`
+	IgnoreSystemTransparency bool              `json:"ignoreSystemTransparency,omitempty"`
+	MenuPlain                bool              `json:"menuPlain,omitempty"`
+	DialogPlain              bool              `json:"dialogPlain,omitempty"`
+	AnalysisPlain            bool              `json:"analysisPlain,omitempty"`
 
 	AlbumGrid          bool    `json:"albumGrid,omitempty"`
 	DailyCoverColor    bool    `json:"dailyCoverColor"`

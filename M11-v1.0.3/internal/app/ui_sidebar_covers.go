@@ -107,10 +107,14 @@ func (s *sideCoverState) apply(now time.Time, group, slot int, row sideRowSpec, 
 func (a *app) sideList(height, listTop float32, now time.Time, reduce bool) []sideRowSpec {
 	mine, saved, albums := a.sideRecentCovers()
 	totals := [3]int{len(mine), len(saved), len(albums)}
-	all := a.settings.SidebarAll
+	expandedGroup := a.collectionSide.showAllGroup
+	all := a.settings.SidebarAll || expandedGroup != "" || a.settings.SidebarPlaylistOrder == "manual"
 	alloc := sideAllocation{counts: totals}
-	if !all {
+	if !a.settings.SidebarAll {
 		alloc = a.sideShown(height, listTop)
+		if i := slices.Index(sideCollectionIDs[:], expandedGroup); i >= 0 {
+			alloc.counts[i] = totals[i]
+		}
 	}
 	state := &a.collectionSide.covers
 	animate := state.ready && state.height != height
@@ -156,7 +160,7 @@ func (a *app) sideList(height, listTop float32, now time.Time, reduce bool) []si
 		kind := [...]string{mineMade, mineSaved, mineAlbums}[i]
 		total := totals[i]
 		enabled := a.settings.sideOn(id) && total > 0
-		show := enabled && (!alloc.short || i == 0)
+		show := enabled && (!alloc.short || i == 0 || id == expandedGroup)
 		limit := min(total, alloc.counts[i])
 		header := sideRowSpec{key: id, group: id, label: item.label}
 		if a.profile != nil && limit < total {
@@ -243,6 +247,26 @@ func (a *app) sideRecentCovers() ([]netease.Playlist, []netease.Playlist, []nete
 			}
 			return cmp.Compare(max(playlists[y.ID], memo.PlaylistPlayed[y.ID]), max(playlists[x.ID], memo.PlaylistPlayed[x.ID]))
 		})
+		if a.settings.SidebarPlaylistOrder == "manual" {
+			account := int64(0)
+			if a.profile != nil {
+				account = a.profile.UserID
+			}
+			rank := make(map[int64]int)
+			for i, id := range a.settings.SidebarManualOrder[account] {
+				rank[id] = i + 1
+			}
+			slices.SortStableFunc(list, func(x, y netease.Playlist) int {
+				xr, yr := rank[x.ID], rank[y.ID]
+				if xr == 0 {
+					xr = math.MaxInt
+				}
+				if yr == 0 {
+					yr = math.MaxInt
+				}
+				return cmp.Compare(xr, yr)
+			})
+		}
 		return list
 	}
 	albums := a.sortedAlbums()

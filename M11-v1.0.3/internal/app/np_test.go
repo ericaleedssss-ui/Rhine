@@ -205,3 +205,34 @@ func TestNowPlayingTabsStayPut(t *testing.T) {
 		}
 	}
 }
+
+// Removing an upcoming track from its context menu leaves the queue popover open with motion off.
+func TestQueueContextRemoveKeepsPopover(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.Motion = "off"
+	a.pl.Cue([]netease.Track{
+		{ID: 671, Name: "队列第一首", Duration: 200000},
+		{ID: 672, Name: "队列第二首", Duration: 200000},
+		{ID: 673, Name: "队列第三首", Duration: 200000},
+	})
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Absolute().Right(80).Bottom(80).Children(func() { a.queueButton(c, white) })
+		a.menuOverlay(c)
+	}, 1200, 800)
+	tt.Frame()
+	if err := tt.Click("播放列表"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.RightClick("队列第二首"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Move(0, 0)
+	if err := chooseItem(tt, "从待播清单移除"); err != nil {
+		t.Fatal(err)
+	}
+	if queue := a.pl.Queue(); len(queue) != 2 || queue[1].ID != 673 || !a.more.queue.open {
+		t.Fatalf("queue after removal: %v open=%v", queue, a.more.queue.open)
+	}
+}

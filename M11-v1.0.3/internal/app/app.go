@@ -68,6 +68,7 @@ type app struct {
 	homeModulesOpen    bool
 	homeDrawer         bool
 	homeSort           sideSort
+	homeModuleMove     homeModuleMove
 	presence           *discord.Client
 	presenceID         string
 	settingsDrawn      bool
@@ -250,6 +251,8 @@ type app struct {
 	barScrub              scrubState
 	npScrub               scrubState
 	chorus                chorusState
+	pageImg, pageImgOut   pageImageState
+	pageGallery           pageGallery
 	npPaneChanged         bool
 	npPaneAt              time.Time
 	glowColor             ui.Color   // the color of Now Playing's glow, from the cover's
@@ -583,12 +586,15 @@ func Run() error {
 		// From the menu bar alone, the Dock icon shows while the window
 		// does.
 		a.syncDock()
+		a.art.setHidden(!a.win.IsVisible())
 		a.win.OnShow(func() {
+			a.art.setHidden(false)
 			a.syncDock()
 			a.listeningSuspend(false)
 			a.privateWindowRestored(time.Now())
 		})
 		a.win.OnHide(func() {
+			a.art.setHidden(true)
 			a.syncDock()
 			a.privateWindowPaused()
 			a.listeningSuspend(true)

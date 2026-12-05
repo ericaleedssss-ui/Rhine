@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"runtime"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -146,11 +147,22 @@ func (a *app) miniSpins() bool { return !a.settings.MiniStill && a.motion == mot
 func (a *app) miniMoreSet() {
 	a.settings.save()
 	if a.miniWin != nil {
-		a.miniWin.SetAlwaysOnTop(!a.settings.MiniUnpinned)
+		a.applyMiniLayer()
 		a.miniWin.SetResizable(!a.settings.MiniLocked)
 	}
 	if a.miniWin != nil {
 		a.miniWin.Invalidate()
+	}
+}
+
+func (a *app) applyMiniLayer() {
+	w := a.miniWin
+	if w == nil {
+		return
+	}
+	w.SetAlwaysOnTop(!a.settings.MiniDown && !a.settings.MiniUnpinned)
+	if a.settings.MiniDown {
+		sinkWindow(w.NativeHandle())
 	}
 }
 
@@ -179,6 +191,12 @@ func (a *app) miniMoreView(c *ui.Context) {
 			ui.Column(c.Key("body")).Grow(1).MinHeight(0).Padding(0, 14, 14, 14).Children(func() {
 				a.deskGroup(c, "窗口", func(rule func()) {
 					a.miniToggle(c, "desk", "保持置顶", &s.MiniUnpinned, true, lamp)
+					rule()
+					if runtime.GOOS == "windows" {
+						a.miniToggle(c, "desktop", "固定在桌面", &s.MiniDown, false, lamp)
+						rule()
+					}
+					a.miniToggle(c, "cover-mode", "封面模式", &s.MiniCoverMode, false, lamp)
 					rule()
 					a.miniToggle(c, "spin", "唱片转动", &s.MiniStill, true, lamp)
 				})

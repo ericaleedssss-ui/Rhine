@@ -146,7 +146,7 @@ func (a *app) splash(c *ui.Context) {
 // drawSplash paints the start at t ms.
 func (a *app) drawSplash(p *ui.Painter, r ui.Rect, t float32, bg ui.Color, dark bool) {
 	S := float32(splashTile)
-	cx, cy := r.X+r.W/2, r.Y+r.H/2-22
+	cx, cy := r.X+r.W/2, r.Y+r.H/2
 	span := func(from, to float32) float32 { return clamp01((t - from) / (to - from)) }
 	out3 := func(x float32) float32 { return 1 - (1-x)*(1-x)*(1-x) }
 	inOut3 := func(x float32) float32 {

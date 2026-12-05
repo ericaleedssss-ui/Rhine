@@ -81,6 +81,7 @@ type sideHoverRow struct {
 }
 
 type collectionSideState struct {
+	showAllGroup   string
 	ticket         sideTicketState
 	weather        sideWeatherState
 	covers         sideCoverState

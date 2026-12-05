@@ -1232,7 +1232,7 @@ func (a *app) anLyrics(p *ui.Painter, r ui.Rect, s float32, tr *netease.Track) {
 		}
 		if cur >= 0 {
 			now = lines[cur].Text
-			next = lines[cur].Translation
+			next = a.floatingLyricUnder(lines[cur])
 		}
 		if next == "" {
 			for j := cur + 1; j < len(lines); j++ {

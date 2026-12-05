@@ -3,6 +3,7 @@ package app
 import (
 	"math"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -309,13 +310,48 @@ func (a *app) deskMoreView(c *ui.Context) {
 					rule()
 					a.deskToggle(c, "words", "逐字高亮", "唱到哪个字亮到哪个字", !s.DeskWholeLines, false, lamp, func(on bool) { s.DeskWholeLines = !on })
 					rule()
+					a.deskToggle(c, "hide-unlock", "锁定后隐藏解锁按钮", "可从托盘菜单解锁", s.DeskHideUnlock, false, lamp, func(on bool) {
+						s.DeskHideUnlock = on
+						a.showDeskUnlock(false)
+					})
+					rule()
+					a.deskToggle(c, "swap", "换句动画", "", !s.DeskStill, false, lamp, func(on bool) { s.DeskStill = !on })
+					rule()
+					if runtime.GOOS == "windows" {
+						a.deskToggle(c, "down", "固定在桌面", "放在其他窗口下方", s.DeskDown, false, lamp, func(on bool) {
+							s.DeskDown = on
+							if a.deskWin != nil {
+								a.deskWin.SetAlwaysOnTop(!on)
+								a.showDeskUnlock(false)
+								a.sinkDesk()
+							}
+						})
+						rule()
+					}
 					a.deskToggle(c, "hide", "停止播放时隐藏", "继续播放时自动出现", s.DeskHideStopped, false, lamp, func(on bool) { s.DeskHideStopped = on })
 					if runtime.GOOS == "windows" {
 						rule()
 						a.deskToggle(c, "over-fullscreen", "全屏时也显示", "关闭时，全屏游戏或视频会自动隐藏歌词", s.DeskOverFullscreen, false, lamp, func(on bool) { s.DeskOverFullscreen = on })
 					}
 				})
-				a.deskGroup(c, "样式", func(func()) { a.deskStylePicks(c, lamp) })
+				a.deskGroup(c, "样式", func(rule func()) {
+					a.deskStylePicks(c, lamp)
+					rule()
+					if !s.DeskVertical {
+						index := max(0, slices.IndexFunc(deskAligns, func(x struct{ id, label string }) bool { return x.id == s.DeskAlign }))
+						if a.segmented(c.Key("desk-align"), &index, "靠左", "居中", "靠右") {
+							s.DeskAlign = deskAligns[index].id
+							a.deskMoreSet(true)
+						}
+					}
+					opacity := (float64(a.deskOpacity()) - deskOpacityMin) / (1 - deskOpacityMin)
+					before := opacity
+					a.settingSlider(c.Key("desk-opacity"), "不透明度", &opacity, true, a.inkOn(true))
+					if opacity != before {
+						s.DeskOpacity = deskOpacityMin + opacity*(1-deskOpacityMin)
+						a.deskMoreSet(false)
+					}
+				})
 				a.deskGroup(c, "配色", func(func()) { a.deskSwatches(c, lamp) })
 				a.deskGroup(c, "字体", func(func()) { a.deskFontSelect(c, lamp) })
 			})

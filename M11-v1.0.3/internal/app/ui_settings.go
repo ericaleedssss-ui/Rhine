@@ -849,7 +849,7 @@ func (a *app) settingsLyricsPage(k *settingsKit) {
 			})
 		})
 		k.sub("字号", "桌面歌词的大小", s.DeskLyrics, func() {
-			labels, values := scaleChoices(70, 130)
+			labels, values := scaleChoices(50, 150)
 			k.choose("desk-scale", "桌面歌词字号", scaleLabel(s.DeskScale), labels, func(i int) {
 				s.DeskScale = values[i]
 				a.changed()

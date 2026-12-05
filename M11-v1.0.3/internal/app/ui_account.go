@@ -90,6 +90,7 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.saveResume()
 	a.resume = resumeState{}
 	a.profile = prof
+	a.collectionSide.showAllGroup = ""
 	a.uploadsFor(prof)
 	if a.listen.syncTimer != nil {
 		a.listen.syncTimer.Stop()

@@ -399,6 +399,9 @@ func (a *app) downloadedSongActions(tr *netease.Track) [][]menuAction {
 		{{label: "在文件夹中显示", icon: iconFolder, do: func() { mygo.Shell.ShowItemInFolder(tr.LocalPath) }}},
 		{{label: "从本地删除", icon: iconTrash, do: func() { a.confirmDeleteDownload(*tr) }}},
 	}
+	if again, ok := a.playAgainAction(*tr); ok {
+		groups = append([][]menuAction{{again}}, groups...)
+	}
 	if actions := a.ownLyricsActions(*tr); len(actions) > 0 {
 		groups = append(groups, actions)
 	}

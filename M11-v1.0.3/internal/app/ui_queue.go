@@ -74,10 +74,25 @@ func (a *app) queueRows(c *ui.Context, list *ui.ListState, at *int, look queueLo
 		tr := &queue[i]
 		playing := r == cur
 		row := ui.ButtonBase(c.Key(tr.ID)).Height(rowH).PaddingX(10).Gap(14).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
+		if a.motion != motionOff {
+			row.Transition(ui.ElementTransition{Animation: &motionFade, Exit: &ui.Motion{Collapse: true}})
+		}
+		song := *tr
 		a.contextMenu(row, look.dark, func() [][]menuAction {
-			acts := a.songActions(tr, 0)
+			acts := a.songActions(&song, 0)
 			if !playing {
-				acts = append([][]menuAction{{{label: "从待播清单移除", icon: iconX, do: func() { pl.RemoveAt(r) }}}}, acts...)
+				acts = append([][]menuAction{{{label: "从待播清单移除", icon: iconX, do: func() {
+					order, _ := pl.PlayOrder()
+					queued := pl.Queue()
+					for at, index := range order {
+						candidate := queued[index]
+						if candidate.ID == song.ID && candidate.ProgramID == song.ProgramID && candidate.LocalPath == song.LocalPath {
+							if pl.RemoveAt(at) {
+								break
+							}
+						}
+					}
+				}}}}, acts...)
 			}
 			return acts
 		}, a.songHead(tr))
@@ -110,7 +125,7 @@ func (a *app) queueRows(c *ui.Context, list *ui.ListState, at *int, look queueLo
 			// 播放中的歌曲不可移除，但仍保留操作区，让各行时长对齐。
 			reveal(ui.Box(c.Key("remove-reveal")).Size(26, 26).Shrink(0), row.Hovered()).Children(func() {
 				if !playing {
-					if iconButton(c.Key("remove"), iconX, 12, look.artist, "从待播清单移除").Size(26, 26).Clicked() {
+					if iconButton(c.Key("remove"), iconX, 12, look.artist, "移除待播歌曲").Tooltip("从待播清单移除").Size(26, 26).Clicked() {
 						pl.RemoveAt(r)
 					}
 				}
@@ -147,7 +162,15 @@ func (a *app) queueButton(c *ui.Context, color ui.Color) {
 	if !q.open {
 		q.at = -1
 	}
-	ui.PopoverBase(c.Key("queue-popover"), b, &q.open, func(panel ui.Element) {
+	if !q.open {
+		return
+	}
+	ui.Overlay(c.Key("queue-popover"), func() {
+		panel := ui.Box(c.Key("panel")).Role(ui.RolePopup)
+		if panel.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() && !a.menu.open {
+			q.open = false
+			return
+		}
 		ink := a.inkOn(false)
 		a.pane(panel, 20, false)
 		h := a.winHeight(c)

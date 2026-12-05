@@ -1,6 +1,7 @@
 package app
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -40,5 +41,24 @@ func TestSessionRestsWhilePaused(t *testing.T) {
 	due[1]()
 	if len(due) != 2 {
 		t.Errorf("paused, %d more saves due", len(due)-2)
+	}
+}
+
+// The saved queue carries its original playlist even if the separate resume write never finished.
+func TestSessionPlaylistSource(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.json")
+	previous, previousResume := sessionPath, resumePath
+	t.Cleanup(func() { sessionPath, resumePath = previous, previousResume })
+	sessionPath = func() (string, error) { return path, nil }
+	resumePath = func() (string, error) { return filepath.Join(filepath.Dir(path), "resume.json"), nil }
+	// Restore a local track fixture without contacting a service.
+	a := newTestApp()
+	a.pl.Cue([]netease.Track{{ID: -7, Name: "test", LocalPath: filepath.Join(filepath.Dir(path), "fixture.mp3"), Duration: 200000}})
+	a.resume.from, a.resume.songs, a.resume.gen = 55, map[int64]bool{-7: true}, a.pl.RadioGeneration()
+	a.saveSession()
+	b := newTestApp()
+	b.restoreSession()
+	if b.resume.from != 55 || !b.resume.songs[-7] {
+		t.Fatalf("restored source: %d (%v)", b.resume.from, b.resume.songs)
 	}
 }

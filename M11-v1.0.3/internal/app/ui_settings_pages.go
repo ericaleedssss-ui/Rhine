@@ -434,6 +434,7 @@ func (a *app) materialGroup(k *settingsKit) {
 		} else {
 			drawer(c, "material-parts", open, parts)
 		}
+		a.pageImageRows(k)
 		k.row("封面上的顶部遮罩", "为有背景封面的页面保留顶部渐隐遮罩", func() {
 			k.toggle("top-veil", "封面上的顶部遮罩", &s.TopVeil, false, nil)
 		})
@@ -486,6 +487,16 @@ func (a *app) settingsHomePage(k *settingsKit) {
 	a.homeSettings(k)
 	const sidebarAllDesc = "开启后可在侧栏滚动浏览全部歌单和专辑。关闭时按窗口高度显示预览。"
 	k.group("收藏侧栏", func() {
+		k.row("侧栏歌单顺序", "手动排序时可在侧栏拖动歌单", func() {
+			order := 0
+			if s.SidebarPlaylistOrder == "manual" {
+				order = 1
+			}
+			if a.segmented(k.c.Key("sidebar-playlist-order"), &order, "最近播放", "手动排序") {
+				s.SidebarPlaylistOrder = []string{"", "manual"}[order]
+				a.changed()
+			}
+		})
 		k.row("列出全部歌单", sidebarAllDesc, func() {
 			k.toggle("sidebar-all", "侧边栏列出全部歌单", &s.SidebarAll, false, nil)
 		})

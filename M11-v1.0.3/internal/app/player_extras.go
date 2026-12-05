@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/lyrics"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -35,6 +36,17 @@ func (a *app) lyricUnder() int {
 		return 2
 	}
 	return 0
+}
+
+func (a *app) floatingLyricUnder(line lyrics.Line) string {
+	switch a.lyricUnder() {
+	case 1:
+		return line.Translation
+	case 2:
+		return line.Roman
+	default:
+		return ""
+	}
 }
 
 var lyricUnderLabels = []string{"原文", "意译", "音译"}

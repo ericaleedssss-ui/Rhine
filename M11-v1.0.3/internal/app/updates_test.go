@@ -163,6 +163,10 @@ func TestManualUpdateKeepsProgressAndRestart(t *testing.T) {
 	defer func() { installUpdate = real }()
 	a.update.open = true
 	a.checkedUpdates(&mygo.Update{Version: "1.1.0"}, nil)
+	if !a.update.open || a.update.up == nil || a.update.downloading {
+		t.Fatal("manual check did not offer the update before installing")
+	}
+	a.installUpdate()
 	select {
 	case <-installed:
 	case <-time.After(2 * time.Second):

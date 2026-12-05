@@ -42,6 +42,7 @@ type deskState struct {
 	moreWin   *mygo.Window
 	moreShut  time.Time
 	more      deskMore
+	swap      deskSwap
 }
 
 // watchDesk follows, while the desktop lyrics are open, the pointer over
@@ -126,6 +127,7 @@ func (a *app) deskTick() {
 			a.placeDeskMore()
 		}
 		a.changed()
+		a.sinkDesk()
 	}
 	if !w.IsVisible() || !s.DeskLock || a.deskFly.win != nil {
 		a.desk.near = false
@@ -161,7 +163,7 @@ const deskUnlockSize = 52
 // was under it, and the button could not be pressed (1.3.9).
 func (a *app) showDeskUnlock(on bool) {
 	u := a.desk.unlockWin
-	if !on {
+	if !on || a.settings.DeskHideUnlock {
 		if u != nil && u.IsVisible() {
 			u.Hide()
 		}
@@ -191,7 +193,8 @@ func (a *app) showDeskUnlock(on bool) {
 	// A flyout shows by its anchor: over the lyrics, and over them in
 	// front, both always on top.
 	(floatSpot{x: x, y: y, display: mygo.Screen.DisplayNearestPoint(mygo.Point{X: x + deskUnlockSize/2, Y: y + deskUnlockSize/2})}).apply(u)
-	u.SetAlwaysOnTop(true)
+	u.SetAlwaysOnTop(!a.settings.DeskDown)
+	a.sinkDesk()
 	u.Invalidate()
 }
 

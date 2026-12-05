@@ -89,7 +89,10 @@ func (a *app) view(c *ui.Context) {
 			}
 			main := ui.Box(c.Key("main")).Fill().Background(surface)
 			a.updateSidePinLayout(main)
-			if paintBackdrop != nil {
+			if a.pageImageOn() {
+				a.imagePageBackdrop(main)
+				paintBackdrop = nil
+			} else if paintBackdrop != nil {
 				main.Draw(paintBackdrop)
 			}
 			main.Children(func() {
