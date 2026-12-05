@@ -351,6 +351,10 @@ type Renderer struct {
 	blurred  []texture
 	used     int
 	blurTmp  [2]texture
+	// Largest targets requested since the last scratch cleanup.
+	trimAt                       time.Time
+	trimFrame                    uint64
+	grabNeed, backNeed, blurNeed image.Point
 
 	b gpu.Builder
 
@@ -871,6 +875,7 @@ func (r *Renderer) Render(s *scene.Scene) error {
 	if err != nil {
 		return err
 	}
+	r.trimScratch()
 	if !drawn {
 		r.waitRefresh()
 		return nil
@@ -904,6 +909,9 @@ func (r *Renderer) Render(s *scene.Scene) error {
 func (r *Renderer) draw(s *scene.Scene) error {
 	r.held = false
 	_, err := r.drawFrame(s)
+	if err == nil {
+		r.trimScratch()
+	}
 	return err
 }
 
@@ -1291,12 +1299,16 @@ func (r *Renderer) blurImage(img *scene.Image, bk scene.Backdrop) uintptr {
 	if src == 0 || w <= 0 || h <= 0 {
 		return 0
 	}
-	for i := range r.blurTmp {
-		if t := &r.blurTmp[i]; t.w < w || t.h < h {
-			if r.newTarget(t, max(w, t.w), max(h, t.h), true) != nil {
-				return 0
+	if bk.Radius > 0 {
+		for i := range r.blurTmp {
+			if t := &r.blurTmp[i]; t.w < w || t.h < h {
+				if r.newTarget(t, max(w, t.w), max(h, t.h), true) != nil {
+					return 0
+				}
 			}
+			r.blurTmp[i].lastFrame = r.frame
 		}
+		r.blurNeed = image.Pt(max(r.blurNeed.X, w), max(r.blurNeed.Y, h))
 	}
 	if r.used == len(r.blurred) {
 		r.blurred = append(r.blurred, texture{})
@@ -1308,6 +1320,7 @@ func (r *Renderer) blurImage(img *scene.Image, bk scene.Backdrop) uintptr {
 			return 0
 		}
 	}
+	out.lastFrame = r.frame
 	ctx := r.ctx
 	// No texture drawn into may be bound for reading.
 	var none [5]uintptr
@@ -1343,6 +1356,8 @@ func (r *Renderer) readBackdrop(bk scene.Backdrop) {
 		from := box{Left: uint32(bk.Area.Min.X), Top: uint32(bk.Area.Min.Y), Right: uint32(bk.Area.Max.X), Bottom: uint32(bk.Area.Max.Y), Back: 1}
 		call(ctx, ctxCopySubresourceRegion, r.grab.tex, 0, 0, 0, 0, back, 0, uintptr(unsafe.Pointer(&from)))
 		free(&back)
+		r.grab.lastFrame = r.frame
+		r.grabNeed = image.Pt(max(r.grabNeed.X, bk.Area.Dx()), max(r.grabNeed.Y, bk.Area.Dy()))
 		src = r.grab.srv
 		shift = [2]int32{int32(bk.Area.Min.X), int32(bk.Area.Min.Y)}
 	}
@@ -1351,6 +1366,8 @@ func (r *Renderer) readBackdrop(bk scene.Backdrop) {
 	call(ctx, ctxVSSetShader, r.passVS, 0, 0)
 	call(ctx, ctxPSSetConstantBuffers, 1, 1, uintptr(unsafe.Pointer(&r.passCB)))
 	w, h := bk.Size()
+	r.backdrop[0].lastFrame, r.backdrop[1].lastFrame = r.frame, r.frame
+	r.backNeed = image.Pt(max(r.backNeed.X, w), max(r.backNeed.Y, h))
 	// pass binds its destination before the source, unbinding the frame
 	// from the output stage so the same buffer can be read here.
 	r.pass(r.downPS, src, &r.backdrop[0], w, h, gpu.DownPass(bk, shift))
@@ -1393,12 +1410,12 @@ func (r *Renderer) fitBackdrop(b *gpu.Builder) error {
 			return err
 		}
 	}
-	if w > r.backdrop[0].w || h > r.backdrop[0].h {
+	if w > r.backdrop[0].w || h > r.backdrop[0].h || w > r.backdrop[1].w || h > r.backdrop[1].h {
 		// Round to 64-pixel buckets so small size changes can reuse the
 		// textures without keeping a quarter more space on each axis.
 		const bucket = 64
-		w = max((w+bucket-1)/bucket*bucket, r.backdrop[0].w)
-		h = max((h+bucket-1)/bucket*bucket, r.backdrop[0].h)
+		w = max((w+bucket-1)/bucket*bucket, r.backdrop[0].w, r.backdrop[1].w)
+		h = max((h+bucket-1)/bucket*bucket, r.backdrop[0].h, r.backdrop[1].h)
 		for i := range r.backdrop {
 			if err := r.newTarget(&r.backdrop[i], w, h, true); err != nil {
 				return err
@@ -1656,6 +1673,8 @@ func (r *Renderer) Idle() {
 		free(&t.tex)
 	}
 	r.blurred = nil
+	r.trimAt, r.trimFrame = time.Time{}, 0
+	r.grabNeed, r.backNeed, r.blurNeed = image.Point{}, image.Point{}, image.Point{}
 	if r.trimAfterResize {
 		r.trimResizeMemory()
 	}
@@ -1669,6 +1688,61 @@ func (r *Renderer) trimResizeMemory() {
 		call(device3, dxgiDevTrim)
 		free(&device3)
 	}
+}
+
+// scratchIdle is the interval used by Cloudy's renderer to check scratch
+// targets, even when playback keeps the window drawing.
+const scratchIdle = 3 * time.Second
+
+func (r *Renderer) trimScratch() {
+	now := time.Now()
+	if now.Sub(r.trimAt) < scratchIdle {
+		return
+	}
+	since := r.trimFrame
+	grab, back, blur := r.grabNeed, r.backNeed, r.blurNeed
+	r.trimAt, r.trimFrame = now, r.frame
+	r.grabNeed, r.backNeed, r.blurNeed = image.Point{}, image.Point{}, image.Point{}
+	if since == 0 {
+		return
+	}
+	dropped := false
+	drop := func(t *texture, need image.Point) {
+		if t.tex == 0 {
+			return
+		}
+		// Backdrop targets are rounded to 64-pixel buckets below; do
+		// not discard a normally sized bucket at every check.
+		if t.lastFrame >= since && need.X > 0 && need.Y > 0 && t.w*t.h <= 2*max(need.X, 64)*max(need.Y, 64) {
+			return
+		}
+		free(&t.rtv)
+		free(&t.srv)
+		free(&t.tex)
+		*t = texture{}
+		dropped = true
+	}
+	drop(&r.grab, grab)
+	drop(&r.backdrop[0], back)
+	drop(&r.backdrop[1], back)
+	drop(&r.blurTmp[0], blur)
+	drop(&r.blurTmp[1], blur)
+	n := len(r.blurred)
+	for n > 0 && r.blurred[n-1].lastFrame < since {
+		t := &r.blurred[n-1]
+		free(&t.rtv)
+		free(&t.srv)
+		free(&t.tex)
+		n--
+		dropped = true
+	}
+	if dropped && r.ctx != 0 {
+		var none [5]uintptr
+		call(r.ctx, ctxPSSetShaderResources, 0, 5, uintptr(unsafe.Pointer(&none[0])))
+	}
+	clear(r.blurred[n:])
+	r.blurred = r.blurred[:n]
+	r.sweep()
 }
 
 // FrameInfo describes the last frame for MYGO_FRAME_STATS.
