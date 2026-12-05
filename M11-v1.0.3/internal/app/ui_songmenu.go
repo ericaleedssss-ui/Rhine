@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
@@ -47,8 +48,22 @@ func (a *app) trackMenuActions(tr *netease.Track, pid int64, detail bool) [][]me
 			a.startDownload(online)
 		}
 	}
+	playback := []menuAction{a.primaryTrackAction(song, next)}
+	if playback[0].label != next.label {
+		playback = append(playback, next)
+	}
+	if cur := a.pl.Current(); cur != nil && cur.ID == song.ID {
+		if marks, _ := a.choruses(time.Now()); len(marks) > 0 && marks[0].Start < a.pl.Duration() {
+			start := marks[0].Start
+			playback = append(playback, menuAction{label: "跳到副歌", icon: iconNext, do: func() {
+				if current := a.pl.Current(); current != nil && current.ID == song.ID {
+					a.pl.Seek(start)
+				}
+			}})
+		}
+	}
 	groups := [][]menuAction{
-		a.withComments([]menuAction{a.primaryTrackAction(song, next)}, song),
+		a.withComments(playback, song),
 		{
 			{label: "复制歌名", icon: iconCopy, do: func() { copyText(tr.Name) }},
 			{label: "复制歌名和歌手", icon: iconCopy, do: func() { copyText(tr.Name + " - " + tr.ArtistNames()) }},

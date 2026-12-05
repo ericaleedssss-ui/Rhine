@@ -105,8 +105,15 @@ func (a *app) setDownloadFolder(dir string) {
 			return
 		}
 	}
+	settings := a.settings
+	settings.DownloadFolder = dir
+	if err := settings.save(); err != nil {
+		a.toast = "保存下载文件夹失败"
+		a.downloadPathDraft = a.downloadFolder()
+		a.redraw()
+		return
+	}
 	a.settings.DownloadFolder = dir
-	a.settings.save()
 	a.downloadPathDraft = a.downloadFolder()
 	a.downloadsLoaded, a.downloads, a.downloadsErr = false, nil, ""
 	a.loadDownloads(true)

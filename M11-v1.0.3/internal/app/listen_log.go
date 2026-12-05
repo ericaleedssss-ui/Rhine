@@ -153,7 +153,9 @@ func readLedger(uid int64) ([]listenEntry, int64) {
 		Since int64 `json:"since"`
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
-		json.Unmarshal(b, &meta)
+		if err := json.Unmarshal(b, &meta); err != nil || meta.Since < 0 {
+			meta.Since = 0
+		}
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "week-*.json"))
 	var plays []listenEntry

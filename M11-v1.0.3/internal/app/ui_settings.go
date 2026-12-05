@@ -751,6 +751,11 @@ func (a *app) settingsPlaybackPage(k *settingsKit) {
 		a.outputRow(c, k.row)
 		a.exclusiveRow(k)
 	})
+	k.group("进度条", func() {
+		k.row("标出副歌", "在播放进度条标记副歌。网易云没有标记时，尝试从歌词的重复段落识别。", func() {
+			k.toggle("chorus-marks", "标出副歌", &s.ChorusMarks, false, nil)
+		})
+	})
 	k.group("播放列表", func() {
 		k.row("单击歌曲时", "加入模式立即播放选中的歌曲，并保留原队列。搜索结果也沿用加入模式", func() {
 			labels := []string{"替换为整个列表", "加入播放列表"}

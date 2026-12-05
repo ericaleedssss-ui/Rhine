@@ -249,6 +249,7 @@ type app struct {
 	underTop, underBottom bool
 	barScrub              scrubState
 	npScrub               scrubState
+	chorus                chorusState
 	npPaneChanged         bool
 	npPaneAt              time.Time
 	glowColor             ui.Color   // the color of Now Playing's glow, from the cover's

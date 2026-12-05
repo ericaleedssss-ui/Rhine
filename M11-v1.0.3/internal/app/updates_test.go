@@ -139,6 +139,18 @@ func TestCheckedUpdates(t *testing.T) {
 	}
 }
 
+// A manual request during a background check offers the result before installing it.
+func TestManualCheckTakesOverAutoCheck(t *testing.T) {
+	a := newTestApp()
+	a.updates, a.settings.UpdateInstall = true, true
+	a.update.checking, a.update.auto = true, true
+	a.checkForUpdates()
+	a.checkedUpdates(&mygo.Update{Version: "1.1.0"}, nil)
+	if !a.update.open || a.update.up == nil || a.update.downloading {
+		t.Fatalf("expected an offer after taking over the check: %+v", a.update)
+	}
+}
+
 func TestManualUpdateKeepsProgressAndRestart(t *testing.T) {
 	a := newTestApp()
 	a.updates, a.settings.UpdateInstall = true, true

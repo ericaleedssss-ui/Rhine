@@ -14,6 +14,7 @@ import (
 // settings are the listener's choices, kept in settings.json in the user
 // data directory.
 type settings struct {
+	ChorusMarks              bool     `json:"chorusMarks,omitempty"`
 	HomeOrder                []string `json:"homeOrder,omitempty"`
 	HomeHidden               []string `json:"homeHidden,omitempty"`
 	MiniLocked               bool     `json:"miniLocked,omitempty"`

@@ -240,6 +240,7 @@ type batchSelection struct {
 	downloads bool
 	order     bool // to change the playlist's order (ui_order_mode.go)
 	selected  map[int64]bool
+	anchor    int64
 }
 
 // startBatch enters selection in the playlist itself: no dialog, just the
@@ -343,7 +344,34 @@ func (a *app) toggleBatch(id int64) {
 	} else {
 		a.batch.selected[id] = true
 	}
+	a.batch.anchor = id
 	a.redraw()
+}
+
+// clickBatch extends the anchor's selection state through the clicked track with Shift.
+func (a *app) clickBatch(tracks []netease.Track, at int, mods ui.Modifiers) {
+	id := a.batchTrackID(&tracks[at])
+	if mods&ui.Shift == 0 || a.batch.anchor == 0 {
+		a.toggleBatch(id)
+		return
+	}
+	for from := range tracks {
+		if a.batchTrackID(&tracks[from]) != a.batch.anchor {
+			continue
+		}
+		chosen := a.batch.selected[a.batch.anchor]
+		for i := min(from, at); i <= max(from, at); i++ {
+			key := a.batchTrackID(&tracks[i])
+			if chosen {
+				a.batch.selected[key] = true
+			} else {
+				delete(a.batch.selected, key)
+			}
+		}
+		a.redraw()
+		return
+	}
+	a.toggleBatch(id)
 }
 
 func (a *app) batchCount(pl *netease.Playlist) int {

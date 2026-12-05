@@ -744,7 +744,7 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 			play := func() { a.playPicked(tracks, i) }
 			switch {
 			case batch:
-				a.toggleBatch(rowID)
+				a.clickBatch(tracks, i, row.ClickModifiers())
 			case tr.Playable():
 				play()
 			default:

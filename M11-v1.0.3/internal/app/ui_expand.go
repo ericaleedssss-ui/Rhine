@@ -154,6 +154,7 @@ func (a *app) flyScrub(c *ui.Context, r ui.Rect, track, fill, smoke ui.Color, k,
 	track = flyScrubTrack(track, k)
 	pl, st := a.pl, &a.npScrub
 	dur := pl.Duration().Seconds()
+	choruses, chorusSince := a.choruses(c.Now())
 	at := float32(0)
 	if dur > 0 {
 		at = float32(pl.Position().Seconds() / dur)
@@ -170,6 +171,20 @@ func (a *app) flyScrub(c *ui.Context, r ui.Rect, track, fill, smoke ui.Color, k,
 		if got, ok := pl.Downloaded(); ok && float32(got) < 1 {
 			p.Fill(ui.Rect{X: b.X, Y: y, W: b.W * float32(got), H: thick}, track, thick/2)
 		}
+		st.flownChoruses = 0
+		if len(choruses) > 0 {
+			in := a.chorusAlpha(chorusSince, p.Now())
+			if in < 1 {
+				p.AnimationFrame()
+			}
+			in *= flyChorusIn(k, 0.34*in) // drawChorus washes at 0.34 of in
+			for _, ch := range choruses {
+				if x0, x1, ok := chorusSpan(ch, b.X, b.W, dur); ok {
+					drawChorus(p, x0, x1, y, thick, chorusColor(fill, smoke), in, 0)
+					st.flownChoruses++
+				}
+			}
+		}
 		played := ui.Rect{X: b.X, Y: y, W: max(thick, head-b.X), H: thick}
 		if st.lamp {
 			drawBarGlow(p, played, cy, a.glowColor, a.glowGain()*k)
@@ -182,6 +197,17 @@ func (a *app) flyScrub(c *ui.Context, r ui.Rect, track, fill, smoke ui.Color, k,
 			p.Fill(played, fill, thick/2)
 		}
 	})
+}
+
+// flyChorusIn keeps the choruses of the flight, a faint, as faint as they
+// are while the scrubber at either end, which draws them too, takes over:
+// the two together make a, not more, as flyScrubTrack keeps the track.
+func flyChorusIn(k, a float32) float32 {
+	land := max(easeRange(k, 1-flightEnd, 1-flightTouch), 1-easeRange(k, flightTouch, flightEnd))
+	if land >= 1 {
+		return 0
+	}
+	return (1 - land) / (1 - a*land)
 }
 
 // flown hides e, what stays in the view, until the flight that draws it is
