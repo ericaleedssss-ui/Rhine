@@ -64,6 +64,27 @@ func trayPopupFixture(t *testing.T) (*app, *ui.Tester, *[]*testTrayPopup) {
 	return a, tt, &all
 }
 
+// The last tray command stays inside the menu without a wheel action, even on a short screen.
+func TestTrayPopupQuitVisibleWithoutScrolling(t *testing.T) {
+	for _, height := range []int{trayPopupHeight, 320} {
+		a := newTestApp()
+		a.settings = defaultSettings()
+		a.pl.Cue([]netease.Track{{ID: 7, Name: "宝船"}})
+		tt := ui.NewTester(a.trayPopupView, trayPopupWidth, height)
+		tt.Frame()
+		label := "退出" + mygo.App.Name()
+		quit, ok := tt.Find(label)
+		if !ok || quit.H <= 0 || quit.Y+quit.H > float32(height-trayPopupMargin) {
+			t.Fatalf("height %d: quit is outside the card: %v", height, quit)
+		}
+		tt.Wheel(100, 160, 0, -500)
+		tt.Frame()
+		if after, ok := tt.Find(label); !ok || after != quit {
+			t.Fatalf("height %d: the menu scrolled: %v to %v", height, quit, after)
+		}
+	}
+}
+
 // Tray clicks must close before dispatching playback, queue, like and lyrics actions.
 func TestTrayPopupCommands(t *testing.T) {
 	a, tt, windows := trayPopupFixture(t)

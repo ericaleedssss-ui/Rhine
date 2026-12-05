@@ -9,7 +9,7 @@ import (
 
 const (
 	trayPopupWidth  = 288 // 240 DIP menu, with room for its transparent shadow
-	trayPopupHeight = 404
+	trayPopupHeight = 444 // fits the transport and all command rows
 	trayPopupMargin = 24
 	// trayPopupGap is between the icon and the card, not the window: the
 	// window's transparent margin reaches over it.
@@ -313,8 +313,20 @@ func (a *app) trayPopupView(c *ui.Context) {
 			// a window with room around it, was cut off square at its edges (#22).
 			card.Shadow(0, trayShadowY, trayShadowBlur, trayShadowSpread, ui.RGBA(0, 0, 0, .3))
 			card.TextColor(p.text).Children(func() {
-				ui.Scroll(c.Key("tray-commands")).Fill().Padding(6).Gap(1).
-					Role(ui.RoleMenu).Label("托盘菜单").FocusGroup(ui.Vertical).Children(func() {
+				commands := ui.Column(c.Key("tray-commands"))
+				width, height := c.Size()
+				height -= 2 * trayPopupMargin
+				const cardHeight = trayPopupHeight - 2*trayPopupMargin
+				if height > 0 && height < cardHeight {
+					// The native window can be shorter on a high-DPI screen.
+					// Fit the full card so every command remains reachable.
+					scale := height / cardHeight
+					commands.Absolute().Top(0).Left(0).Size((width-2*trayPopupMargin)/scale, cardHeight).
+						TransformOrigin(0, 0).Scale(scale, scale)
+				} else {
+					commands.Fill()
+				}
+				commands.Padding(6).Gap(1).Role(ui.RoleMenu).Label("托盘菜单").FocusGroup(ui.Vertical).Children(func() {
 					for i, group := range a.trayCommands() {
 						if i > 0 {
 							ui.Box(c).Height(.5).Margin(4, 8).Background(popoverColors(p.dark).edge)
