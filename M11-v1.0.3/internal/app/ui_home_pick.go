@@ -39,9 +39,12 @@ func (a *app) rhineRecommendationPick(c *ui.Context, width, u float32) {
 	s := &a.homeSections
 	section := &s.recommendations
 	items := section.items[:min(discoveryPickLimit, len(section.items))]
-	card := ui.Box(c).Size(width, discoveryHeight*u).Shrink(0).Radius(discoveryCorner * u).Clip()
+	// The populated ticket's paper already draws rounded, notched edges.
+	// Its moving text needs only rectangular clipping. A rounded parent
+	// otherwise gives the transformed text a mask the size of the whole card.
+	card := ui.Box(c).Size(width, discoveryHeight*u).Shrink(0).Clip()
 	if len(items) == 0 {
-		card.Shadow(0, 2*u, 12*u, 0, homeInk.Alpha(.04))
+		card.Radius(discoveryCorner*u).Shadow(0, 2*u, 12*u, 0, homeInk.Alpha(.04))
 		if a.pal.dark {
 			a.homeFrost(card, discoveryCorner*u)
 		} else {

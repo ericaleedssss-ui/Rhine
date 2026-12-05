@@ -715,7 +715,6 @@ const (
 	homeRankStub           = 48
 	homeRankLeft           = 68
 	homeRankRight          = 18
-	homeRankCoverPixels    = 640
 	homeRankExpandedHeight = homeRankHeight - homeRankTop - (homeRankLimit-1)*homeRankRowHeight - homeRankBottom
 )
 
@@ -765,6 +764,20 @@ func (a *app) loadHomeRank(id int64, refresh bool) {
 	}()
 }
 
+// Use a cover bucket large enough for the expanded row at 2x density.
+// Buckets keep a resize from fetching a new cover for every pixel of width.
+func homeRankCoverSize(contentWidth, u, zoom float32) int {
+	pixels := 2 * zoom * max(contentWidth, homeRankExpandedHeight*u)
+	switch {
+	case pixels <= 320:
+		return 320
+	case pixels <= 480:
+		return 480
+	default:
+		return 640
+	}
+}
+
 func (a *app) rhineRank(c *ui.Context, x, width, u float32) {
 	s := &a.homeRank
 	options := a.homeChartOptions()
@@ -778,11 +791,12 @@ func (a *app) rhineRank(c *ui.Context, x, width, u float32) {
 	card := ui.Box(c).Absolute().Left(x).Top(0).Size(width, homeRankHeight*u)
 	left, right := homeRankLeft*u, homeRankRight*u
 	contentWidth := width - left - right
+	coverPixels := homeRankCoverSize(contentWidth, u, c.Zoom())
 	rows := s.rows[:min(homeRankLimit, len(s.rows))]
 	var art *artwork
 	if len(rows) > 0 {
 		cover := rows[min(s.expanded, len(rows)-1)].Album.PicURL
-		art = a.art.get(netease.Sized(cover, homeRankCoverPixels), false)
+		art = a.art.get(netease.Sized(cover, coverPixels), false)
 	}
 	reduced := a.motion == motionOff || c.Preferences().ReduceMotion
 	a.homeRankPaper(card, art, u, reduced)
@@ -827,7 +841,7 @@ func (a *app) rhineRank(c *ui.Context, x, width, u float32) {
 		})
 		a.homeRankTicketStub(c.Key("stub"), updatedAt, len(rows), u)
 		if len(rows) > 0 {
-			a.rhineRankRows(c.Key("songs"), rows, contentWidth, u)
+			a.rhineRankRows(c.Key("songs"), rows, contentWidth, u, coverPixels)
 		} else if s.loading || s.catalogLoading {
 			ui.Column(c).Absolute().Top(homeRankTop * u).Left(left).Right(right).Gap(15 * u).Children(func() {
 				ui.Box(c).Height(homeRankExpandedHeight * u).Radius(14 * u).Background(a.pal.hover)
@@ -854,7 +868,7 @@ func (a *app) rhineRank(c *ui.Context, x, width, u float32) {
 	})
 }
 
-func (a *app) rhineRankRows(c *ui.Context, rows []netease.ChartTrack, width, u float32) {
+func (a *app) rhineRankRows(c *ui.Context, rows []netease.ChartTrack, width, u float32, coverPixels int) {
 	s := &a.homeRank
 	list := ui.Column(c).Absolute().Top(homeRankTop * u).Left(homeRankLeft * u).Right(homeRankRight * u).AlignItems(ui.Stretch)
 	px, py, over := list.PointerPosition()
@@ -903,7 +917,7 @@ func (a *app) rhineRankRows(c *ui.Context, rows []netease.ChartTrack, width, u f
 				if reveal > .02 {
 					ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Opacity(reveal).PassThrough().
 						Background(ui.Hex("#3e404a")).Radius(14 * u).Children(func() {
-						a.coverFillOn(c, row.Album.PicURL, homeRankCoverPixels, 14*u, ui.Hex("#3E404A"))
+						a.coverFillOn(c, row.Album.PicURL, coverPixels, 14*u, ui.Hex("#3E404A"))
 						ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(14 * u).
 							LinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
 								{At: 0, Color: ui.RGBA(10, 10, 14, .52)}, {At: .40, Color: ui.Transparent},
