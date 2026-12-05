@@ -47,7 +47,7 @@ func (a *app) rowActs(c *ui.Context, row ui.Element, tr *netease.Track, pid int6
 	if a.motion != motionOff {
 		k = row.AnimateTo("acts", k, motionFade)
 	}
-	acts := ui.Row(c.Key("acts")).Width(rowActsW).Shrink(0).Margin(0, 10, 0, 0).Gap(2).AlignItems(ui.Center).Justify(ui.End)
+	acts := ui.Row(c.Key("acts")).Absolute().Right(10).Top(0).Bottom(0).Width(rowActsW).Gap(2).AlignItems(ui.Center).Justify(ui.End)
 	if k < 0.999 {
 		acts.Opacity(k)
 	}

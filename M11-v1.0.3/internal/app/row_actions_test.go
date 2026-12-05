@@ -146,3 +146,30 @@ func TestRowActsFrames(t *testing.T) {
 		save("rowacts-comments-"+theme, tt)
 	}
 }
+
+// Hovering a shared track row used to push the singer down as the buttons loaded.
+func TestRowActionsKeepArtistPosition(t *testing.T) {
+	a := newTestApp()
+	track := netease.Track{ID: 42, Name: "Outside", Artists: []netease.Artist{{ID: 77, Name: "Fleeting Colours"}}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.trackRows(c, []netease.Track{track}, false, func(*ui.Context) {})
+	}, 1200, 800)
+	tt.Frame()
+	before, ok := tt.Find("Fleeting Colours")
+	if !ok {
+		t.Fatal("artist is missing before hover")
+	}
+	row, ok := tt.Find("Outside")
+	if !ok {
+		t.Fatal("track row is missing")
+	}
+	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.Advance(time.Second)
+	tt.Frame()
+	if _, ok := tt.Find("查看评论"); !ok {
+		t.Fatal("hover did not reveal the row actions")
+	}
+	if after, ok := tt.Find("Fleeting Colours"); !ok || before != after {
+		t.Fatalf("artist moved on hover: %v to %v", before, after)
+	}
+}

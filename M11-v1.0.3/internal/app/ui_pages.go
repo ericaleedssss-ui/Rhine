@@ -649,9 +649,14 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 					spans = append(spans, ui.Span{Text: "（" + tr.Alias[0] + "）", Color: p.faint})
 				}
 				ui.Row(c.Key("title-line")).AlignItems(ui.Center).Children(func() {
-					ui.RichText(c, spans...).Grow(1).MinWidth(0).FontSize(14).SingleLine()
-					if !batch && rowActsFit(w-reserve) && (hovered || a.rowActsHeld(tr)) {
-						a.rowActs(c, row, tr, pid, true)
+					text := ui.RichText(c, spans...).Grow(1).MinWidth(0).FontSize(14).SingleLine()
+					if !batch && rowActsFit(w-reserve) {
+						// Reserve the same title width under the pointer. The action
+						// buttons must not contribute to the height of either line.
+						text.Margin(0, rowActsW+10, 0, 0)
+						if hovered || a.rowActsHeld(tr) {
+							a.rowActs(c, row, tr, pid, true)
+						}
 					}
 				})
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
