@@ -4,7 +4,9 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
+	"netease-music-mygo/internal/musiclink"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -52,7 +54,7 @@ func (a *app) musicLinkCapsule(c *ui.Context) {
 	ink := a.inkOn(a.nowPlaying)
 	panel := ui.Row(c.Key("share-link-capsule")).Absolute().Left((w-width)/2).Bottom(bottom).
 		Size(width, linkCapsuleHeight).Padding(0, 10, 0, 8).AlignItems(ui.Center).TextColor(ink.text)
-	a.pane(panel, 28, a.nowPlaying).Radius(28)
+	a.musicLinkCapsuleSurface(panel)
 	if a.motion != motionOff {
 		panel.Transition(ui.ElementTransition{Animation: &linkSlide, Enter: &ui.Motion{Y: 6}, Exit: &ui.Motion{Y: 6}})
 	}
@@ -105,21 +107,36 @@ func (a *app) musicLinkCapsule(c *ui.Context) {
 		} else if musicLinkClose(c, ink).Clicked() {
 			closeCapsule()
 		}
-		if rich && !probing {
-			paused, start := state.paused, ringStart.Add(state.pauseTime)
-			ui.Box(c.Key("share-link-rim")).Absolute().Left(0).Right(0).Top(0).Bottom(0).PassThrough().
-				Draw(func(p *ui.Painter, r ui.Rect) {
-					at := p.Now()
-					if !paused.IsZero() {
-						at = paused
-					} else if at.Before(start.Add(linkCapsuleDuration)) {
-						p.After(time.Second / 60)
-					}
-					drawMusicLinkRim(p, r, max(0, min(1, float64(at.Sub(start))/float64(linkCapsuleDuration))), a.pal.accent)
-				})
-		}
 	})
+	if rich && !probing {
+		paused, start := state.paused, ringStart.Add(state.pauseTime)
+		colors := musicLinkRimColors(result.Song.Link.Platform)
+		panel.Draw(func(p *ui.Painter, r ui.Rect) {
+			at := p.Now()
+			if !paused.IsZero() {
+				at = paused
+			} else if at.Before(start.Add(linkCapsuleDuration)) {
+				p.After(time.Second / 60)
+			}
+			drawMusicLinkRim(p, r, float64(at.Sub(start))/float64(linkCapsuleDuration), colors)
+		})
+	}
 	panel.OnShortcut(0, ui.KeyEscape, closeCapsule)
+}
+
+// The share capsule uses the frosted material in the visual draft. The
+// Windows reduced-transparency setting still gets a solid reading surface.
+func (a *app) musicLinkCapsuleSurface(e ui.Element) {
+	tint, rim := ui.Hex("#f0f3f7"), white.Alpha(.7)
+	if a.pal.dark || a.nowPlaying {
+		tint, rim = ui.Hex("#232327"), white.Alpha(.17)
+	}
+	e.Radius(linkCapsuleHeight/2).Shadow(0, 10, 32, 0, ui.RGBA(30, 40, 60, .14)).Border(1, rim)
+	if a.opaqueGlass || a.settings.PowerSaver {
+		e.Background(tint)
+		return
+	}
+	e.Material(frostedSurface{blur: glass.Blur{Radius: 24}, tint: tint, veil: .7})
 }
 
 func (s *linkCapsule) elapsed(now, start time.Time, hold bool) time.Duration {
@@ -266,41 +283,80 @@ func (a *app) musicLinkFlight(c *ui.Context) {
 	})
 }
 
-// Sample one lap of a stadium, starting above the cover. A short bright
-// segment follows the perimeter, with a softer, tapering tail behind it.
-func drawMusicLinkRim(p *ui.Painter, r ui.Rect, progress float64, accent ui.Color) {
-	const pieces = 24
+func musicLinkRimColors(platform musiclink.Platform) [4]ui.Color {
+	if platform == musiclink.QQ {
+		return [4]ui.Color{ui.RGB(130, 230, 200), ui.RGB(80, 180, 230), ui.RGB(110, 120, 230), ui.RGB(190, 130, 230)}
+	}
+	return [4]ui.Color{ui.RGB(255, 190, 110), ui.RGB(240, 100, 140), ui.RGB(150, 110, 230), ui.RGB(90, 170, 255)}
+}
+
+// Paint the draft's tapered trail along a stadium, starting above the cover.
+// Painter.Line only supports horizontal and vertical strokes. On the ends,
+// follow the arc with a path rather than snapping the stroke to either axis.
+func drawMusicLinkRim(p *ui.Painter, r ui.Rect, progress float64, colors [4]ui.Color) {
+	if progress <= 0 || progress >= 1 || r.W < r.H || r.H <= 1 {
+		return
+	}
+	const pieces = 48
+	radius := float64(r.H)/2 - .5
+	straight := float64(r.W - r.H)
+	arc := math.Pi * radius
+	length := 2 * (straight + arc)
+	cover := float64(8 + linkCoverSize/2)
+	start := cover - float64(r.H)/2
+	head := start + progress*length
+	taper := min(1, progress/.08) * min(1, (1-progress)/.08)
+	step := length * .34 * taper / pieces
+	var path ui.Path
 	for i := range pieces {
-		f := float64(i) / pieces
-		d := f * .34
-		if d >= progress {
+		end := head - float64(i)*step
+		if end <= start {
 			break
 		}
-		x1, y1 := musicLinkRimPoint(r, progress-d)
-		x2, y2 := musicLinkRimPoint(r, max(0, progress-d-.34/pieces))
-		alpha := float32(1 - f)
-		p.Line(x1, y1, x2, y2, 4, accent.Alpha(.16*alpha))
-		p.Line(x1, y1, x2, y2, 1.5, accent.Mix(white, .42*alpha).Alpha(alpha))
+		begin := max(start, end-step)
+		u := float64(i) / (pieces - 1)
+		alpha := float32(math.Pow(math.Sin(math.Pi*min(1, u*1.15)), .8))
+		if alpha < .01 {
+			continue
+		}
+		part := u * float64(len(colors)-1)
+		idx := min(int(part), len(colors)-2)
+		color := colors[idx].Mix(colors[idx+1], float32(part-float64(idx)))
+		x0, y0 := musicLinkRimPoint(r, begin, straight, arc, radius)
+		x1, y1 := musicLinkRimPoint(r, end, straight, arc, radius)
+		if y0 == y1 {
+			p.Line(x0, y0, x1, y1, 9, color.Alpha(.09*alpha))
+			p.Line(x0, y0, x1, y1, 5, color.Alpha(.20*alpha))
+			p.Line(x0, y0, x1, y1, 1.6, color.Alpha(.9*alpha))
+			continue
+		}
+		path.Reset().MoveTo(x0, y0).Cap(ui.ButtCap)
+		steps := int(math.Ceil((end - begin) / 2))
+		for j := 1; j < steps; j++ {
+			x, y := musicLinkRimPoint(r, begin+(end-begin)*float64(j)/float64(steps), straight, arc, radius)
+			path.LineTo(x, y)
+		}
+		path.LineTo(x1, y1)
+		p.StrokePath(&path, 9, color.Alpha(.09*alpha))
+		p.StrokePath(&path, 5, color.Alpha(.20*alpha))
+		p.StrokePath(&path, 1.6, color.Alpha(.9*alpha))
 	}
 }
 
-func musicLinkRimPoint(r ui.Rect, progress float64) (float32, float32) {
-	radius := float64(r.H/2 - 1)
-	straight := float64(r.W - r.H)
-	arc := math.Pi * radius
-	d := progress * (2*straight + 2*arc)
+func musicLinkRimPoint(r ui.Rect, d, straight, arc, radius float64) (float32, float32) {
 	x, y := float64(r.X+r.H/2), float64(r.Y+r.H/2)
+	d = math.Mod(d, 2*(straight+arc))
 	switch {
 	case d <= straight:
 		x, y = x+d, y-radius
 	case d <= straight+arc:
-		a := (d-straight)/radius - math.Pi/2
-		x, y = x+straight+radius*math.Cos(a), y+radius*math.Sin(a)
+		s, c := math.Sincos((d-straight)/radius - math.Pi/2)
+		x, y = x+straight+radius*c, y+radius*s
 	case d <= 2*straight+arc:
 		x, y = x+2*straight+arc-d, y+radius
 	default:
-		a := (d-2*straight-arc)/radius + math.Pi/2
-		x, y = x+radius*math.Cos(a), y+radius*math.Sin(a)
+		s, c := math.Sincos((d-2*straight-arc)/radius + math.Pi/2)
+		x, y = x+radius*c, y+radius*s
 	}
 	return float32(x), float32(y)
 }

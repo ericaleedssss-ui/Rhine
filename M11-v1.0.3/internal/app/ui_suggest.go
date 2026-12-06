@@ -197,16 +197,27 @@ func (a *app) searchField(c *ui.Context, coverTint ui.Color, hoverSurface bool) 
 			if q == "" {
 				panel.Label("搜索历史")
 				if savedShare {
-					ui.Row(c.Key("saved-share")).AlignItems(ui.Center).Children(func() {
-						option("share-link", "查看识别的歌曲："+share.Song.Name).Grow(1).MinWidth(0).Children(func() {
-							a.cover(c.Key("share-cover"), share.Song.Cover, 96, 28, 14)
+					card := white.Alpha(.62)
+					if a.pal.dark {
+						card = white.Alpha(.12)
+					}
+					ui.Row(c.Key("saved-share")).Margin(2, 0, 6, 0).Padding(0, 4, 0, 0).
+						Radius(16).Background(card).AlignItems(ui.Center).Children(func() {
+						row := cb.Item("share-link").Grow(1).MinWidth(0).Padding(12, 4, 12, 12).
+							Gap(14).Radius(16).AlignItems(ui.Center).Label("查看识别的歌曲：" + share.Song.Name)
+						if row.Highlighted() {
+							row.Background(ink.hover)
+						}
+						row.Children(func() {
+							a.cover(c.Key("share-cover"), share.Song.Cover, 128, 52, 12).
+								Shrink(0).Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, .18))
 							ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-								ui.Text(c, share.Song.Name).FontSize(13).FontWeight(600).SingleLine()
-								ui.Text(c, linkCredit(share.Song)).FontSize(11.5).TextColor(ink.muted).SingleLine()
+								ui.Text(c, share.Song.Name).FontSize(16).FontWeight(700).SingleLine()
+								ui.Text(c, linkCredit(share.Song)).FontSize(13).TextColor(ink.muted).SingleLine()
 							})
-							ui.Text(c, "前往 →").FontSize(12).TextColor(a.pal.accent)
+							ui.Text(c, "前往 →").FontSize(14).FontWeight(600).TextColor(a.pal.accent).Shrink(0)
 						})
-						if iconButton(c.Key("forget-share"), iconX, 10, ink.muted, "移除识别的链接").KeepFocus().Size(26, 26).Clicked() {
+						if iconButton(c.Key("forget-share"), iconX, 10, ink.muted, "移除识别的链接").KeepFocus().Size(26, 26).Shrink(0).Clicked() {
 							a.musicLinks.clear()
 						}
 					})
