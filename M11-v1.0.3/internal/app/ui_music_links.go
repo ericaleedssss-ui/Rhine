@@ -166,7 +166,7 @@ func (a *app) musicLinkActions(c *ui.Context, bounds ui.Rect, result musiclink.R
 
 	ui.Row(c.Key("share-actions")).Gap(4).Shrink(0).AlignItems(ui.Center).Children(func() {
 		play := iconButton(c.Key("share-play"), linkPlayIcon, 15, playInk, "播放分享歌曲").
-			Size(28, 28).Border(.75, ink.line).Disabled(!playable).Tooltip("播放")
+			Size(28, 28).Disabled(!playable).Tooltip("播放")
 		if play.Clicked() {
 			a.foldMusicLink(c, true, bounds)
 			a.pl.PlayNow(tr)

@@ -82,6 +82,22 @@ func TestMusicLinkMatch(t *testing.T) {
 	}
 }
 
+// The QQ credit and NetEase credit identify the same artist, not every version.
+func TestMusicLinkMatchCrossPlatformArtistCredit(t *testing.T) {
+	song := Song{Name: "銀の龍の背に乗って", Artists: []string{"中岛美雪"}, Duration: 376093 * time.Millisecond}
+	studio := netease.Track{ID: 624751, Name: song.Name, Artists: []netease.Artist{{Name: "中島みゆき"}}, Duration: 376093}
+	mix := studio
+	mix.ID, mix.Name = 624759, studio.Name+"(TV MIX)"
+	live := studio
+	live.ID, live.Duration = 2731365783, 382360
+	if got := match(song, []netease.Track{mix, live}); got.ID != 0 {
+		t.Fatalf("matched a different recording: %d", got.ID)
+	}
+	if got := match(song, []netease.Track{mix, live, studio}); got.ID != studio.ID {
+		t.Fatalf("matched %d, want %d", got.ID, studio.ID)
+	}
+}
+
 // A changed QQ response must not associate metadata with the wrong song ID.
 func TestMusicLinkQQDecode(t *testing.T) {
 	const fixture = `{"code":0,"req":{"code":0,"data":{"track_info":{"id":42,"mid":"track42","name":"歌名","singer":[{"name":"歌手"}],"album":{"mid":"album42","name":"专辑"},"interval":150}}}}`

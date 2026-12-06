@@ -20,13 +20,24 @@ func normalized(s string) string {
 	}, s)
 }
 
+// Canonicalize verified cross-service credits, not arbitrary similar names.
+func artistKey(name string) string {
+	key := normalized(name)
+	switch key {
+	case "中岛美雪", "中島美雪":
+		return "中島みゆき"
+	default:
+		return key
+	}
+}
+
 // An exact title (including version qualifiers), the same artist credits and
 // a close duration are required. Album agreement breaks otherwise close ties.
 func match(song Song, tracks []netease.Track) netease.Track {
 	title, album := normalized(song.Name), normalized(song.Album)
 	artists := make(map[string]bool, len(song.Artists))
 	for _, artist := range song.Artists {
-		if key := normalized(artist); key != "" {
+		if key := artistKey(artist); key != "" {
 			artists[key] = true
 		}
 	}
@@ -43,7 +54,7 @@ func match(song Song, tracks []netease.Track) netease.Track {
 		sameArtists := true
 		matched := make(map[string]bool, len(t.Artists))
 		for _, credit := range t.Artists {
-			key := normalized(credit.Name)
+			key := artistKey(credit.Name)
 			if !artists[key] || matched[key] {
 				sameArtists = false
 				break
