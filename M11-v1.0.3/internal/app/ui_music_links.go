@@ -64,7 +64,7 @@ func (a *app) musicLinkCapsule(c *ui.Context) {
 	}
 	// Focus, the pointer and the playlist menu keep the listener's controls
 	// available. Only the border painter requests intermediate frames.
-	elapsed := state.elapsed(now, ringStart, panel.Hovered() || panel.FocusWithin() || state.adding && a.menu.open)
+	elapsed := state.elapsed(now, ringStart, panel.Hovered() || panel.FocusWithin())
 	closeCapsule := func() { a.foldMusicLink(c, false, panel.LayoutBounds()) }
 	if elapsed >= linkCapsuleDuration {
 		closeCapsule()
@@ -151,77 +151,45 @@ func musicLinkClose(c *ui.Context, ink paneInk) ui.Element {
 	return iconButton(c.Key("share-close"), iconX, 10, ink.muted, "关闭链接提示").Size(26, 26).Tooltip("关闭")
 }
 
+var (
+	linkPlayIcon = strokeIcon(`<path d="M8 5l11 7-11 7z"/>`)
+	linkNextIcon = strokeIcon(`<path d="M6 5l9 7-9 7zM18 5v14"/>`)
+	linkViewIcon = strokeIcon(`<path d="M5 12h14m-6-6 6 6-6 6"/>`)
+)
+
 func (a *app) musicLinkActions(c *ui.Context, bounds ui.Rect, result musiclink.Result, ink paneInk, closeCapsule func()) {
 	tr := result.Exact
 	playable := tr.ID != 0 && tr.Playable()
-	playInk, playFill := white, ink.text
-	if a.nowPlaying || a.pal.dark {
-		playInk = ui.Hex("#1d1d1f")
-	}
-	glyph := ink.text
+	playInk := ink.text
 	if !playable {
-		playInk, playFill, glyph = ink.muted, ink.hover, ink.faint
+		playInk = ink.faint
 	}
 
-	ui.Row(c.Key("share-actions")).Gap(5).Shrink(0).AlignItems(ui.Center).Children(func() {
-		play := iconButton(c.Key("share-play"), iconPlay, 12, playInk, "播放分享歌曲").
-			Size(36, 36).Background(playFill).Disabled(!playable).Tooltip("播放")
+	ui.Row(c.Key("share-actions")).Gap(4).Shrink(0).AlignItems(ui.Center).Children(func() {
+		play := iconButton(c.Key("share-play"), linkPlayIcon, 15, playInk, "播放分享歌曲").
+			Size(28, 28).Border(.75, ink.line).Disabled(!playable).Tooltip("播放")
 		if play.Clicked() {
 			a.foldMusicLink(c, true, bounds)
 			a.pl.PlayNow(tr)
 			return
 		}
-		next := iconButton(c.Key("share-next"), iconNext, 14, glyph, "下一首播放").
-			Size(34, 34).Disabled(!playable).Tooltip("下一首播放")
+		next := iconButton(c.Key("share-next"), linkNextIcon, 15, playInk, "下一首播放").
+			Size(28, 28).Disabled(!playable).Tooltip("下一首播放")
 		if next.Clicked() {
 			a.musicLinks.clear()
 			a.playNext([]netease.Track{tr})
 			return
 		}
-		if playable {
-			add := iconButton(c.Key("share-add"), iconPlus, 15, ink.text, "添加到歌单").
-				Size(30, 30).Tooltip("添加到歌单")
-			if add.Clicked() {
-				a.musicLinks.capsule.adding = a.musicLinkPlaylists(add, tr)
-			}
-		}
-		view := paintedPillButton(c.Key("share-find"), nil, "前往查看 →", pillPaint{
-			fill: ink.hover, hover: ink.press, text: ink.text,
-			transition: ui.Animation{Duration: 120 * time.Millisecond},
-		}).PaddingX(14).Shrink(0).Label("前往查看")
+		view := iconButton(c.Key("share-find"), linkViewIcon, 15, ink.text, "前往查看").
+			Size(28, 28).Tooltip("前往查看")
 		if view.Clicked() {
 			a.viewMusicLink(result)
+			return
 		}
-		if musicLinkClose(c, ink).Clicked() {
+		if musicLinkClose(c, ink).Margin(0, 0, 0, 5).Clicked() {
 			closeCapsule()
 		}
 	})
-}
-
-func (a *app) musicLinkPlaylists(b ui.Element, tr netease.Track) bool {
-	if a.profile == nil {
-		a.musicLinks.clear()
-		a.rowAddTo(b, tr, 0)
-		return false
-	}
-	for _, act := range a.playlistActions(&tr, 0) {
-		if act.sub == nil {
-			continue
-		}
-		for _, group := range act.sub {
-			for i := range group {
-				if run := group[i].do; run != nil {
-					group[i].do = func() {
-						a.musicLinks.clear()
-						run()
-					}
-				}
-			}
-		}
-		a.menuBelow(b, a.nowPlaying, act.sub, nil)
-		return a.menu.open
-	}
-	return false
 }
 
 func (a *app) foldMusicLink(c *ui.Context, player bool, bounds ui.Rect) {
