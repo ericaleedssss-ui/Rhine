@@ -11,9 +11,13 @@ import (
 )
 
 const (
-	linkCapsuleHeight = 56
-	linkCoverSize     = 40
-	linkProbeTime     = 950 * time.Millisecond
+	linkCapsuleWidth       = 592
+	linkCapsuleHeight      = 62
+	linkCapsuleBorder      = 1
+	linkCapsulePaddingLeft = 9
+	linkCoverSize          = 44
+	linkCoverInset         = linkCapsulePaddingLeft + linkCapsuleBorder
+	linkProbeTime          = 950 * time.Millisecond
 )
 
 var linkSlide = ui.Animation{Duration: 320 * time.Millisecond}
@@ -32,7 +36,7 @@ func (a *app) musicLinkCapsule(c *ui.Context) {
 		return
 	}
 	w, _ := c.Size()
-	width := min(float32(560), w-32)
+	width := min(linkCapsuleWidth, w-32)
 	_, bottom := a.insets(c)
 	bottom = max(102, bottom+12)
 	now := c.Now()
@@ -53,7 +57,7 @@ func (a *app) musicLinkCapsule(c *ui.Context) {
 	result := *s.preview
 	ink := a.inkOn(a.nowPlaying)
 	panel := ui.Row(c.Key("share-link-capsule")).Absolute().Left((w-width)/2).Bottom(bottom).
-		Size(width, linkCapsuleHeight).Padding(0, 10, 0, 8).AlignItems(ui.Center).TextColor(ink.text)
+		Size(width, linkCapsuleHeight).Padding(0, 10, 0, linkCapsulePaddingLeft).AlignItems(ui.Center).TextColor(ink.text)
 	a.musicLinkCapsuleSurface(panel)
 	if a.motion != motionOff {
 		panel.Transition(ui.ElementTransition{Animation: &linkSlide, Enter: &ui.Motion{Y: 6}, Exit: &ui.Motion{Y: 6}})
@@ -70,14 +74,14 @@ func (a *app) musicLinkCapsule(c *ui.Context) {
 		c.After(linkCapsuleDuration - elapsed)
 	}
 	panel.Children(func() {
-		cover := ui.Box(c.Key("share-cover")).Size(linkCoverSize, linkCoverSize).Shrink(0).Radius(20)
+		cover := ui.Box(c.Key("share-cover")).Size(linkCoverSize, linkCoverSize).Shrink(0).Radius(linkCoverSize / 2)
 		cover.Shadow(0, 1, 4, 0, ink.text.Alpha(.16)).Children(func() {
 			if probing || result.Song.Cover == "" {
-				ui.Box(c).Fill().Radius(20).Background(ink.hover).Center().Children(func() {
+				ui.Box(c).Fill().Radius(linkCoverSize / 2).Background(ink.hover).Center().Children(func() {
 					ui.Icon(c, iconLink).Size(16, 16).TextColor(ink.muted)
 				})
 			} else {
-				a.cover(c.Key(result.Song.ID), result.Song.Cover, 96, linkCoverSize, 20)
+				a.cover(c.Key(result.Song.ID), result.Song.Cover, 96, linkCoverSize, linkCoverSize/2)
 			}
 		})
 		text := ui.Column(c.Key(probing)).Grow(1).Shrink(1).MinWidth(0).Padding(0, 16, 0, 12).Gap(2)
@@ -86,18 +90,18 @@ func (a *app) musicLinkCapsule(c *ui.Context) {
 		}
 		text.Children(func() {
 			if probing {
-				ui.Text(c, "识别到分享链接").FontSize(14).FontWeight(600).SingleLine()
-				ui.Text(c, "正在准备预览…").FontSize(12).TextColor(ink.muted).SingleLine()
+				ui.Text(c, "识别到分享链接").FontSize(15).FontWeight(600).SingleLine()
+				ui.Text(c, "正在准备预览…").FontSize(13).TextColor(ink.muted).SingleLine()
 				return
 			}
-			ui.Text(c, result.Song.Name).FontSize(14).FontWeight(600).SingleLine()
-			ui.Text(c, linkCredit(result.Song)).FontSize(12).TextColor(ink.muted).SingleLine()
+			ui.Text(c, result.Song.Name).FontSize(15).FontWeight(600).SingleLine()
+			ui.Text(c, linkCredit(result.Song)).FontSize(13).TextColor(ink.muted).SingleLine()
 		})
 		if !probing {
 			if tr := result.Exact; tr.ID != 0 && tr.Playable() {
 				a.musicLinkActions(c, panel.LayoutBounds(), tr, ink, closeCapsule)
 			} else {
-				if iconButton(c.Key("share-find"), iconSearch, 15, ink.text, "前往查看").Size(34, 34).Tooltip("前往查看").Clicked() {
+				if iconButton(c.Key("share-find"), iconSearch, 15, ink.text, "前往查看").Size(36, 36).Tooltip("前往查看").Clicked() {
 					a.viewMusicLink(result)
 				}
 				if musicLinkClose(c, ink).Clicked() {
@@ -131,7 +135,7 @@ func (a *app) musicLinkCapsuleSurface(e ui.Element) {
 	if a.pal.dark || a.nowPlaying {
 		tint, rim = ui.Hex("#232327"), white.Alpha(.17)
 	}
-	e.Radius(linkCapsuleHeight/2).Shadow(0, 10, 32, 0, ui.RGBA(30, 40, 60, .14)).Border(1, rim)
+	e.Radius(linkCapsuleHeight/2).Shadow(0, 10, 32, 0, ui.RGBA(30, 40, 60, .14)).Border(linkCapsuleBorder, rim)
 	if a.opaqueGlass || a.settings.PowerSaver {
 		e.Background(tint)
 		return
@@ -157,19 +161,20 @@ func musicLinkClose(c *ui.Context, ink paneInk) ui.Element {
 }
 
 func (a *app) musicLinkActions(c *ui.Context, bounds ui.Rect, tr netease.Track, ink paneInk, closeCapsule func()) {
+	const playSize, playLeft, actionsHeight = 36, 37, 38
 	state := &a.musicLinks.capsule
-	actions := ui.Row(c.Key("share-actions")).Size(142, 38).Shrink(0).AlignItems(ui.Center)
+	actions := ui.Row(c.Key("share-actions")).Size(142, actionsHeight).Shrink(0).AlignItems(ui.Center)
 	x, _, over := actions.PointerPosition()
 	// Opening on the collapsed close button would move it out from under
 	// the click. Start at the play button and keep its siblings reachable.
-	state.actionsOpen = over && (state.actionsOpen || (x >= 38 && x <= 72)) || state.adding && a.menu.open
+	state.actionsOpen = over && (state.actionsOpen || (x >= playLeft && x <= playLeft+playSize)) || state.adding && a.menu.open
 	playInk := white
 	if a.nowPlaying || a.pal.dark {
 		playInk = ui.Hex("#1d1d1f")
 	}
 	actions.Children(func() {
 		play := iconButton(c.Key("share-play"), iconPlay, 12, playInk, "播放分享歌曲").
-			Absolute().Left(38).Top(2).Size(34, 34).Background(ink.text).Tooltip("播放")
+			Absolute().Left(playLeft).Top((actionsHeight-playSize)/2).Size(playSize, playSize).Background(ink.text).Tooltip("播放")
 		expanded := state.actionsOpen || actions.FocusWithin() && !over
 		progress := b2f(expanded)
 		if a.motion == motionFull && !a.settings.PowerSaver {
@@ -250,7 +255,8 @@ func (a *app) foldMusicLink(c *ui.Context, player bool, bounds ui.Rect) {
 		to = ui.Rect{X: to.X + (to.W-12)/2, Y: to.Y + (to.H-12)/2, W: 12, H: 12}
 	}
 	if to.W > 0 && to.H > 0 {
-		s.flight = linkCoverFlight{url: cover, from: ui.Rect{X: bounds.X + 8, Y: bounds.Y + 8, W: 40, H: 40}, to: to, at: c.Now().Add(160 * time.Millisecond), player: player}
+		from := ui.Rect{X: bounds.X + linkCoverInset, Y: bounds.Y + (bounds.H-linkCoverSize)/2, W: linkCoverSize, H: linkCoverSize}
+		s.flight = linkCoverFlight{url: cover, from: from, to: to, at: c.Now().Add(160 * time.Millisecond), player: player}
 		c.AnimationFrame()
 	}
 }
@@ -302,7 +308,7 @@ func drawMusicLinkRim(p *ui.Painter, r ui.Rect, progress float64, colors [4]ui.C
 	straight := float64(r.W - r.H)
 	arc := math.Pi * radius
 	length := 2 * (straight + arc)
-	cover := float64(8 + linkCoverSize/2)
+	cover := float64(linkCoverInset + linkCoverSize/2)
 	start := cover - float64(r.H)/2
 	head := start + progress*length
 	taper := min(1, progress/.08) * min(1, (1-progress)/.08)
