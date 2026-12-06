@@ -23,7 +23,7 @@ const (
 var linkSlide = ui.Animation{Duration: 320 * time.Millisecond}
 
 type linkCoverFlight struct {
-	url      string
+	cover    *ui.Bitmap
 	from, to ui.Rect
 	at       time.Time
 	player   bool
@@ -196,7 +196,7 @@ func (a *app) foldMusicLink(c *ui.Context, player bool, bounds ui.Rect) {
 	if s.preview == nil {
 		return
 	}
-	cover := s.preview.Song.Cover
+	cover := bitmap(a.art.peek(netease.Sized(s.preview.Song.Cover, 96)))
 	s.capsule = linkCapsule{}
 	if player {
 		s.clear()
@@ -215,7 +215,7 @@ func (a *app) foldMusicLink(c *ui.Context, player bool, bounds ui.Rect) {
 	}
 	if to.W > 0 && to.H > 0 {
 		from := ui.Rect{X: bounds.X + linkCoverInset, Y: bounds.Y + (bounds.H-linkCoverSize)/2, W: linkCoverSize, H: linkCoverSize}
-		s.flight = linkCoverFlight{url: cover, from: from, to: to, at: c.Now().Add(160 * time.Millisecond), player: player}
+		s.flight = linkCoverFlight{cover: cover, from: from, to: to, at: c.Now().Add(160 * time.Millisecond), player: player}
 		c.AnimationFrame()
 	}
 }
@@ -229,22 +229,48 @@ func (a *app) musicLinkFlight(c *ui.Context) {
 	if f.player {
 		duration = 520 * time.Millisecond
 	}
-	if remaining := f.at.Sub(c.Now()); remaining > 0 {
-		c.After(remaining)
-		return
-	}
-	t := float32(c.Now().Sub(f.at)) / float32(duration)
-	if t >= 1 || a.motion != motionFull || a.settings.PowerSaver {
+	end := f.at.Add(duration)
+	now := c.Now()
+	if !now.Before(end) || a.motion != motionFull || a.settings.PowerSaver || c.Preferences().ReduceMotion {
 		*f = linkCoverFlight{}
 		return
 	}
-	c.AnimationFrame()
-	k := t * t * (3 - 2*t)
-	r := lerpRect(f.from, f.to, k)
-	r.Y -= 32 * 4 * k * (1 - k)
-	ui.Box(c.Key("share-cover-flight")).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).PassThrough().
-		Opacity(min(1, (1-t)/.14)).Radius(r.W/2).Shadow(0, 0, 14, 2, a.pal.accent.Alpha(.55)).Children(func() {
-		a.cover(c, f.url, 96, r.W, r.W/2)
+	if now.Before(f.at) {
+		c.After(f.at.Sub(now))
+		return
+	}
+	c.After(end.Sub(now)) // Release the bitmap when the flight finishes.
+	flight, accent := *f, a.pal.accent
+	left := min(f.from.X, f.to.X) - 8
+	top := min(f.from.Y, f.to.Y) - 40
+	right := max(f.from.X+f.from.W, f.to.X+f.to.W) + 8
+	bottom := max(f.from.Y+f.from.H, f.to.Y+f.to.H) + 8
+	ui.Box(c.Key("share-cover-flight")).Absolute().Left(left).Top(top).
+		Size(right-left, bottom-top).PassThrough().Draw(func(p *ui.Painter, _ ui.Rect) {
+		t := float32(p.Now().Sub(flight.at)) / float32(duration)
+		if t >= 1 {
+			return
+		}
+		// Repaint at display cadence without rebuilding the view or reloading artwork.
+		p.AnimationFrame()
+		k := t * t * (3 - 2*t)
+		r := lerpRect(flight.from, flight.to, k)
+		r.Y -= 32 * 4 * k * (1 - k)
+		fade := min(1, (1-t)/.14)
+		p.Transform(ui.Translation(r.X, r.Y), 0, 0, func() {
+			disk := ui.Rect{W: r.W, H: r.H}
+			p.Fill(ui.Rect{X: -2, Y: -2, W: r.W + 4, H: r.H + 4}, accent.Alpha(.22*fade), r.W/2+2)
+			if flight.cover == nil {
+				p.Fill(disk, accent.Alpha(.7*fade), r.W/2)
+				return
+			}
+			w, h := flight.cover.Size()
+			side := float32(min(w, h))
+			src := ui.Rect{X: (float32(w) - side) / 2, Y: (float32(h) - side) / 2, W: side, H: side}
+			p.Clip(disk, r.W/2, func() {
+				p.ImageRegion(flight.cover, src, disk, ui.ImageOptions{Tint: white.Alpha(fade)})
+			})
+		})
 	})
 }
 
