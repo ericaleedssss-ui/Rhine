@@ -151,10 +151,7 @@ func musicLinkClose(c *ui.Context, ink paneInk) ui.Element {
 	return iconButton(c.Key("share-close"), iconX, 10, ink.muted, "关闭链接提示").Size(26, 26).Tooltip("关闭")
 }
 
-var (
-	linkPlayIcon = strokeIcon(`<path d="M8 5l11 7-11 7z"/>`)
-	linkNextIcon = strokeIcon(`<path d="M6 5l9 7-9 7zM18 5v14"/>`)
-)
+var linkPlayIcon = strokeIcon(`<path d="M8 5l11 7-11 7z"/>`)
 
 func (a *app) musicLinkActions(c *ui.Context, bounds ui.Rect, result musiclink.Result, ink paneInk, closeCapsule func()) {
 	tr := result.Exact
@@ -172,7 +169,7 @@ func (a *app) musicLinkActions(c *ui.Context, bounds ui.Rect, result musiclink.R
 			a.pl.PlayNow(tr)
 			return
 		}
-		next := iconButton(c.Key("share-next"), linkNextIcon, 15, playInk, "下一首播放").
+		next := iconButton(c.Key("share-next"), iconQueue, 15, playInk, "下一首播放").
 			Size(28, 28).Disabled(!playable).Tooltip("下一首播放")
 		if next.Clicked() {
 			a.musicLinks.clear()
