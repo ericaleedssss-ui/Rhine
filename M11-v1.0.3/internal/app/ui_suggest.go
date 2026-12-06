@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/musiclink"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -38,6 +39,10 @@ func (a *app) suggest(q string) {
 		return
 	}
 	a.dismissSuggestions()
+	if _, found := musiclink.Find(q); found {
+		s.query = q
+		return
+	}
 	s.query, s.loading = q, true
 	s.timer = time.AfterFunc(suggestDelay, func() {
 		res, err := searchSuggest(q)
@@ -133,7 +138,21 @@ func (a *app) searchField(c *ui.Context, coverTint ui.Color, hoverSurface bool) 
 		field.Border(1, a.pal.accent.Alpha(.7))
 	}
 	field.Children(func() {
-		submit := searchButton(c.Key("submit"), ink.muted, strings.TrimSpace(a.query) != "")
+		share := a.musicLinks.preview
+		savedShare := share != nil && !a.musicLinks.capsule.shown
+		tint := ink.muted
+		if savedShare {
+			tint = a.pal.accent
+		}
+		submit := searchButton(c.Key("submit"), tint, strings.TrimSpace(a.query) != "").Bind(&a.musicLinks.searchIcon)
+		if savedShare {
+			submit.Draw(func(p *ui.Painter, r ui.Rect) {
+				p.Fill(ui.Rect{X: r.X + r.W - 6, Y: r.Y + 4, W: 5, H: 5}, a.pal.accent, 2.5)
+			})
+		}
+		if savedShare && !focused {
+			submit.Tooltip("已识别音乐链接").Label("已识别音乐链接，打开搜索")
+		}
 		cb := ui.ComboboxBase(c.Key("search"), &a.query)
 		in := cb.Input.Bind(&a.searchBox).Grow(1).MinWidth(0).
 			Placeholder("搜索歌曲、歌手、播客").FontSize(13 * u).Label("搜索")
@@ -149,7 +168,11 @@ func (a *app) searchField(c *ui.Context, coverTint ui.Color, hoverSurface bool) 
 			a.suggest(q)
 		}
 		// Empty, it lists the searches before, if any.
-		if q == "" && len(a.settings.SearchHistory) == 0 {
+		if savedShare && q == "" && (in.Clicked() || submit.Clicked()) {
+			in.Focus()
+			cb.SetOpen(true)
+		}
+		if q == "" && !savedShare && len(a.settings.SearchHistory) == 0 {
 			cb.SetOpen(false)
 		}
 		cb.Popup(func(panel ui.Element) {
@@ -173,6 +196,24 @@ func (a *app) searchField(c *ui.Context, coverTint ui.Color, hoverSurface bool) 
 			}
 			if q == "" {
 				panel.Label("搜索历史")
+				if savedShare {
+					ui.Row(c.Key("saved-share")).AlignItems(ui.Center).Children(func() {
+						option("share-link", "查看识别的歌曲："+share.Song.Name).Grow(1).MinWidth(0).Children(func() {
+							a.cover(c.Key("share-cover"), share.Song.Cover, 96, 28, 14)
+							ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+								ui.Text(c, share.Song.Name).FontSize(13).FontWeight(600).SingleLine()
+								ui.Text(c, linkCredit(share.Song)).FontSize(11.5).TextColor(ink.muted).SingleLine()
+							})
+							ui.Text(c, "前往 →").FontSize(12).TextColor(a.pal.accent)
+						})
+						if iconButton(c.Key("forget-share"), iconX, 10, ink.muted, "移除识别的链接").KeepFocus().Size(26, 26).Clicked() {
+							a.musicLinks.clear()
+						}
+					})
+					if len(a.settings.SearchHistory) == 0 {
+						return
+					}
+				}
 				ui.Row(c).Padding(2, 4, 2, 10).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, "搜索历史").FontSize(12).TextColor(ink.muted).Grow(1)
 					iconButton(c.Key("clear"), iconTrash, 14, ink.muted, "清空搜索历史").KeepFocus().OnClick(a.clearSearchHistory)
@@ -221,6 +262,12 @@ func (a *app) searchField(c *ui.Context, coverTint ui.Color, hoverSurface bool) 
 
 // choose goes where the option chosen in the search field's popup goes.
 func (a *app) choose(key, q string) {
+	if key == "share-link" {
+		if preview := a.musicLinks.preview; preview != nil {
+			a.viewMusicLink(*preview)
+		}
+		return
+	}
 	if h, ok := strings.CutPrefix(key, "history:"); ok {
 		a.query = h
 		a.search(h)

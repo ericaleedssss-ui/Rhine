@@ -1084,6 +1084,19 @@ func (a *app) settingsStoragePage(k *settingsKit) {
 
 func (a *app) settingsSystemPage(k *settingsKit) {
 	s := &a.settings
+	if clipboardLinkSupported {
+		k.group("剪贴板", func() {
+			const label = "自动识别剪贴板中的音乐链接"
+			k.row(label, "返回 Rhine 时，自动识别剪贴板中的音乐分享链接。", func() {
+				k.toggle("clipboard-music-links", label, &s.ClipboardMusicLinks, false, func() {
+					if !s.ClipboardMusicLinks {
+						a.musicLinks.cancelFocus()
+						a.musicLinks.clear()
+					}
+				})
+			})
+		})
+	}
 	k.group("快捷键", func() {
 		keys := "在其他软件里也能用"
 		if !s.GlobalKeys {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/musiclink"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -43,6 +44,11 @@ func (a *app) search(q string) {
 	if q == "" {
 		return
 	}
+	if link, ok := musiclink.Find(q); ok {
+		a.resolveMusicLink(link, true)
+		return
+	}
+	a.musicLinks.stopSearch()
 	kind := a.searched.kind
 	if kind == 0 {
 		kind = netease.SearchSongs
@@ -80,6 +86,21 @@ func (a *app) moreResults(r route, d *searchData) {
 		return
 	}
 	d.page.loading, d.page.err = true, ""
+	if r.id != 0 {
+		go func() {
+			tracks, err := trackDetails([]int64{r.id})
+			a.post(func() {
+				d.page.loading = false
+				if err != nil {
+					d.page.err = "没能获取歌曲，请稍后再试"
+					return
+				}
+				d.page.loaded = true
+				d.res = netease.SearchResult{Songs: tracks, Total: len(tracks)}
+			})
+		}()
+		return
+	}
 	offset := d.res.Len()
 	go func() {
 		res, err := searchResults(r.query, r.kind, searchLimit, offset)
@@ -179,6 +200,10 @@ func (a *app) searchEmpty(c *ui.Context, d *searchData) {
 func (a *app) searchHeader(c *ui.Context, d *searchData) {
 	r := a.route
 	sub := "搜索"
+	if r.id != 0 {
+		a.heading(c, r.query, "分享链接 · 单曲")
+		return
+	}
 	at := 0
 	for i, k := range searchKinds {
 		if k.kind == r.kind {

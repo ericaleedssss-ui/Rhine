@@ -14,6 +14,7 @@ import (
 // settings are the listener's choices, kept in settings.json in the user
 // data directory.
 type settings struct {
+	ClipboardMusicLinks      bool              `json:"clipboardMusicLinks"`
 	SidebarPlaylistOrder     string            `json:"sidebarPlaylistOrder,omitempty"`
 	SidebarManualOrder       map[int64][]int64 `json:"sidebarManualOrder,omitempty"`
 	DeskDown                 bool              `json:"deskDown,omitempty"`
@@ -276,7 +277,7 @@ type settings struct {
 }
 
 func defaultSettings() settings {
-	return settings{Scrobble: true, SidebarWeather: true, SidebarWeatherAutoIP: true, HomeGlass: true, SidebarFrost: .5, NpCalm: true, LyricBlur: true, LyricBlurLevel: .5, LyricTilt: .5, LyricBounce: .5, UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true}
+	return settings{ClipboardMusicLinks: true, Scrobble: true, SidebarWeather: true, SidebarWeatherAutoIP: true, HomeGlass: true, SidebarFrost: .5, NpCalm: true, LyricBlur: true, LyricBlurLevel: .5, LyricTilt: .5, LyricBounce: .5, UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true}
 }
 
 func settingsPath() (string, error) {

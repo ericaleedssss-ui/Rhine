@@ -122,6 +122,7 @@ func (a *app) view(c *ui.Context) {
 		// when the pointer is still over the same element.
 		root.PointerPosition()
 	}
+	a.musicLinkCapsule(c)
 	a.messageDrawer(c)
 	a.privateMessagesPanel(c)
 	a.collectionSocialDrawer(c)
@@ -261,6 +262,7 @@ func (a *app) currentVisit() pageVisit {
 
 // show shows the page of r.
 func (a *app) show(r route) {
+	a.musicLinks.stopSearch()
 	if a.batch.on {
 		keep := false
 		switch {

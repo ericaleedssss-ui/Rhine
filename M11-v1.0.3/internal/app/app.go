@@ -46,7 +46,7 @@ const (
 
 type route struct {
 	page pageKind
-	// id is the playlist, artist, album, user or podcast the page shows.
+	// id is the entity the page shows, or the track in an exact link result.
 	id int64
 	// query and kind are what a search page searched for.
 	query string
@@ -145,8 +145,9 @@ type app struct {
 	deleting         deleteDialog   // whether to delete a playlist, asked
 	liked            map[int64]bool // the songs the listener likes
 	toast            string         // a message to show once
-	toastAs          string         // a replacement key for a pending message
-	picked           pickedUp       // the song a login picked up, waiting to play
+	musicLinks       linkDetection
+	toastAs          string   // a replacement key for a pending message
+	picked           pickedUp // the song a login picked up, waiting to play
 
 	// The episodes the listener likes, and doesn't, as far as NetEase has
 	// answered, and those asked about: see ui_like.go.
@@ -588,12 +589,16 @@ func Run() error {
 		a.syncDock()
 		a.art.setHidden(!a.win.IsVisible())
 		a.win.OnShow(func() {
+			if a.win.IsFocused() {
+				a.clipboardLinkFocused()
+			}
 			a.art.setHidden(false)
 			a.syncDock()
 			a.listeningSuspend(false)
 			a.privateWindowRestored(time.Now())
 		})
 		a.win.OnHide(func() {
+			a.clipboardLinkBlurred()
 			a.art.setHidden(true)
 			a.syncDock()
 			a.privateWindowPaused()
@@ -601,16 +606,21 @@ func Run() error {
 			a.scheduleHeavyViewMemory(memoryWindowDelay)
 		})
 		a.win.OnMinimize(func() {
+			a.clipboardLinkBlurred()
 			a.privateWindowPaused()
 			a.listeningSuspend(true)
 			a.scheduleHeavyViewMemory(memoryWindowDelay)
 		})
 		a.win.OnRestore(func() {
+			if a.win.IsFocused() {
+				a.clipboardLinkFocused()
+			}
 			a.listeningSuspend(false)
 			a.privateWindowRestored(time.Now())
 		})
 		a.win.OnBlur(func() {
 			a.privateWindowBlur(time.Now())
+			a.clipboardLinkBlurred()
 			a.scheduleViewMemory(memoryInputQuiet)
 		})
 		a.watchViewMemory()
@@ -619,8 +629,13 @@ func Run() error {
 			a.refreshGlassOpacity()
 			a.freshenHome()
 			a.privateWindowFocused(time.Now())
+			a.clipboardLinkFocused()
 			a.recheckQueue(false)
 		})
+		// The window may already have focused before its handlers were attached.
+		if a.win.IsFocused() {
+			a.clipboardLinkFocused()
+		}
 		a.applyTray()
 		a.applyDeskLyrics()
 		mygo.Screen.OnDisplaysChanged(a.refitFloats)
@@ -657,6 +672,9 @@ func Run() error {
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		a.closePrivateMessages()
 		a.quitting = true
+		a.musicLinks.cancelFocus()
+		a.musicLinks.clear()
+		a.musicLinks.stopSearch()
 		a.viewMemory.stop()
 		if a.pl != nil {
 			a.pl.ResetListeningSample()

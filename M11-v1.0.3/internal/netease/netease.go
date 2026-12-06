@@ -282,11 +282,15 @@ func DailySongs() ([]Track, error) {
 // detailPrivileges gives songs the privileges their details carry for the
 // listener, which are right where other lists have none, or wrong ones.
 func detailPrivileges(songs []Track) {
+	detailPrivilegesContext(context.Background(), songs)
+}
+
+func detailPrivilegesContext(ctx context.Context, songs []Track) {
 	ids := make([]int64, len(songs))
 	for i := range songs {
 		ids[i] = songs[i].ID
 	}
-	details, err := SongDetails(ids)
+	details, err := SongDetailsContext(ctx, ids)
 	if err != nil {
 		return
 	}
@@ -412,6 +416,11 @@ func PlaylistDetail(id int64) (*Playlist, error) {
 // the eapi: the web API's privileges call some VIP songs taken down for
 // subscribers, whom the eapi streams them to.
 func SongDetails(ids []int64) ([]Track, error) {
+	return SongDetailsContext(context.Background(), ids)
+}
+
+// SongDetailsContext returns details and privileges for the requested IDs.
+func SongDetailsContext(ctx context.Context, ids []int64) ([]Track, error) {
 	var out []Track
 	for len(ids) > 0 {
 		batch := ids[:min(len(ids), 400)]
@@ -426,7 +435,7 @@ func SongDetails(ids []int64) ([]Track, error) {
 			Songs      []Track     `json:"songs"`
 			Privileges []Privilege `json:"privileges"`
 		}
-		if err := eapiPost("/api/v3/song/detail", map[string]any{"c": string(b)}, &res); err != nil {
+		if err := eapiPostContext(ctx, "/api/v3/song/detail", map[string]any{"c": string(b)}, &res); err != nil {
 			return out, err
 		}
 		if res.Code != 200 {

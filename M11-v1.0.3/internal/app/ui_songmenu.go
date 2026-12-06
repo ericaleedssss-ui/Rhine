@@ -1,6 +1,7 @@
 package app
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"strings"
 	"time"
@@ -14,7 +15,14 @@ import (
 )
 
 // copyText puts text on the clipboard; tests replace it.
-var copyText = func(text string) error { return mygo.Clipboard.Write(transfer.TextData(text)) }
+var copyText = func(text string) error {
+	if err := mygo.Clipboard.Write(transfer.TextData(text)); err != nil {
+		return err
+	}
+	linkClipboardWrite.sequence = clipboardSequence()
+	linkClipboardWrite.hash = sha256.Sum256([]byte(text))
+	return nil
+}
 
 // songActions lists what can be done with tr, in groups: copying its title,
 // its title with its artists, or the link to its page, opening its artists'

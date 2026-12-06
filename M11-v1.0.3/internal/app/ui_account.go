@@ -50,6 +50,9 @@ func (a *app) boot() {
 		a.post(func() {
 			a.loginRestoring = false
 			a.signedIn(prof)
+			if a.clipboardLinkForeground() {
+				a.clipboardLinkFocused()
+			}
 		})
 	}()
 }
@@ -67,6 +70,8 @@ func (a *app) signedIn(prof *netease.Profile) {
 		a.homeMemo.listening = nil
 	}
 	a.accountScope.Advance()
+	a.musicLinks.clear()
+	a.musicLinks.stopSearch()
 	a.orderEdits = nil
 	a.orderRevision++
 	a.closeSongRecognition()
