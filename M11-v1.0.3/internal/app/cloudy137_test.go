@@ -9,7 +9,9 @@ import (
 	"netease-music-mygo/internal/player"
 )
 
-func TestCloudy137AnalysisWithComments(t *testing.T) {
+// From Analysis, the comments button opens the lyrics drawer. Escape closes
+// the drawer without leaving Now Playing.
+func TestAnalysisOpensLyricsComments(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.GlassPanels = false
@@ -28,18 +30,21 @@ func TestCloudy137AnalysisWithComments(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if a.npPane != paneAnalysis {
+		t.Fatalf("analysis tab opened pane %d", a.npPane)
+	}
 	if err := tt.Click("评论"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	if a.npPane != paneAnalysis || !a.npComments || !tt.HasText("抽屉里的评论") {
-		t.Fatalf("analysis moved or drawer missing (pane %d, drawer %v)", a.npPane, a.npComments)
+	if a.npPane != paneLyrics || !a.npCommentsOut() || !tt.HasText("抽屉里的评论") {
+		t.Fatalf("lyrics drawer did not open (pane %d, drawer %v)", a.npPane, a.npComments)
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if a.npPane != paneAnalysis || a.npComments || !a.nowPlaying {
+	if a.npPane != paneLyrics || a.npComments || !a.nowPlaying {
 		t.Fatal("Escape should close only the comments drawer")
 	}
 }
