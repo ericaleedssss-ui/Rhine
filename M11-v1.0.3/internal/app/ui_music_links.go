@@ -11,11 +11,11 @@ import (
 )
 
 const (
-	linkCapsuleWidth       = 592
-	linkCapsuleHeight      = 62
+	linkCapsuleWidth       = 620
+	linkCapsuleHeight      = 66
 	linkCapsuleBorder      = 1
 	linkCapsulePaddingLeft = 9
-	linkCoverSize          = 44
+	linkCoverSize          = 46
 	linkCoverInset         = linkCapsulePaddingLeft + linkCapsuleBorder
 	linkProbeTime          = 950 * time.Millisecond
 )
@@ -101,7 +101,11 @@ func (a *app) musicLinkCapsule(c *ui.Context) {
 			if tr := result.Exact; tr.ID != 0 && tr.Playable() {
 				a.musicLinkActions(c, panel.LayoutBounds(), tr, ink, closeCapsule)
 			} else {
-				if iconButton(c.Key("share-find"), iconSearch, 15, ink.text, "前往查看").Size(36, 36).Tooltip("前往查看").Clicked() {
+				view := paintedPillButton(c.Key("share-find"), nil, "前往查看 →", pillPaint{
+					fill: ink.hover, hover: ink.press, text: ink.text,
+					transition: ui.Animation{Duration: 120 * time.Millisecond},
+				}).Shrink(0).Label("前往查看")
+				if view.Clicked() {
 					a.viewMusicLink(result)
 				}
 				if musicLinkClose(c, ink).Clicked() {
