@@ -1452,14 +1452,12 @@ func recentStamp(at, now time.Time) string {
 }
 
 func (a *app) rhineHomePlaylists(c *ui.Context, width float32, cols int, u float32) {
-	title, top := "今日为你推荐", 34*u
+	top := 34 * u
 	if a.profile == nil {
-		title, top = "推荐歌单", 54*u
-	} else if !a.settings.homeDefault() {
-		title = "推荐歌单"
+		top = 54 * u
 	}
 	ui.Column(c.Key("curated")).Margin(top, 0, 0, 0).Gap(20 * u).Children(func() {
-		a.rhineHomeHeading(c, title, "", u)
+		a.rhineHomeHeading(c, "推荐歌单", "", u)
 		tabs := ui.Box(c).Height(36 * u)
 		selectedX, selectedW := float32(0), float32(0)
 		for i, filter := range playlistFilters {

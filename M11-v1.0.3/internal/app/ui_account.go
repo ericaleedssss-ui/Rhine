@@ -79,7 +79,6 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.queueRechecked = time.Time{}
 	a.playlistSquare = playlistSquareState{}
 	a.resetHomeForAccount()
-	a.homeModulesOpen = false
 	a.style = styleState{}
 	a.resetMessagesForAccount()
 	a.resetPrivateMessages()

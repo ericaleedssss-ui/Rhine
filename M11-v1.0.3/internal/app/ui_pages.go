@@ -89,11 +89,9 @@ func (a *app) homePage(c *ui.Context) {
 					}
 				})
 				a.rhineHomeRecent(c, cols, u)
-				a.homeModulesBookmark(c)
 				if custom {
 					a.customHomeModules(c, inner, cols, u)
 				} else {
-					a.homeRecommendationFold(c, cols)
 					a.rhineHomePlaylists(c, inner, cols, u)
 				}
 			} else {

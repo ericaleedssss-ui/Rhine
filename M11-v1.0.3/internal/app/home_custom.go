@@ -23,8 +23,6 @@ type homeModule struct {
 
 // homeSections are the sections, in the order the page has them unless the
 // listener chose another.
-var iconHomeModules = strokeIcon(`<path d="M6 4h12v16l-6-4-6 4z"/>`)
-
 var homeSections = []homeModule{
 	{id: "daily", label: "今日为你推荐", icon: iconSparkles},
 	{id: "radar", label: "私人雷达", icon: iconRadio},
@@ -355,25 +353,6 @@ type homeModuleMove struct {
 	at       time.Time
 }
 
-func (a *app) homeModulesBookmark(c *ui.Context) {
-	ui.Row(c.Key("home-module-bookmark")).Justify(ui.End).Children(func() {
-		button := a.collectionAction(c.Key("edit-home"), iconHomeModules, "编辑首页模块", a.homeModulesOpen)
-		if button.Clicked() {
-			a.rememberDialogTrigger(button)
-			a.homeModulesOpen = true
-		}
-	})
-}
-
-func (a *app) homeModulesDialog(c *ui.Context) {
-	a.dialog(c, "home-modules", .18, &a.homeModulesOpen, func(panel ui.Element) {
-		a.pane(panel, 24, false).Width(400)
-		ink := a.inkOn(false)
-		dialogHeader(c, ink, "编辑首页模块", "", func() { a.homeModulesOpen = false })
-		ui.Box(c).Padding(0, 16, 16, 16).Children(func() { a.homeManager(c, ink) })
-	})
-}
-
 // customHomeModules uses full-width rows for the chosen order. The default
 // keeps the original ticket and discovery card arrangement.
 func (a *app) customHomeModules(c *ui.Context, width float32, cols int, u float32) {
@@ -389,7 +368,6 @@ func (a *app) customHomeModules(c *ui.Context, width float32, cols int, u float3
 				a.rhineFM(c.Key("fm"), width*.67, width*.33, u)
 			})
 			a.rhineRecommendationPick(c.Key("pick"), width, u)
-			a.homeRecommendationFold(c, cols)
 		case "radar":
 			a.rhineRadarSwitcher(c, width, u)
 		case "charts":
@@ -398,31 +376,4 @@ func (a *app) customHomeModules(c *ui.Context, width float32, cols int, u float3
 			a.rhineHomePlaylists(c, width, cols, u)
 		}
 	}
-}
-
-func (a *app) homeRecommendationFold(c *ui.Context, cols int) {
-	s := &a.homeSections
-	items := s.recommendations.items
-	if len(items) < 2 {
-		return
-	}
-	ui.Column(c.Key("home-recommendations-fold")).Gap(12).Margin(12, 0, 12, 0).Children(func() {
-		ui.Row(c).Justify(ui.End).Children(func() {
-			if a.foldButton(c, s.recommendationsOpen, len(items)) {
-				s.recommendationsOpen = !s.recommendationsOpen
-			}
-		})
-		if !s.recommendationsOpen {
-			return
-		}
-		ui.Grid(c.Key("all")).Columns(cols).GapX(20).GapY(20).Children(func() {
-			for _, item := range items {
-				c := c.Key(item.Key)
-				_, clicked := a.coverCardOf(c, item.Title, item.Cover, 0, item.Creator, func() { a.openHomeRecommendation(item, true) })
-				if clicked {
-					a.openHomeRecommendation(item, false)
-				}
-			}
-		})
-	})
 }

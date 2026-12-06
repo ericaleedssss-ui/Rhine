@@ -146,7 +146,6 @@ func (a *app) view(c *ui.Context) {
 	a.menuOverlay(c)
 	a.lyricDownloadDialog(c)
 	a.togetherDialog(c)
-	a.homeModulesDialog(c)
 	a.downloadQueueDialog(c)
 	a.uploadQueueDialog(c)
 	a.paneToasts(c)

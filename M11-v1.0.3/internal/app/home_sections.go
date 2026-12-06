@@ -96,7 +96,6 @@ type homeSection[T any] struct {
 }
 
 type homeSectionState struct {
-	recommendationsOpen bool
 	guestScoreAt        time.Time
 	admission           homeAdmission
 	dailyLoading        bool

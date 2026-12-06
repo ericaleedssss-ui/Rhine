@@ -65,7 +65,6 @@ type app struct {
 	dialogsUp          int
 	together           togetherState
 	resume             resumeState
-	homeModulesOpen    bool
 	homeDrawer         bool
 	homeSort           sideSort
 	homeModuleMove     homeModuleMove

@@ -9,7 +9,7 @@ import (
 
 // foldButton is 展开全部 n at the right of a section's title, which unfolds
 // what the section holds past what it shows (foldGrid), and 收起 once open.
-// It reports a click. 我的音乐, 私人雷达 and 今日为你推荐 have it.
+// It reports a click.
 func (a *app) foldButton(c *ui.Context, open bool, n int) bool {
 	p := a.pal
 	label := fmt.Sprintf("展开全部 %d", n)
