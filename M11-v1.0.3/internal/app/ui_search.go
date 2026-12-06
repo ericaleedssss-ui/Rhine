@@ -34,8 +34,22 @@ var searchKinds = []struct {
 
 // searchData is what a search found, as far as its pages have loaded.
 type searchData struct {
-	res  netease.SearchResult
-	page paged
+	res    netease.SearchResult
+	page   paged
+	linked netease.Track
+	songs  []netease.Track // display order; res retains the server's pagination
+}
+
+func (d *searchData) updateSongs() {
+	if d.linked.ID == 0 {
+		return
+	}
+	d.songs = append(d.songs[:0], d.linked)
+	for _, tr := range d.res.Songs {
+		if tr.ID != d.linked.ID {
+			d.songs = append(d.songs, tr)
+		}
+	}
 }
 
 // search searches for q, of the kind last searched for.
@@ -86,21 +100,6 @@ func (a *app) moreResults(r route, d *searchData) {
 		return
 	}
 	d.page.loading, d.page.err = true, ""
-	if r.id != 0 {
-		go func() {
-			tracks, err := trackDetails([]int64{r.id})
-			a.post(func() {
-				d.page.loading = false
-				if err != nil {
-					d.page.err = "没能获取歌曲，请稍后再试"
-					return
-				}
-				d.page.loaded = true
-				d.res = netease.SearchResult{Songs: tracks, Total: len(tracks)}
-			})
-		}()
-		return
-	}
 	offset := d.res.Len()
 	go func() {
 		res, err := searchResults(r.query, r.kind, searchLimit, offset)
@@ -111,6 +110,7 @@ func (a *app) moreResults(r route, d *searchData) {
 				return
 			}
 			d.res.Append(res)
+			d.updateSongs()
 			// A server can claim more while sending none.
 			d.page.loaded, d.page.more = true, res.Len() > 0 && d.res.Len() < d.res.Total
 		})
@@ -137,17 +137,24 @@ func (a *app) clearSearchHistory() {
 	a.settings.save()
 }
 
+func (d *searchData) displayedSongs() []netease.Track {
+	if d.linked.ID != 0 {
+		return d.songs
+	}
+	return d.res.Songs
+}
+
 func (a *app) searchPage(c *ui.Context) {
 	r := a.route
 	d := a.searches[r]
 	header := func(c *ui.Context) { a.searchHeader(c, d) }
 	more := func() { a.moreResults(r, d) }
 	if r.kind == netease.SearchSongs {
-		if !d.page.loaded && d.page.loading {
+		if d.linked.ID == 0 && !d.page.loaded && d.page.loading {
 			a.trackSkeleton(c, a.pageShimmer(c), true, header)
 			return
 		}
-		a.trackRows(c, d.res.Songs, true, header, func(c *ui.Context) {
+		a.trackRows(c, d.displayedSongs(), true, header, func(c *ui.Context) {
 			a.pageFoot(c, &d.page, more)
 			a.searchEmpty(c, d)
 		})
@@ -190,7 +197,7 @@ func (a *app) searchPage(c *ui.Context) {
 }
 
 func (a *app) searchEmpty(c *ui.Context, d *searchData) {
-	if d.page.loaded && d.res.Len() == 0 {
+	if d.linked.ID == 0 && d.page.loaded && d.res.Len() == 0 {
 		a.empty(c, "没有找到相关结果")
 	}
 }
@@ -200,10 +207,6 @@ func (a *app) searchEmpty(c *ui.Context, d *searchData) {
 func (a *app) searchHeader(c *ui.Context, d *searchData) {
 	r := a.route
 	sub := "搜索"
-	if r.id != 0 {
-		a.heading(c, r.query, "分享链接 · 单曲")
-		return
-	}
 	at := 0
 	for i, k := range searchKinds {
 		if k.kind == r.kind {
@@ -220,14 +223,17 @@ func (a *app) searchHeader(c *ui.Context, d *searchData) {
 			labels[i] = k.label
 		}
 		if a.segmented(c.Key("kind"), &at, labels...) {
-			r.kind = searchKinds[at].kind
+			r.kind, r.id = searchKinds[at].kind, 0
 			a.show(r)
 		}
-		if r.kind == netease.SearchSongs && len(d.res.Songs) > 0 {
+		if r.kind == netease.SearchSongs && len(d.displayedSongs()) > 0 {
 			ui.Spacer(c)
 			a.batchEntry(c)
 		}
 	})
+	if d.linked.ID != 0 {
+		ui.Text(c, "分享链接匹配").FontSize(12).FontWeight(600).TextColor(a.pal.accent).Margin(0, 0, 6, 0)
+	}
 }
 
 // artistCard is an artist's round photo over their name, opening their page.

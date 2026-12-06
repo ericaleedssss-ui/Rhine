@@ -240,19 +240,16 @@ func (a *app) viewMusicLink(result musiclink.Result) {
 		return
 	}
 	r := route{page: pageSearch, query: result.Exact.Name, kind: netease.SearchSongs, id: result.Exact.ID}
-	a.putLinkedTrack(r, result.Exact)
-	a.dismissSuggestions()
-	a.open(r)
-}
-
-func (a *app) putLinkedTrack(r route, track netease.Track) {
+	d := &searchData{linked: result.Exact}
+	d.updateSongs()
 	if a.searches == nil {
 		a.searches = make(map[route]*searchData)
 	}
-	a.searches[r] = &searchData{
-		res:  netease.SearchResult{Songs: []netease.Track{track}, Total: 1},
-		page: paged{loaded: true},
-	}
+	a.searches[r] = d
+	a.moreResults(r, d)
+	a.dismissSuggestions()
+	a.nowPlaying = false
+	a.open(r)
 }
 
 func linkCredit(song musiclink.Song) string {

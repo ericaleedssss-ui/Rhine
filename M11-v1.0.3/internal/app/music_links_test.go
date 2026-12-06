@@ -151,7 +151,7 @@ func TestMusicLinkSearchHandoff(t *testing.T) {
 	if err := tt.Click("查看识别的歌曲：链接歌曲"); err != nil {
 		t.Fatal(err)
 	}
-	if r := a.route; r.page != pageSearch || r.id != 71 || a.searches[r].res.Songs[0].ID != 71 || a.pl.Current() != nil {
+	if r := a.route; r.page != pageSearch || r.id != 71 || a.searches[r].displayedSongs()[0].ID != 71 || a.pl.Current() != nil {
 		t.Fatalf("wrong exact link search: %+v", r)
 	}
 }
@@ -169,5 +169,16 @@ func TestMusicLinkManualSubmit(t *testing.T) {
 	defer a.musicLinks.stopSearch()
 	if a.musicLinks.searchStop == nil || len(a.settings.SearchHistory) != 0 {
 		t.Fatal("manual search did not choose the share resolver")
+	}
+}
+
+// A linked result stays first and appears only once as more search results arrive.
+func TestMusicLinkSearchPinned(t *testing.T) {
+	d := searchData{linked: netease.Track{ID: 71}}
+	d.res.Songs = []netease.Track{{ID: 22}, {ID: 71}, {ID: 54}}
+	d.updateSongs()
+	got := d.displayedSongs()
+	if len(got) != 3 || got[0].ID != 71 || got[1].ID != 22 || got[2].ID != 54 || d.res.Songs[0].ID != 22 {
+		t.Fatalf("wrong pinned order or mutated server results: %+v", got)
 	}
 }
