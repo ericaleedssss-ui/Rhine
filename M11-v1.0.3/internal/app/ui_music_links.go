@@ -154,7 +154,6 @@ func musicLinkClose(c *ui.Context, ink paneInk) ui.Element {
 var (
 	linkPlayIcon = strokeIcon(`<path d="M8 5l11 7-11 7z"/>`)
 	linkNextIcon = strokeIcon(`<path d="M6 5l9 7-9 7zM18 5v14"/>`)
-	linkViewIcon = strokeIcon(`<path d="M5 12h14m-6-6 6 6-6 6"/>`)
 )
 
 func (a *app) musicLinkActions(c *ui.Context, bounds ui.Rect, result musiclink.Result, ink paneInk, closeCapsule func()) {
@@ -180,7 +179,7 @@ func (a *app) musicLinkActions(c *ui.Context, bounds ui.Rect, result musiclink.R
 			a.playNext([]netease.Track{tr})
 			return
 		}
-		view := iconButton(c.Key("share-find"), linkViewIcon, 15, ink.text, "前往查看").
+		view := iconButton(c.Key("share-find"), iconSearch, 15, ink.text, "前往查看").
 			Size(28, 28).Tooltip("前往查看")
 		if view.Clicked() {
 			a.viewMusicLink(result)
