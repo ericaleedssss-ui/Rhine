@@ -46,6 +46,16 @@ func TestMusicLinkCapsulePlay(t *testing.T) {
 // An uncertain match only opens the catalog, even when it has candidates.
 func TestMusicLinkCapsuleAmbiguous(t *testing.T) {
 	a, tt := testMusicLinkCapsule(t, false)
+	for _, label := range []string{"播放分享歌曲", "下一首播放"} {
+		b, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing %s", label)
+		}
+		tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		if len(a.pl.Queue()) != 0 || a.musicLinks.preview == nil || !a.musicLinks.capsule.shown {
+			t.Fatalf("%s accepted an uncertain match", label)
+		}
+	}
 	if err := tt.Click("前往查看"); err != nil {
 		t.Fatal(err)
 	}
@@ -54,6 +64,17 @@ func TestMusicLinkCapsuleAmbiguous(t *testing.T) {
 	}
 	if len(a.settings.SearchHistory) != 0 {
 		t.Fatal("clipboard-derived query persisted")
+	}
+}
+
+// View remains available for a confirmed match and opens it without playing it.
+func TestMusicLinkCapsuleViewExact(t *testing.T) {
+	a, tt := testMusicLinkCapsule(t, true)
+	if err := tt.Click("前往查看"); err != nil {
+		t.Fatal(err)
+	}
+	if r := a.route; r.page != pageSearch || r.id != 71 || a.pl.Current() != nil {
+		t.Fatalf("view opened %+v with current track %+v", r, a.pl.Current())
 	}
 }
 
@@ -104,15 +125,11 @@ func TestMusicLinkCapsulePause(t *testing.T) {
 	}
 }
 
-// The hover action queues the share while preserving the current song.
+// Next queues the share without hovering on Play or replacing the current song.
 func TestMusicLinkCapsuleNext(t *testing.T) {
 	a, tt := testMusicLinkCapsule(t, true)
 	a.pl.Restore(player.Session{Queue: []netease.Track{{ID: 1, Name: "当前歌曲", LocalPath: t.TempDir() + "/paused.mp3"}}, Order: []int{0}, At: 0})
-	play, ok := tt.Find("播放分享歌曲")
-	if !ok {
-		t.Fatal("missing play control")
-	}
-	tt.Move(play.X+play.W/2, play.Y+play.H/2)
+	tt.Frame()
 	if err := tt.Click("下一首播放"); err != nil {
 		t.Fatal(err)
 	}

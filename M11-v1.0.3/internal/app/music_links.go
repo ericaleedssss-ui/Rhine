@@ -36,12 +36,11 @@ type linkDetection struct {
 }
 
 type linkCapsule struct {
-	shown       bool
-	since       time.Time
-	paused      time.Time
-	pauseTime   time.Duration
-	adding      bool
-	actionsOpen bool
+	shown     bool
+	since     time.Time
+	paused    time.Time
+	pauseTime time.Duration
+	adding    bool
 }
 
 func (s *linkDetection) accept(sequence uint32, internal bool) bool {

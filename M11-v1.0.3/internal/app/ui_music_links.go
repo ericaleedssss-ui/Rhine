@@ -98,20 +98,7 @@ func (a *app) musicLinkCapsule(c *ui.Context) {
 			ui.Text(c, linkCredit(result.Song)).FontSize(13).TextColor(ink.muted).SingleLine()
 		})
 		if !probing {
-			if tr := result.Exact; tr.ID != 0 && tr.Playable() {
-				a.musicLinkActions(c, panel.LayoutBounds(), tr, ink, closeCapsule)
-			} else {
-				view := paintedPillButton(c.Key("share-find"), nil, "前往查看 →", pillPaint{
-					fill: ink.hover, hover: ink.press, text: ink.text,
-					transition: ui.Animation{Duration: 120 * time.Millisecond},
-				}).Shrink(0).Label("前往查看")
-				if view.Clicked() {
-					a.viewMusicLink(result)
-				}
-				if musicLinkClose(c, ink).Clicked() {
-					closeCapsule()
-				}
-			}
+			a.musicLinkActions(c, panel.LayoutBounds(), result, ink, closeCapsule)
 		} else if musicLinkClose(c, ink).Clicked() {
 			closeCapsule()
 		}
@@ -164,47 +151,48 @@ func musicLinkClose(c *ui.Context, ink paneInk) ui.Element {
 	return iconButton(c.Key("share-close"), iconX, 10, ink.muted, "关闭链接提示").Size(26, 26).Tooltip("关闭")
 }
 
-func (a *app) musicLinkActions(c *ui.Context, bounds ui.Rect, tr netease.Track, ink paneInk, closeCapsule func()) {
-	const playSize, playLeft, actionsHeight = 36, 37, 38
-	state := &a.musicLinks.capsule
-	actions := ui.Row(c.Key("share-actions")).Size(142, actionsHeight).Shrink(0).AlignItems(ui.Center)
-	x, _, over := actions.PointerPosition()
-	// Opening on the collapsed close button would move it out from under
-	// the click. Start at the play button and keep its siblings reachable.
-	state.actionsOpen = over && (state.actionsOpen || (x >= playLeft && x <= playLeft+playSize)) || state.adding && a.menu.open
-	playInk := white
+func (a *app) musicLinkActions(c *ui.Context, bounds ui.Rect, result musiclink.Result, ink paneInk, closeCapsule func()) {
+	tr := result.Exact
+	playable := tr.ID != 0 && tr.Playable()
+	playInk, playFill := white, ink.text
 	if a.nowPlaying || a.pal.dark {
 		playInk = ui.Hex("#1d1d1f")
 	}
-	actions.Children(func() {
+	glyph := ink.text
+	if !playable {
+		playInk, playFill, glyph = ink.muted, ink.hover, ink.faint
+	}
+
+	ui.Row(c.Key("share-actions")).Gap(5).Shrink(0).AlignItems(ui.Center).Children(func() {
 		play := iconButton(c.Key("share-play"), iconPlay, 12, playInk, "播放分享歌曲").
-			Absolute().Left(playLeft).Top((actionsHeight-playSize)/2).Size(playSize, playSize).Background(ink.text).Tooltip("播放")
-		expanded := state.actionsOpen || actions.FocusWithin() && !over
-		progress := b2f(expanded)
-		if a.motion == motionFull && !a.settings.PowerSaver {
-			progress = actions.AnimateTo("expand", progress, linkSlide)
-		}
+			Size(36, 36).Background(playFill).Disabled(!playable).Tooltip("播放")
 		if play.Clicked() {
 			a.foldMusicLink(c, true, bounds)
 			a.pl.PlayNow(tr)
 			return
 		}
-		if progress > .1 {
-			x := 40 * progress
-			next := iconButton(c.Key("share-next"), iconNext, 14, ink.text, "下一首播放").
-				Absolute().Left(40-x).Top(4).Size(30, 30).Opacity(progress).Disabled(!expanded).Tooltip("下一首播放")
-			if next.Clicked() {
-				a.musicLinks.clear()
-				a.playNext([]netease.Track{tr})
-				return
-			}
+		next := iconButton(c.Key("share-next"), iconNext, 14, glyph, "下一首播放").
+			Size(34, 34).Disabled(!playable).Tooltip("下一首播放")
+		if next.Clicked() {
+			a.musicLinks.clear()
+			a.playNext([]netease.Track{tr})
+			return
+		}
+		if playable {
 			add := iconButton(c.Key("share-add"), iconPlus, 15, ink.text, "添加到歌单").
-				Absolute().Left(40+x).Top(4).Size(30, 30).Opacity(progress).Disabled(!expanded).Tooltip("添加到歌单")
+				Size(30, 30).Tooltip("添加到歌单")
 			if add.Clicked() {
-				state.adding = a.musicLinkPlaylists(add, tr)
+				a.musicLinks.capsule.adding = a.musicLinkPlaylists(add, tr)
 			}
 		}
-		if musicLinkClose(c, ink).Absolute().Left(80 + 36*progress).Top(6).Clicked() {
+		view := paintedPillButton(c.Key("share-find"), nil, "前往查看 →", pillPaint{
+			fill: ink.hover, hover: ink.press, text: ink.text,
+			transition: ui.Animation{Duration: 120 * time.Millisecond},
+		}).PaddingX(14).Shrink(0).Label("前往查看")
+		if view.Clicked() {
+			a.viewMusicLink(result)
+		}
+		if musicLinkClose(c, ink).Clicked() {
 			closeCapsule()
 		}
 	})
