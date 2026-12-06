@@ -87,9 +87,9 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.resetHomeForAccount()
 	a.homeModulesOpen = false
 	a.style = styleState{}
-	a.messages = messageState{}
+	a.resetMessagesForAccount()
 	a.resetPrivateMessages()
-	a.collectionSocial = collectionSocialState{}
+	a.resetCollectionSocialForAccount()
 	a.playIntent.ResetAccount()
 	a.noteSpot()
 	a.saveResume()

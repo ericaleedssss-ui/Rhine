@@ -123,9 +123,18 @@ type collectionSocialState struct {
 
 var collectionComments = netease.ThreadComments
 
+func (a *app) resetCollectionSocialForAccount() {
+	a.collectionSocial = collectionSocialState{}
+}
+
+// closeCollectionSocial hides the panel without changing its thread or draft.
+func (a *app) closeCollectionSocial() {
+	a.collectionSocial.open = false
+}
+
 func (a *app) openCollectionSocial(thread, title string, playlist int64) {
 	s := &a.collectionSocial
-	a.messages.open = false
+	a.closeMessages()
 	if s.thread == thread && s.isMagazine() && s.open {
 		s.open = false
 		return

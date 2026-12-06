@@ -126,8 +126,8 @@ func (a *app) closePrivateMessages() {
 func (a *app) openPrivateMessages(user *netease.MessageUser) {
 	a.accountOpen = false
 	a.settingsOpen = false
-	a.messages.open = false
-	a.collectionSocial.open = false
+	a.closeMessages()
+	a.closeCollectionSocial()
 	if a.login.open {
 		a.login.open = false
 		a.login.gen++

@@ -17,7 +17,7 @@ func (a *app) openScoreSongComments(top netease.ScoreRank) {
 	if tr.ID <= 0 {
 		return
 	}
-	a.collectionSocial.open = false
+	a.closeCollectionSocial()
 	a.npPane, a.nowPlaying = paneComments, true
 	current := a.pl.Current()
 	if current != nil && current.ProgramID == 0 && current.ID == tr.ID && current.Duration > 0 && current.Album.PicURL != "" {

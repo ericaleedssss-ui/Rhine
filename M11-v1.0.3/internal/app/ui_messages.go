@@ -31,10 +31,19 @@ var messageTabs = []string{"评论", "@我", "通知"}
 var inboxCounts = netease.InboxCounts
 var inboxPage = netease.Inbox
 
+func (a *app) resetMessagesForAccount() {
+	a.messages = messageState{}
+}
+
+// closeMessages hides the notification panel while preserving its account data.
+func (a *app) closeMessages() {
+	a.messages.open = false
+}
+
 func (a *app) openMessages() {
 	m := &a.messages
 	a.closePrivateMessages()
-	a.collectionSocial.open = false
+	a.closeCollectionSocial()
 	m.open = true
 	a.refreshMessages()
 }
