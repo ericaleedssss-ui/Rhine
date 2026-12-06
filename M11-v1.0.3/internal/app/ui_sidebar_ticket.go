@@ -211,7 +211,8 @@ func (a *app) sideTicket(c *ui.Context, left float32, pose sideTicketPose, anima
 			return
 		}
 		now := c.Now()
-		c.After(now.Truncate(time.Minute).Add(time.Minute).Sub(now))
+		year, month, day := now.Date()
+		c.After(time.Date(year, month, day+1, 0, 0, 0, 0, now.Location()).Sub(now))
 		if pose.issueAlpha > 0 {
 			ui.Textf(c, "Nº%d", dailyIssue(now)).Absolute().Top(-1 - 9*pose.lift).
 				Left(end + dotSize + 9 + pose.issueX).Font(homeFigureFont).FontSize(9).FontWeight(600).
