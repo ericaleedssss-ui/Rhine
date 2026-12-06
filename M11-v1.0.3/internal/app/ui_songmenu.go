@@ -118,12 +118,10 @@ func (a *app) trackMenuActions(tr *netease.Track, pid int64, detail bool) [][]me
 	if label, do := a.dislikeKind(tr); do != nil {
 		groups = append(groups, []menuAction{{label: label, icon: iconTrash, do: do}})
 	}
-	if a.route.page == pageCloud && a.cloud.drive != nil {
-		if id, _ := a.cloud.drive.File(song); id > 0 {
-			groups = append(groups, []menuAction{{label: "从云盘删除", icon: iconTrash, do: func() {
-				a.confirmCloudDelete([]netease.Track{song})
-			}}})
-		}
+	if a.route.page == pageCloud && a.cloudHasTrack(song) {
+		groups = append(groups, []menuAction{{label: "从云盘删除", icon: iconTrash, do: func() {
+			a.confirmCloudDelete([]netease.Track{song})
+		}}})
 	}
 	return groups
 }
@@ -250,10 +248,8 @@ func (a *app) qualityAction(tr *netease.Track) menuAction {
 }
 
 func (a *app) trackLevelLocked(tr *netease.Track, level string) string {
-	if tr != nil && a.cloud.drive != nil {
-		if id, _ := a.cloud.drive.File(*tr); id > 0 {
-			return ""
-		}
+	if tr != nil && a.cloudHasTrack(*tr) {
+		return ""
 	}
 	return a.levelLocked(level)
 }

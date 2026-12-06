@@ -227,6 +227,14 @@ func (a *app) finishHomeListen(t netease.Track, ended bool) {
 	a.persistHomeMemo()
 }
 
+// finishHomeMemoListening saves the outgoing account's memo before the switch.
+func (a *app) finishHomeMemoListening() {
+	if a.homeMemo.listening != nil {
+		a.persistHomeMemo()
+		a.homeMemo.listening = nil
+	}
+}
+
 func (a *app) persistHomeMemo() <-chan struct{} {
 	if path, err := historyPath(); a.homeMemo.loaded && err == nil {
 		return saveHomeMemo(filepath.Join(filepath.Dir(path), "home-memo.json"), a.homeMemo.accounts)

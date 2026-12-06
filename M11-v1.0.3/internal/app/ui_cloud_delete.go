@@ -75,14 +75,7 @@ func (a *app) cloudDeleteConfirmed() {
 			if a.cloud.drive != nil {
 				a.cloud.drive.Remove(done)
 			}
-			if a.batch.songs && a.batch.at.page == pageCloud && len(done) > 0 {
-				for _, id := range done {
-					delete(a.batch.selected, id)
-				}
-				if len(a.batch.selected) == 0 {
-					a.batch = batchSelection{}
-				}
-			}
+			a.removeDeletedCloudBatchTracks(done)
 			switch n := len(done); {
 			case n == 0:
 				a.toast = "云盘没有删除这些歌曲，请稍后再试"

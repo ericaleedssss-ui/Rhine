@@ -20,6 +20,18 @@ type cloudState struct {
 	deletion cloudDelete
 }
 
+func (a *app) resetCloudForAccount() {
+	if a.cloud.cancel != nil {
+		a.cloud.cancel()
+	}
+	a.cloud = cloudState{}
+}
+
+func (a *app) cloudHasTrack(track netease.Track) bool {
+	id, _ := a.cloud.drive.File(track)
+	return id > 0
+}
+
 // fetchCloud reads the drive; tests replace it.
 var fetchCloud = netease.CloudSongs
 

@@ -263,6 +263,17 @@ func (a *app) cancelBatch() {
 	a.redraw()
 }
 
+func (a *app) removeDeletedCloudBatchTracks(done []int64) {
+	if a.batch.songs && a.batch.at.page == pageCloud && len(done) > 0 {
+		for _, id := range done {
+			delete(a.batch.selected, id)
+		}
+		if len(a.batch.selected) == 0 {
+			a.batch = batchSelection{}
+		}
+	}
+}
+
 func (a *app) batchActive(plID int64) bool {
 	return a.batch.on && !a.batch.downloads && a.route.page == pagePlaylist && a.route.id == plID && a.batch.playlist == plID
 }

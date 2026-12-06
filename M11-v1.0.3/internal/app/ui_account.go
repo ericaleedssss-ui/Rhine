@@ -65,10 +65,7 @@ func (a *app) signedIn(prof *netease.Profile) {
 		// A quick return to this account must reread its most recent week.
 		ledgerPending.Wait()
 	}
-	if a.homeMemo.listening != nil {
-		a.persistHomeMemo()
-		a.homeMemo.listening = nil
-	}
+	a.finishHomeMemoListening()
 	a.accountScope.Advance()
 	a.musicLinks.clear()
 	a.musicLinks.stopSearch()
@@ -78,10 +75,7 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.songRecognition = recognitionView{}
 	a.picked = pickedUp{}
 	a.naming, a.deleting = nameDialog{}, deleteDialog{}
-	if a.cloud.cancel != nil {
-		a.cloud.cancel()
-	}
-	a.cloud = cloudState{}
+	a.resetCloudForAccount()
 	a.queueRechecked = time.Time{}
 	a.playlistSquare = playlistSquareState{}
 	a.resetHomeForAccount()
@@ -111,7 +105,7 @@ func (a *app) signedIn(prof *netease.Profile) {
 
 	a.recheckQueue(true)
 	a.restoreDownloadQueue()
-	a.mine, a.saved, a.recPlaylists, a.liked = nil, nil, nil, nil
+	a.mine, a.saved, a.liked = nil, nil, nil
 	a.myAlbums, a.myAlbumsErr, a.myAlbumsBusy = nil, "", false
 	a.likedPrograms, a.askedPrograms = nil, nil
 	a.likePending, a.programLikePending = nil, nil
