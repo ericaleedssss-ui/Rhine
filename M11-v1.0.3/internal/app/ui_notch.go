@@ -77,6 +77,9 @@ func newNotch(a *app) *notch {
 		Height:          int(n.winH),
 		Content:         ui.View(n.view),
 	})
+	if n.edge {
+		disableNotchWindowFrame(n.win.NativeHandle())
+	}
 	// Escape and the like close a panel: this one stays, until the app quits.
 	n.win.OnClose(func(e *mygo.CloseEvent) {
 		if !a.quitting {

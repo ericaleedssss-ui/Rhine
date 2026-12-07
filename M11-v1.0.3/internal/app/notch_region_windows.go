@@ -1,6 +1,9 @@
 package app
 
-import "math"
+import (
+	"math"
+	"unsafe"
+)
 
 var (
 	notchCreateRectRgn      = gdi32.NewProc("CreateRectRgn")
@@ -8,6 +11,26 @@ var (
 	notchSetWindowRgn       = user32.NewProc("SetWindowRgn")
 	notchGetDpiForWindow    = user32.NewProc("GetDpiForWindow")
 )
+
+// DWM can paint a border and shadow around the whole HWND even after the
+// application clips its surface to a much smaller region.
+func disableNotchWindowFrame(hwnd uintptr) {
+	const (
+		ncRenderingPolicy = 2
+		ncRenderingOff    = 1
+		cornerPreference  = 33
+		noRounding        = 1
+		borderColor       = 34
+		noBorderColor     = 0xFFFFFFFE
+	)
+	for _, attr := range []struct{ id, value uint32 }{
+		{ncRenderingPolicy, ncRenderingOff},
+		{cornerPreference, noRounding},
+		{borderColor, noBorderColor},
+	} {
+		procDwmSetWindowAttrFly.Call(hwnd, uintptr(attr.id), uintptr(unsafe.Pointer(&attr.value)), unsafe.Sizeof(attr.value))
+	}
+}
 
 // clipEdge gives the HWND the same bounds as the visible Windows player.
 // The window can be layered for mouse pass-through, and transparent pixels
