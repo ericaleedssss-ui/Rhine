@@ -48,7 +48,8 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 		background.SetAlwaysOnTop(true)
 		background.ShowInactive()
 		pointer := cursorPoint
-		cursorPoint = func() mygo.Point { return mygo.Point{X: x + islandWindowW/2, Y: y + 100} }
+		point := mygo.Point{X: x + islandWindowW/2, Y: y + 100}
+		cursorPoint = func() mygo.Point { return point }
 		n := newNotch(a)
 		a.notch = n
 		finish := func(err error) {
@@ -116,7 +117,7 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 				background.Hide()
 				a.motion = motionFull
 				a.pl.Cue([]netease.Track{{ID: 1, Name: "桌面歌词动画"}})
-				button := ui.Rect{X: 391, Y: 88, W: 40, H: 40}
+				button := ui.Rect{X: 472, Y: 88, W: 40, H: 40}
 				origin := n.win.ContentBounds()
 				n.toggleIslandDeskLyrics(button)
 				f := &a.deskFly
@@ -129,7 +130,45 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 					finish(fmt.Errorf("the flight started %v, %v DIPs off the button", dx, dy))
 					return
 				}
-				finish(nil)
+				var checkReturn func(int)
+				checkReturn = func(retries int) {
+					if f.win != nil && retries > 0 {
+						frame(50*time.Millisecond, func() { checkReturn(retries - 1) })
+						return
+					}
+					if f.win != nil || a.deskWin == nil {
+						finish(fmt.Errorf("the outward flight did not land"))
+						return
+					}
+					n.beginIslandAdjust()
+					a.settings.NotchScale = 1.25
+					n.place()
+					point = mygo.Point{X: x + islandWindowW/2, Y: y + 24}
+					n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerDown})
+					point = mygo.Point{X: d.WorkArea.X + d.WorkArea.Width - 2, Y: d.WorkArea.Y + d.WorkArea.Height - 2}
+					n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerUp})
+					pos := a.settings.NotchPosition
+					if pos == nil || pos.X != 1 || pos.Y != 1 {
+						finish(fmt.Errorf("drag did not snap to the bottom right: %+v", pos))
+						return
+					}
+					n.endIslandAdjust()
+					a.deskWin.Close()
+					if f.win == nil || f.opening || a.settings.DeskLyrics || !n.open {
+						finish(fmt.Errorf("native lyrics close did not start a return to the island"))
+						return
+					}
+					flying := f.win.ContentBounds()
+					island := n.win.ContentBounds()
+					left := float32(island.X) + (islandWindowW+islandOpenW*1.25)/2 - 68*1.25
+					top := float32(island.Y) + 88*1.25
+					if dx, dy := float32(flying.X)+f.from.X-left, float32(flying.Y)+f.from.Y-top; dx < -2 || dx > 2 || dy < -2 || dy > 2 || f.from.W != 50 || f.from.H != 50 {
+						finish(fmt.Errorf("the flight missed the moved and scaled button by %v, %v DIPs (bounds %v)", dx, dy, f.from))
+						return
+					}
+					finish(nil)
+				}
+				checkReturn(60)
 			})
 		})
 	})

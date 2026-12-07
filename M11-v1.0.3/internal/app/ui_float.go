@@ -67,8 +67,9 @@ func (a *app) applyDeskLyrics() {
 		// What the window lays out, the characters fly to: none yet.
 		a.deskStood, a.deskLineAt, a.desk.bodyAt = nil, ui.Rect{}, ui.Rect{}
 		a.deskWin = a.floatWindow(" 桌面歌词", x, y, w, h, a.deskView, func() {
-			s.DeskLyrics = false
-			a.applyDeskLyrics()
+			if s.DeskLyrics {
+				a.toggleDeskLyrics()
+			}
 		})
 		// It fades in as the lyrics land, not as the system shows it.
 		showAtOnce(a.deskWin.NativeHandle())
@@ -299,13 +300,28 @@ func (a *app) dropFloat(slot **mygo.Window) {
 
 // toggleDeskLyrics turns them on or off, from wherever that is offered.
 func (a *app) toggleDeskLyrics() {
-	a.toggleDeskLyricsFrom(ui.Rect{})
+	a.toggleDeskLyricsFrom(ui.Rect{}, false)
 }
 
 // toggleDeskLyricsFrom accepts the triggering button's screen rectangle.
 // With no explicit origin the regular main-window button is used.
-func (a *app) toggleDeskLyricsFrom(origin ui.Rect) {
+func (a *app) toggleDeskLyricsFrom(origin ui.Rect, fromIsland bool) {
 	s := &a.settings
+	returningToIsland := s.DeskLyrics && a.deskFromIsland
+	if returningToIsland && a.deskFly.win != nil && a.deskFly.opening {
+		// Let the characters land before sending them back. A fast close
+		// must not discard the return trip just because the flyout is busy.
+		a.deskFly.closeOnLanding = !a.deskFly.closeOnLanding
+		return
+	}
+	if !s.DeskLyrics {
+		a.deskFromIsland = fromIsland && origin.W > 0
+	} else if a.deskFromIsland {
+		if !fromIsland && a.notch != nil && a.motion == motionFull && a.deskFly.win == nil && a.deskWin != nil && a.deskWin.IsVisible() {
+			origin = a.notch.deskReturnTarget()
+		}
+		a.deskFromIsland = false
+	}
 	s.DeskLyrics = !s.DeskLyrics
 	switch {
 	case s.DeskLyrics:
@@ -322,7 +338,7 @@ func (a *app) toggleDeskLyricsFrom(origin ui.Rect) {
 		if s.DeskHideStopped && !a.pl.Playing() {
 			a.say("desk-stopped", "桌面歌词会在开始播放后显示")
 		}
-	case a.deskWin != nil && a.startDeskFly(false, a.deskWin.Bounds(), origin):
+	case a.deskWin != nil && (!returningToIsland || origin.W > 0) && a.startDeskFly(false, a.deskWin.Bounds(), origin):
 		// It goes back into the button first, and its window after.
 		a.deskWin.SetIgnoreMouseEvents(true)
 	default:

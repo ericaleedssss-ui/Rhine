@@ -14,10 +14,13 @@ import (
 
 const (
 	islandGap                             = 10
-	islandWindowW                         = 520
+	islandWindowW                         = 660
 	islandMiniW, islandMiniH, islandMiniR = 380, 40, 20
-	islandOpenW, islandOpenH, islandOpenR = 420, 176, 30
+	islandOpenW, islandOpenH, islandOpenR = 420, 176, 36
 	islandMorph                           = 560 * time.Millisecond
+	islandPadX, islandPadTop              = 22, 18
+	islandHeaderH, islandTransportGap     = 56, 14
+	islandTransportInset, islandControl   = 6, 40
 	islandLineChange                      = 320 * time.Millisecond
 )
 
@@ -35,6 +38,8 @@ type islandState struct {
 
 func (n *notch) islandView(c *ui.Context) {
 	a := n.a
+	z := n.islandZoom()
+	c.SetZoom(z)
 	base := ui.Hex(notchEdgeBackground)
 	c.Root().Font(a.fontFamily()).TextColor(white)
 	if n.edgeAlpha {
@@ -60,7 +65,7 @@ func (n *notch) islandView(c *ui.Context) {
 		n.clipEdge(0, 0, radius)
 		return
 	}
-	n.clipEdge(w, h, radius)
+	n.clipEdge(w*z, h*z, radius*z)
 	tr := a.pl.Current()
 	var cover *ui.Bitmap
 	tint := ui.RGB(70, 130, 150)
@@ -75,28 +80,33 @@ func (n *notch) islandView(c *ui.Context) {
 		}
 	}
 	stage.Children(func() {
-		panel := ui.Box(c).Absolute().Top(0).Left((n.winW-w)/2).Size(w, h).Radius(radius).Clip().Background(base)
-		panel.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			p.Stroke(r, white.Alpha(.07+.025*full), radius, .5)
-		})
+		panel := ui.Box(c).Absolute().Top(0).Left((n.winW/z-w)/2).Size(w, h).Radius(radius).Background(base)
+		// The silhouette gets one antialiased fill. Clip only the content;
+		// applying coverage twice along the outline makes the arc look hard.
 		panel.Children(func() {
-			if full > 0 {
-				glow := n.island.glowFor(tint)
-				ui.Box(c).Absolute().Top(0).Left(0).Size(w, h).Opacity(full).Draw(func(p *ui.Painter, r ui.Rect) {
-					p.ImageRegion(glow, ui.Rect{}, r, ui.ImageOptions{})
-				})
-			}
-			if mini > .001 {
-				miniW := n.islandWidth()
-				layer := ui.Box(c).Absolute().Top(0).Left((w-miniW)/2).Size(miniW, islandMiniH).
-					Opacity(mini).Blur(8*(1-mini)).Scale(1+.04*(1-mini), 1+.04*(1-mini))
-				layer.Children(func() { n.islandMini(c, tr, cover, tint, miniW) })
-			}
-			if full > .001 {
-				layer := ui.Box(c).Absolute().Top(0).Left((w-islandOpenW)/2).Size(islandOpenW, islandOpenH).
-					Opacity(full).Blur(10*(1-full)).TransformOrigin(.5, 0).Scale(.94+.06*full, .94+.06*full)
-				layer.Children(func() { n.islandFull(c, tr, cover) })
-			}
+			ui.Box(c).Fill().Radius(radius).Clip().Children(func() {
+				if n.adjusting {
+					n.islandAdjustView(c)
+					return
+				}
+				if full > 0 {
+					glow := n.island.glowFor(tint)
+					ui.Box(c).Absolute().Top(0).Left(0).Size(w, h).Opacity(full).Draw(func(p *ui.Painter, r ui.Rect) {
+						p.ImageRegion(glow, ui.Rect{}, r, ui.ImageOptions{})
+					})
+				}
+				if mini > .001 {
+					miniW := n.islandWidth()
+					layer := ui.Box(c).Absolute().Top(0).Left((w-miniW)/2).Size(miniW, islandMiniH).
+						Opacity(mini).Blur(8*(1-mini)).Scale(1+.04*(1-mini), 1+.04*(1-mini))
+					layer.Children(func() { n.islandMini(c, tr, cover, tint, miniW) })
+				}
+				if full > .001 {
+					layer := ui.Box(c).Absolute().Top(0).Left((w-islandOpenW)/2).Size(islandOpenW, islandOpenH).
+						Opacity(full).Blur(10*(1-full)).TransformOrigin(.5, 0).Scale(.94+.06*full, .94+.06*full)
+					layer.Children(func() { n.islandFull(c, tr, cover) })
+				}
+			})
 		})
 	})
 	a.syncWindows()
@@ -157,7 +167,7 @@ func (n *notch) islandWidth() float32 {
 		width = 450
 	}
 	if n.edgeWidth > 0 {
-		width = min(width, n.edgeWidth)
+		width = min(width, n.edgeWidth/n.islandZoom())
 	}
 	return width
 }
@@ -212,8 +222,8 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
 	if pl.Loading() {
 		artist = "正在缓冲…"
 	}
-	ui.Column(c).Fill().Padding(18, 22, 0, 22).Children(func() {
-		ui.Row(c).Height(56).Gap(14).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Fill().Padding(islandPadTop, islandPadX, 0, islandPadX).Children(func() {
+		ui.Row(c).Height(islandHeaderH).Gap(14).AlignItems(ui.Center).Children(func() {
 			coverButton := ui.ButtonBase(c.Key("island-cover")).Size(56, 56).Radius(28).FocusRing(false).Label("打开正在播放").Disabled(!n.open)
 			coverButton.Children(func() { n.islandCover(c, 56, cover) })
 			if coverButton.Clicked() {
@@ -245,7 +255,7 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
 				}
 			})
 		})
-		ui.Row(c).Margin(14, 6, 0, 6).Height(40).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Margin(islandTransportGap, islandTransportInset, 0, islandTransportInset).Height(islandControl).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 			if heartless(tr) {
 				ui.Box(c).Size(40, 40)
 			} else {
@@ -297,14 +307,13 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
 func (n *notch) toggleIslandDeskLyrics(origin ui.Rect) {
 	if n.win != nil {
 		bounds := n.win.ContentBounds()
-		origin.X += float32(bounds.X)
-		origin.Y += float32(bounds.Y)
+		origin = n.islandScreenRect(origin, float32(bounds.X), float32(bounds.Y))
 	}
-	n.a.toggleDeskLyricsFrom(origin)
+	n.a.toggleDeskLyricsFrom(origin, true)
 }
 
 func islandButton(c *ui.Context, label string, filled, enabled bool) ui.Element {
-	button := ui.ButtonBase(c).Size(40, 40).Radius(20).Center().FocusRing(false).Label(label).Disabled(!enabled)
+	button := ui.ButtonBase(c).Size(islandControl, islandControl).Radius(islandControl / 2).Center().FocusRing(false).Label(label).Disabled(!enabled)
 	if button.Hovered() || filled {
 		button.Background(white.Alpha(.1))
 	}

@@ -43,8 +43,9 @@ type deskFlight struct {
 	frames  int       // shown so far
 	// landed is when they came down, and the lyrics' window showed the
 	// line again; zero before.
-	landed time.Time
-	ending int // frames since
+	landed         time.Time
+	ending         int // frames since
+	closeOnLanding bool
 	// sprites flies the characters each drawn on its own, as standing
 	// lyrics are (desk_sprites.go): turning, between lying and standing,
 	// from src, where they were; going back into the button, from src too.
@@ -325,7 +326,7 @@ func (a *app) deskFlyView(c *ui.Context) {
 	if f.ending++; f.ending < 4 {
 		return
 	}
-	win := f.win
+	win, closeOnLanding := f.win, f.closeOnLanding
 	f.win = nil
 	// Not from within its own frame.
 	a.post(func() {
@@ -333,6 +334,8 @@ func (a *app) deskFlyView(c *ui.Context) {
 		win.Destroy()
 		switch {
 		case a.deskWin == nil:
+		case closeOnLanding && a.settings.DeskLyrics && a.deskFromIsland:
+			a.toggleDeskLyrics()
 		case a.settings.DeskLyrics:
 			a.deskWin.SetOpacity(1)
 			a.placeDeskMore()

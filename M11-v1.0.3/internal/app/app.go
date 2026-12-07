@@ -277,14 +277,15 @@ type app struct {
 	deskStood             []deskStood
 	deskSlider            deskSlideState
 	desk                  deskState
-	deskWin, miniWin      *mygo.Window      // the windows that float, once opened
-	splashed              bool              // the record has come in, as the app started
-	splashAt              time.Time         // when it started to
-	keysTaken             int               // how many global keys other apps hold
-	miniScrub             scrubState        // the progress of the mini window
-	morph                 floatMorph        // the player on its way to or from it
-	deskBtn               ui.Rect           // the player bar's button of the desktop lyrics, while it shows
-	deskLineAt            ui.Rect           // where desktop lyrics laid out their line last
+	deskWin, miniWin      *mygo.Window // the windows that float, once opened
+	splashed              bool         // the record has come in, as the app started
+	splashAt              time.Time    // when it started to
+	keysTaken             int          // how many global keys other apps hold
+	miniScrub             scrubState   // the progress of the mini window
+	morph                 floatMorph   // the player on its way to or from it
+	deskBtn               ui.Rect      // the player bar's button of the desktop lyrics, while it shows
+	deskLineAt            ui.Rect      // where desktop lyrics laid out their line last
+	deskFromIsland        bool
 	deskFly               deskFlight        // the desktop lyrics on their way out of it or back
 	sleepTimer            *time.Timer       // pauses the music once the time set is up
 	sleepAt               time.Time         // when

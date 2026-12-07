@@ -33,6 +33,14 @@ func disableNotchWindowFrame(hwnd uintptr) {
 	}
 }
 
+// Native monitor IDs disambiguate overlapping screen coordinates in mixed DPI.
+func islandCursorMonitor() int64 {
+	pt := cursorPos()
+	packed := uint64(uint32(pt.x)) | uint64(uint32(pt.y))<<32
+	monitor, _, _ := procMonitorFromPointTray.Call(uintptr(packed), 2)
+	return int64(monitor)
+}
+
 func notchUsesAlpha(hwnd uintptr) bool {
 	const exStyle = ^uintptr(19) // GWL_EXSTYLE (-20)
 	const noRedirectionBitmap = 0x00200000
@@ -56,11 +64,14 @@ func (n *notch) clipEdge(w, h, radius float32) {
 	}
 	outline := notchRegionPixels(n.winW, w, h, radius, scale)
 	if n.edgeAlpha && outline.bottom > 0 {
-		// Leave device pixels for the painter’s antialiased edge. GDI
-		// clips input just outside that edge, not the edge pixels themselves.
-		outline.left -= 2
-		outline.right += 2
-		outline.bottom += 2
+		// Dilate the input region in every direction, including around the
+		// arc. The compositor must retain the painter's fractional coverage.
+		const margin = 4
+		outline.left -= margin
+		outline.top -= margin
+		outline.right += margin
+		outline.bottom += margin
+		outline.diameter += 2 * margin
 	}
 	if outline == n.region {
 		return
@@ -71,7 +82,7 @@ func (n *notch) clipEdge(w, h, radius float32) {
 	} else {
 		// GDI's rounded region reports the right and bottom one pixel
 		// inward. Keep the resulting bounds aligned with the drawn panel.
-		region, _, _ = notchCreateRoundRectRgn.Call(uintptr(outline.left), 0, uintptr(outline.right+1), uintptr(outline.bottom+1), uintptr(outline.diameter), uintptr(outline.diameter))
+		region, _, _ = notchCreateRoundRectRgn.Call(uintptr(outline.left), uintptr(outline.top), uintptr(outline.right+1), uintptr(outline.bottom+1), uintptr(outline.diameter), uintptr(outline.diameter))
 	}
 	if region == 0 {
 		return

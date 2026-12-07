@@ -1179,6 +1179,11 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 				k.toggle("notch-virtual", pinLabel, &s.NotchVirtual, false, nil)
 			})
 			if a.notch.edge {
+				k.sub("灵动岛大小和位置", "等比缩放，拖动时可吸附屏幕四边", s.Notch, func() {
+					if k.button("adjust-island", "调整灵动岛", iconSettings, !s.Notch, false).Clicked() {
+						a.notch.beginIslandAdjust()
+					}
+				})
 				k.sub("收起宽度", "歌词区域随宽度调整，窄屏上自动收窄", s.Notch, func() {
 					selected := s.NotchWidth
 					if selected == "" {

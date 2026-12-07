@@ -4,7 +4,7 @@ import "testing"
 
 // The window clip follows the compact panel at high DPI and vanishes with it.
 func TestNotchRegionMatchesVisiblePanel(t *testing.T) {
-	want := notchOutline{left: 140, right: 900, bottom: 80, diameter: 80}
+	want := notchOutline{left: 280, right: 1040, bottom: 80, diameter: 80}
 	if got := notchRegionPixels(islandWindowW, islandMiniW, islandMiniH, islandMiniR, 2); got != want {
 		t.Fatalf("compact outline = %+v, want %+v", got, want)
 	}
