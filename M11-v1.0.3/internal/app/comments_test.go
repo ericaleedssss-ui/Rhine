@@ -39,6 +39,25 @@ func TestCommentCountHoldsWhileLoading(t *testing.T) {
 	}
 }
 
+// The player bar opens comments in Now Playing instead of a drawer on the current page.
+func TestBarCommentOpensNowPlaying(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	track := netease.Track{ID: 42, Name: "宝船", Duration: 200000}
+	a.pl.Cue([]netease.Track{track})
+	a.comments = commentState{track: track.ID, thread: track.Thread(), loaded: true}
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	if err := tt.Click("评论"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.nowPlaying || !a.npCommentsOut() || a.collectionSocial.open {
+		t.Fatal("playback page did not open with the current song's comments")
+	}
+}
+
 // Now Playing shows an episode's comments, the episode's and not its
 // audio's, under a tab of their own beside what it is about, which stays
 // chosen as the frames go.

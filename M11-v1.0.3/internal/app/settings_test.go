@@ -184,20 +184,19 @@ func TestSettingsSearch(t *testing.T) {
 func TestSettingsNotchRequiresPlayer(t *testing.T) {
 	a := newTestApp()
 	a.settingsOpen = true
-	a.settingsQuery = "刘海播放器"
+	a.settingsQuery = "灵动岛"
 	tt := ui.NewTester(a.view, 1000, 700)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
-	if _, found := tt.Find("刘海播放器"); found {
+	if _, found := tt.Find("灵动岛"); found {
 		t.Fatal("settings offered a notch player when none was initialized")
 	}
-	if _, found := tt.Find("显示刘海播放器"); found {
+	if _, found := tt.Find("显示灵动岛"); found {
 		t.Fatal("settings offered a switch for an unavailable player")
 	}
 	a.notch = &notch{a: a}
-	a.settingsQuery = "灵动岛"
 	tt.Frame()
-	if _, found := tt.Find("显示刘海播放器"); !found {
+	if _, found := tt.Find("显示灵动岛"); !found {
 		t.Fatal("settings search did not find the initialized notch player")
 	}
 }

@@ -127,8 +127,8 @@ func (a *app) collectionMagazineDrawer(c *ui.Context) {
 				a.magazineCollectorList(c)
 				return
 			}
+			a.magazineComposer(c)
 			a.magazineFeed(c, width)
-			a.magazineComposer(c, w-width, h-12, width)
 		})
 	})
 	if s.open && c.Shortcut(0, ui.KeyEscape) {
@@ -664,24 +664,10 @@ func (a *app) magazineReplyTo(cm netease.Comment) {
 	s.reply, s.replyName, s.mag.focusDraft = cm.ID, cm.User.Nickname, true
 }
 
-func (a *app) magazineComposer(c *ui.Context, left, bottom, width float32) {
+func (a *app) magazineComposer(c *ui.Context) {
 	p, s := a.pal, &a.collectionSocial
 	m := &s.mag
-	bar := a.barBox
-	barRight := bar.X + bar.W - left
-	overlap := bar.W > 0 && barRight+8 > 14
-	beside := overlap && !m.editing && !m.focusDraft && m.picker == 0 && width-barRight-22 >= 104
-	margin := float32(12)
-	if beside {
-		margin = max(4, bottom-bar.Y-bar.H/2-20)
-	} else if overlap {
-		margin = max(12, bottom-bar.Y+8)
-	}
-	if m.picker != 0 {
-		a.magazinePicker(c.Key("composer-picker"))
-	}
-	ui.Box(c).Height(1).Background(p.hairline)
-	ui.Column(c.Key("composer")).Shrink(0).Gap(4).Padding(7, 14, margin, 14).Children(func() {
+	ui.Column(c.Key("composer")).Shrink(0).Gap(4).Padding(7, 14, 12, 14).Children(func() {
 		if s.err != "" {
 			ui.Text(c, s.err).FontSize(12).TextColor(magazineQuiet(p))
 		}
@@ -693,9 +679,7 @@ func (a *app) magazineComposer(c *ui.Context, left, bottom, width float32) {
 			s.reply, s.replyName = 0, ""
 		}
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			if beside {
-				ui.Box(c).Width(max(0, barRight+8-14)).Shrink(0)
-			} else if a.profile != nil && a.profile.AvatarURL != "" {
+			if a.profile != nil && a.profile.AvatarURL != "" {
 				a.cover(c, a.profile.AvatarURL, 72, 28, 14)
 			} else {
 				ui.Box(c).Size(28, 28).Radius(14).Background(magazineOrange)
@@ -715,9 +699,6 @@ func (a *app) magazineComposer(c *ui.Context, left, bottom, width float32) {
 				placeholder := "这张歌单让你想起了什么？"
 				if s.isAlbumMagazine() {
 					placeholder = "这张专辑让你想起了什么？"
-				}
-				if beside {
-					placeholder = "写评论"
 				}
 				if s.reply != 0 {
 					placeholder = "回复 @" + s.replyName
@@ -796,6 +777,10 @@ func (a *app) magazineComposer(c *ui.Context, left, bottom, width float32) {
 			})
 		})
 	})
+	if m.picker != 0 {
+		a.magazinePicker(c.Key("composer-picker"))
+	}
+	ui.Box(c).Height(1).Shrink(0).Background(p.hairline)
 }
 
 func (a *app) magazineLike(c *ui.Context, cm netease.Comment, color ui.Color) {

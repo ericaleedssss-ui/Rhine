@@ -641,7 +641,7 @@ func (n *notch) helloRow(c *ui.Context, shown, left float32) {
 			ui.Text(c, title).FontSize(13.5).FontWeight(700).SingleLine()
 			ui.Text(c, hint).FontSize(11.5).TextColor(white.Alpha(0.55)).SingleLine()
 		})
-		b := ui.ButtonBase(c.Key("keep")).Padding(6, 14).Radius(999).Background(a.pal.accent).FocusRing(false).Label("开启刘海播放器")
+		b := ui.ButtonBase(c.Key("keep")).Padding(6, 14).Radius(999).Background(a.pal.accent).FocusRing(false).Label("开启灵动岛")
 		b.Children(func() { ui.Text(c, "开启").FontSize(12.5).FontWeight(600) })
 		if b.Clicked() {
 			n.keep()

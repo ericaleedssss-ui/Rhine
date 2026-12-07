@@ -78,11 +78,22 @@ func TestCollectionMagazineControls(t *testing.T) {
 			if !ok {
 				t.Fatal("featured gallery has no scroll target")
 			}
+			// The composer used to sit below the comment feed.
+			draft, ok := tt.Find("评论草稿")
+			if !ok || draft.Y+draft.H > gallery.Y {
+				t.Fatalf("composer %v must be above the comment feed %v", draft, gallery)
+			}
 			tt.Scroll(gallery.X+gallery.W/2, gallery.Y+gallery.H/2, 0, 90)
 			settle()
 			if a.collectionSocial.mag.gallery.X <= 0 {
 				t.Fatal("featured carousel did not scroll")
 			}
+			heading, ok := tt.Find("全部评论")
+			if !ok {
+				t.Fatal("comment feed heading is missing")
+			}
+			tt.Scroll(heading.X+heading.W/2, heading.Y+heading.H/2, 0, 180)
+			settle()
 			click("展开 2 条回复 ›")
 			if f := a.collectionSocial.mag.floors[24]; f == nil || !f.open || !f.busy {
 				t.Fatal("reply floor did not request data")

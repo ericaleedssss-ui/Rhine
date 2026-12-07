@@ -105,7 +105,6 @@ func (a *app) profileTabs(c *ui.Context, d *userData, id int64) bool {
 
 type collectionSocialState struct {
 	open               bool
-	fromPlayer         bool
 	thread, title      string
 	playlist           int64
 	revision           uint64
@@ -146,7 +145,6 @@ func (a *app) openCollectionSocial(thread, title string, playlist int64) {
 		s.mag.toolsTop, s.mag.toolsRoute = toolsTop, toolsRoute
 	}
 	s.open = true
-	s.fromPlayer = false
 	if s.isMagazine() {
 		s.mag.route = a.route
 		if s.view != magazineCollectors && !s.mag.pages[s.view].loaded {
@@ -306,11 +304,10 @@ func (a *app) collectionSocialDrawer(c *ui.Context) {
 		}
 		return
 	}
-	if !s.open || s.fromPlayer && a.nowPlaying {
+	if !s.open {
 		return
 	}
-	_, bottom := a.insets(c)
-	content := func() {
+	a.sideDrawer(c, "collection-social", "歌单社交", &s.open, func() {
 		p := a.pal
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, s.title).FontSize(19).FontWeight(700).Grow(1).Basis(0).MinWidth(0).SingleLine()
@@ -397,16 +394,7 @@ func (a *app) collectionSocialDrawer(c *ui.Context) {
 				a.postCollectionComment()
 			}
 		}
-	}
-	if s.fromPlayer {
-		// The bar stays interactive so the same button can close its drawer.
-		a.sideDrawerPanel(c, "player-social", "评论面板", bottom+8).Children(content)
-		if !a.menu.open && !a.settingsOpen {
-			c.OnShortcut(0, ui.KeyEscape, a.closeCollectionSocial)
-		}
-	} else {
-		a.sideDrawer(c, "collection-social", "歌单社交", &s.open, content)
-	}
+	})
 }
 
 func (a *app) collectionCommentRow(c *ui.Context, cm netease.Comment) {
