@@ -40,8 +40,9 @@ type notch struct {
 	active     bool   // the app is active, when they go unseen over the menu bar
 	polling    bool   // a poll is due
 
-	bars  barState
-	scrub scrubState
+	bars   barState
+	scrub  scrubState
+	island islandState
 }
 
 type notchOutline struct{ left, right, bottom, diameter int32 }
@@ -50,13 +51,16 @@ const (
 	notchOpenW          = 468
 	notchIdleW          = 330
 	notchHelloW         = 340
-	notchEdgeBackground = "#16171c"
+	notchEdgeBackground = "#0c0c0f"
 )
 
 func newNotch(a *app) *notch {
 	n := &notch{a: a, edge: runtime.GOOS == "windows"}
 	n.measure()
 	n.winW, n.winH = notchOpenW+60, 240
+	if n.edge {
+		n.winW = 480
+	}
 	n.place()
 	background := ""
 	if n.edge {
@@ -79,6 +83,7 @@ func newNotch(a *app) *notch {
 	})
 	if n.edge {
 		disableNotchWindowFrame(n.win.NativeHandle())
+		n.win.SetAlwaysOnTop(true)
 	}
 	// Escape and the like close a panel: this one stays, until the app quits.
 	n.win.OnClose(func(e *mygo.CloseEvent) {
@@ -148,7 +153,7 @@ func (n *notch) place() {
 	n.screenY = float32(d.Bounds.Y)
 	n.triggerY = n.screenY
 	if n.edge {
-		n.screenY = max(n.screenY, float32(d.WorkArea.Y))
+		n.screenY = max(n.screenY, float32(d.WorkArea.Y)) + islandGap
 		if n.win != nil {
 			(floatSpot{x: int(n.screenX), y: int(n.screenY), display: d}).apply(n.win)
 		}
@@ -256,6 +261,15 @@ func (n *notch) keep() {
 
 // target returns the size the shape goes to.
 func (n *notch) target() (w, h float32) {
+	if n.edge {
+		if n.open {
+			return islandOpenW, islandOpenH
+		}
+		if n.a.settings.NotchVirtual || !n.hideAt.IsZero() {
+			return islandMiniW, islandMiniH
+		}
+		return 0, 0
+	}
 	tr := n.a.pl.Current()
 	s := n.a.settings
 	switch {
@@ -300,7 +314,7 @@ func (n *notch) poll() {
 	}
 	if n.edge {
 		if changed && !n.open {
-			n.hideAt = now.Add(550 * time.Millisecond)
+			n.hideAt = now.Add(islandMorph)
 		}
 		visible := n.open || n.a.settings.NotchVirtual || now.Before(n.hideAt)
 		if visible && !n.win.IsVisible() {
@@ -308,6 +322,9 @@ func (n *notch) poll() {
 			n.win.ShowInactive()
 		} else if !visible && n.win.IsVisible() {
 			n.win.Hide()
+		}
+		if !visible {
+			n.hideAt = time.Time{}
 		}
 	}
 	if changed {
@@ -319,7 +336,7 @@ func (n *notch) poll() {
 func (n *notch) clipEdgeTarget() {
 	if n.edge {
 		w, h := n.target()
-		n.clipEdge(w, h, 10+18*b2f(n.open))
+		n.clipEdge(w, h, islandMiniR+(islandOpenR-islandMiniR)*b2f(n.open))
 	}
 }
 
@@ -335,7 +352,9 @@ func (n *notch) updatePointer(pt mygo.Point, now time.Time) (inside, changed boo
 		cx := n.screenX + n.winW/2
 		inside = px >= cx-n.w0/2 && px <= cx+n.w0/2 && py <= n.screenY+1
 	}
+	enterDelay, leaveDelay := 300*time.Millisecond, 300*time.Millisecond
 	if n.edge {
+		enterDelay, leaveDelay = 120*time.Millisecond, 450*time.Millisecond
 		cx := n.screenX + n.winW/2
 		center := px >= cx-n.w0/2 && px <= cx+n.w0/2
 		edge := center && py >= n.triggerY && py <= n.triggerY+3
@@ -344,7 +363,7 @@ func (n *notch) updatePointer(pt mygo.Point, now time.Time) (inside, changed boo
 		} else {
 			// Keep the panel open while the pointer crosses a top taskbar
 			// into the panel, or drags the progress bar beyond its bounds.
-			inside = inside || center && py >= n.triggerY && py <= n.screenY || n.open && n.scrub.held
+			inside = inside || n.open && (center && py >= n.triggerY && py <= n.screenY || n.scrub.held)
 		}
 	}
 	if inside {
@@ -355,10 +374,10 @@ func (n *notch) updatePointer(pt mygo.Point, now time.Time) (inside, changed boo
 		// A pointer passing by to the menu bar does not open it: one that
 		// rests there does. While it greets it stays as it is, the pointer
 		// on its button.
-		if !n.open && !n.hello && now.Sub(n.enteredAt) >= 300*time.Millisecond {
+		if !n.open && !n.hello && now.Sub(n.enteredAt) >= enterDelay {
 			n.open, changed = true, true
 		}
-	} else if n.open && now.Sub(n.lastInside) > 300*time.Millisecond {
+	} else if n.open && now.Sub(n.lastInside) >= leaveDelay {
 		n.open, changed = false, true
 	}
 	return inside, changed
@@ -371,7 +390,7 @@ func (n *notch) updatePointer(pt mygo.Point, now time.Time) (inside, changed boo
 func (n *notch) pollAgain(inside bool) {
 	var d time.Duration
 	switch {
-	case inside || n.open:
+	case inside || n.open || !n.hideAt.IsZero():
 		d = 33 * time.Millisecond
 	case n.active || !n.watched:
 		d = 100 * time.Millisecond
@@ -407,14 +426,14 @@ func shape(cx, w, h, flare, foot float32) *ui.Path {
 }
 
 func (n *notch) view(c *ui.Context) {
+	if n.edge {
+		n.islandView(c)
+		return
+	}
 	a := n.a
 	pl := a.pl
 	tr := pl.Current()
-	background := ui.Transparent
-	if n.edge {
-		background = ui.Hex(notchEdgeBackground)
-	}
-	c.Root().Background(background).Font(a.fontFamily())
+	c.Root().Background(ui.Transparent).Font(a.fontFamily())
 
 	tw, th := n.target()
 	spring := ui.Animation{Spring: ui.SpringOptions{Duration: 520 * time.Millisecond, Bounce: 0.28}}
@@ -435,20 +454,16 @@ func (n *notch) view(c *ui.Context) {
 	flare := 6 + 8*open
 	cx := n.winW / 2
 
-	if n.edge {
-		n.clipEdge(w, h, foot)
-	} else {
-		stage.Draw(func(p *ui.Painter, r ui.Rect) {
-			if w < 1 || h < 1 {
-				return
-			}
-			path := shape(r.X+cx, w, h, flare, foot)
-			if open > 0.05 {
-				p.Shadow(ui.Rect{X: r.X + cx - w/2, Y: r.Y + h - 40, W: w, H: 40}, foot, 0, 14, 30, -6, ui.RGBA(0, 0, 0, 0.45*open))
-			}
-			p.FillPath(path, ui.RGB(0, 0, 0))
-		})
-	}
+	stage.Draw(func(p *ui.Painter, r ui.Rect) {
+		if w < 1 || h < 1 {
+			return
+		}
+		path := shape(r.X+cx, w, h, flare, foot)
+		if open > 0.05 {
+			p.Shadow(ui.Rect{X: r.X + cx - w/2, Y: r.Y + h - 40, W: w, H: 40}, foot, 0, 14, 30, -6, ui.RGBA(0, 0, 0, 0.45*open))
+		}
+		p.FillPath(path, ui.RGB(0, 0, 0))
+	})
 	stage.Children(func() {
 		body := ui.Box(c).Absolute().Top(0).Left(cx-w/2).Size(w, h).Radius(0, 0, foot, foot).Clip().TextColor(white)
 		body.Children(func() {
