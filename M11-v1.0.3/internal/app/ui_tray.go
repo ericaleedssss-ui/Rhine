@@ -255,15 +255,19 @@ func (a *app) trayCommands() [][]trayCommand {
 	}
 }
 
+func trayCardColors(dark bool) (background, border ui.Color) {
+	if dark {
+		return ui.Hex("#232327"), white.Alpha(.12)
+	}
+	return ui.Hex("#f6f6f8"), ui.RGBA(0, 0, 0, .12)
+}
+
 // trayPopupView shares the account menu's row metrics and colors. Its standalone
 // card uses pane's solid fallback, since a desktop flyout has no app glass behind it.
 func (a *app) trayPopupView(c *ui.Context) {
 	a.floatTheme(c)
 	p := a.pal
-	bg, edge := ui.Hex("#f6f6f8"), ui.RGBA(0, 0, 0, .12)
-	if p.dark {
-		bg, edge = ui.Hex("#232327"), white.Alpha(.12)
-	}
+	bg, edge := trayCardColors(p.dark)
 	c.OnShortcut(0, ui.KeyEscape, a.closeTrayPopup)
 	c.Root().HandleInput(dismissOnRightPress(a.closeTrayPopup))
 	ui.Box(c).Fill().Children(func() {

@@ -80,9 +80,9 @@ func (n *notch) islandView(c *ui.Context) {
 		}
 	}
 	stage.Children(func() {
-		panel := ui.Box(c).Absolute().Top(0).Left((n.winW/z-w)/2).Size(w, h).Radius(radius).Background(base)
-		// The silhouette gets one antialiased fill. Clip only the content;
-		// applying coverage twice along the outline makes the arc look hard.
+		panel := ui.Box(c).Absolute().Top(0).Left((n.winW/z-w)/2).Size(w, h).Radius(radius).Draw(func(p *ui.Painter, r ui.Rect) {
+			paintIslandSilhouette(p, r, radius, base)
+		})
 		panel.Children(func() {
 			ui.Box(c).Fill().Radius(radius).Clip().Children(func() {
 				if n.adjusting {
@@ -92,7 +92,11 @@ func (n *notch) islandView(c *ui.Context) {
 				if full > 0 {
 					glow := n.island.glowFor(tint)
 					ui.Box(c).Absolute().Top(0).Left(0).Size(w, h).Opacity(full).Draw(func(p *ui.Painter, r ui.Rect) {
-						p.ImageRegion(glow, ui.Rect{}, r, ui.ImageOptions{})
+						// Keep the decorative glow within the opaque part of the silhouette.
+						inset := 2 / p.Scale()
+						p.Clip(ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}, max(0, radius-inset), func() {
+							p.ImageRegion(glow, ui.Rect{}, r, ui.ImageOptions{})
+						})
 					})
 				}
 				if mini > .001 {
@@ -110,6 +114,24 @@ func (n *notch) islandView(c *ui.Context) {
 		})
 	})
 	a.syncWindows()
+}
+
+// Paint a circular arc through the path rasterizer. Its coverage is independent
+// of the rounded-rectangle mask used to clip the panel's children.
+func paintIslandSilhouette(p *ui.Painter, box ui.Rect, radius float32, color ui.Color) {
+	scale := p.Scale()
+	snap := func(x float32) float32 { return float32(math.Round(float64(x*scale))) / scale }
+	left, top, right, bottom := snap(box.X), snap(box.Y), snap(box.X+box.W), snap(box.Y+box.H)
+	r := min(radius, (right-left)/2, (bottom-top)/2)
+	const quarterCircle = .55228475
+	d := r * quarterCircle
+	var path ui.Path
+	path.MoveTo(left+r, top).LineTo(right-r, top).
+		CubeTo(right-r+d, top, right, top+r-d, right, top+r).
+		LineTo(right, bottom-r).CubeTo(right, bottom-r+d, right-r+d, bottom, right-r, bottom).
+		LineTo(left+r, bottom).CubeTo(left+r-d, bottom, left, bottom-r+d, left, bottom-r).
+		LineTo(left, top+r).CubeTo(left, top+r-d, left+r-d, top, left+r, top).Close()
+	p.FillPath(&path, color)
 }
 
 // glowFor caches a low-resolution pair of soft, cover-tinted lights.
@@ -179,13 +201,16 @@ func (n *notch) islandMini(c *ui.Context, tr *netease.Track, cover *ui.Bitmap, t
 		title, artist = tr.Name, tr.ArtistNames()
 	}
 	button := ui.ButtonBase(c.Key("island-mini")).Fill().FocusRing(false).Label("展开迷你播放器").Disabled(n.open)
+	if !n.open {
+		button.Cursor(ui.CursorMove).HandleInput(n.islandDragInput)
+	}
 	button.Children(func() {
 		ui.Row(c).Fill().Padding(0, 12, 0, 7).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				n.islandCover(c, 26, cover)
 				ui.Column(c).Width(min(100, width*.25)).Children(func() {
-					n.islandLabel(c, &state.title, title, 12, 600, 14, white, false, true)
-					n.islandLabel(c, &state.artist, artist, 10, 400, 12, white.Alpha(.6), false, true)
+					n.islandLabel(c, &state.title, title, 12, 600, 14, white, true, false)
+					n.islandLabel(c, &state.artist, artist, 10, 400, 12, white.Alpha(.6), true, false)
 				})
 			})
 			n.islandLyricView(c, tr)
@@ -201,7 +226,7 @@ func (n *notch) islandMini(c *ui.Context, tr *netease.Track, cover *ui.Bitmap, t
 			}
 		})
 	})
-	if button.Clicked() {
+	if button.Clicked() && !n.islandDragged {
 		n.open = true
 		n.lastInside = c.Now()
 		if n.win != nil {
@@ -216,6 +241,7 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
 	a.tickTimes(c)
 	if tr == nil {
 		n.idle(c, 1, (islandOpenW-notchIdleW)/2)
+		ui.Row(c).Absolute().Right(islandPadX).Top(islandPadTop).Children(func() { n.islandAdjustButton(c) })
 		return
 	}
 	title, artist := tr.Name, tr.ArtistNames()
@@ -231,29 +257,16 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
 				a.showMain()
 				a.redraw()
 			}
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				n.islandLabel(c, &state.fullTitle, title, 18, 600, 24, white, false, false)
+			ui.Column(c).Grow(1).MinWidth(0).Cursor(ui.CursorMove).HandleInput(n.islandDragInput).Children(func() {
+				n.islandLabel(c, &state.fullTitle, title, 18, 600, 24, white, false, true)
 				n.islandLabel(c, &state.fullArtist, artist, 13, 400, 18, white.Alpha(.55), false, false)
 			})
 			output := islandButton(c.Key("island-output"), "输出设备", true, n.open)
 			output.Children(func() { ui.Icon(c, iconVolume).Size(22, 22) })
-			output.Menu(func(m *ui.Menu) {
-				choose := func(id string) {
-					if a.settings.OutputDevice != id {
-						a.settings.OutputDevice = id
-						a.applyOutput()
-						a.changed()
-					}
-				}
-				if m.Item("跟随系统默认").Checked(a.settings.OutputDevice == "").Chosen() {
-					choose("")
-				}
-				for _, device := range a.outputs() {
-					if m.Item(device.Name).Checked(a.settings.OutputDevice == device.ID).Chosen() {
-						choose(device.ID)
-					}
-				}
-			})
+			if output.Clicked() && n.win != nil {
+				n.toggleIslandOutputs(output.Bounds())
+			}
+			n.islandAdjustButton(c)
 		})
 		ui.Row(c).Margin(islandTransportGap, islandTransportInset, 0, islandTransportInset).Height(islandControl).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 			if heartless(tr) {
@@ -332,55 +345,64 @@ type islandText struct {
 	value, family string
 	layout        *ui.TextLayout
 	since         time.Time
+	hovered       bool
 }
 
-func (n *notch) islandLabel(c *ui.Context, state *islandText, value string, size float32, weight int, height float32, color ui.Color, right, fade bool) {
+func (n *notch) islandLabel(c *ui.Context, state *islandText, value string, size float32, weight int, height float32, color ui.Color, fade, marquee bool) {
 	if state.value != value {
-		*state = islandText{value: value, since: c.Now()}
+		*state = islandText{value: value}
 	}
-	ui.Box(c).Height(height).Draw(func(p *ui.Painter, r ui.Rect) {
-		state.paint(p, r, n.a.fontFamily(), size, weight, color, right, fade, 0)
-	})
-}
-
-func (s *islandText) paint(p *ui.Painter, r ui.Rect, family string, size float32, weight int, color ui.Color, right, fade bool, dy float32) {
-	if s.value == "" || r.W <= 0 {
-		return
+	label := ui.Box(c).Height(height)
+	hovered := marquee && n.open && n.a.motionLevel(c) == motionFull && label.Hovered()
+	if hovered && !state.hovered && state.since.IsZero() {
+		state.since = c.Now()
 	}
-	if s.layout == nil || s.family != family {
-		s.layout = ui.ShapeText(strings.Join(strings.Fields(s.value), " "), ui.Font{Family: family, Size: size, Weight: weight}, 0)
-		s.family = family
+	if !hovered && !state.since.IsZero() && c.Now().Sub(state.since) < islandMarqueeDelay {
+		state.since = time.Time{}
 	}
-	width, height := s.layout.Size()
-	overflow := width - r.W
-	x := r.X
-	if overflow > .5 {
-		shift, next := islandMarquee(p.Now().Sub(s.since), overflow)
-		x -= shift
-		p.After(next)
-	} else if right {
-		x += max(0, -overflow)
-	}
-	p.Clip(r, 0, func() {
-		p.TextLayout(s.layout, x, r.Y+(r.H-height)/2+dy, color)
-		if overflow > .5 && fade {
-			base := ui.Hex(notchEdgeBackground)
-			p.FillGradient(ui.Rect{X: r.X, Y: r.Y, W: 6, H: r.H}, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{{At: 0, Color: base}, {At: 1, Color: base.Alpha(0)}}}, 0)
-			p.FillGradient(ui.Rect{X: r.X + r.W - 12, Y: r.Y, W: 12, H: r.H}, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{{At: 0, Color: base.Alpha(0)}, {At: 1, Color: base}}}, 0)
+	state.hovered = hovered
+	label.Draw(func(p *ui.Painter, r ui.Rect) {
+		if state.value == "" || r.W <= 0 {
+			return
 		}
+		family := n.a.fontFamily()
+		if state.layout == nil || state.family != family {
+			state.layout = ui.ShapeText(strings.Join(strings.Fields(value), " "), ui.Font{Family: family, Size: size, Weight: weight}, 0)
+			state.family = family
+		}
+		width, height := state.layout.Size()
+		overflow := width - r.W
+		shift := float32(0)
+		if overflow > .5 && !state.since.IsZero() {
+			var next time.Duration
+			shift, next = islandMarquee(p.Now().Sub(state.since), overflow)
+			if next > 0 {
+				p.After(next)
+			} else {
+				state.since = time.Time{}
+			}
+		}
+		p.Clip(r, 0, func() {
+			p.TextLayout(state.layout, r.X-shift, r.Y+(r.H-height)/2, color)
+			if overflow > .5 && fade {
+				base := ui.Hex(notchEdgeBackground)
+				p.FillGradient(ui.Rect{X: r.X + r.W - 12, Y: r.Y, W: 12, H: r.H}, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{{At: 0, Color: base.Alpha(0)}, {At: 1, Color: base}}}, 0)
+			}
+		})
 	})
 }
 
-// islandMarquee schedules just the next motion frame or the end of a hold.
+const islandMarqueeDelay = 850 * time.Millisecond
+
+// Hover previews the full name once, with a pause to read its last words.
 func islandMarquee(elapsed time.Duration, overflow float32) (float32, time.Duration) {
-	const initial = time.Second
-	const frame = time.Second / 30
-	if elapsed < initial {
-		return 0, initial - elapsed
+	if elapsed < islandMarqueeDelay {
+		return 0, islandMarqueeDelay - elapsed
 	}
-	travel := max(500*time.Millisecond, time.Duration(float64(overflow)/28*float64(time.Second)))
-	hold := max(350*time.Millisecond, travel*3/14)
-	t := (elapsed - initial) % (2 * (travel + hold))
+	travel := max(1200*time.Millisecond, time.Duration(float64(overflow)/24*float64(time.Second)))
+	const hold = 1300 * time.Millisecond
+	const frame = time.Second / 30
+	t := elapsed - islandMarqueeDelay
 	switch {
 	case t < travel:
 		return overflow * ui.EaseInOut(float32(t)/float32(travel)), min(frame, travel-t)
@@ -389,6 +411,6 @@ func islandMarquee(elapsed time.Duration, overflow float32) (float32, time.Durat
 	case t < 2*travel+hold:
 		return overflow * (1 - ui.EaseInOut(float32(t-travel-hold)/float32(travel))), min(frame, 2*travel+hold-t)
 	default:
-		return 0, 2*(travel+hold) - t
+		return 0, 0
 	}
 }

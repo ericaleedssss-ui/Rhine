@@ -28,6 +28,9 @@ type notch struct {
 	edgeAlpha     bool // the Windows compositor preserves per-pixel alpha
 	adjusting     bool
 	dragStart     *islandDrag
+	islandDragged bool
+	outputMenu    *mygo.Window
+	outputDone    chan struct{}
 	islandDisplay mygo.Display
 	returnUntil   time.Time
 	edgeWidth     float32 // room for the capsule on the current display
@@ -191,6 +194,7 @@ func (n *notch) setEnabled(on bool) {
 		if on {
 			n.poll()
 		} else {
+			n.closeIslandOutputs()
 			n.open, n.passing, n.adjusting, n.dragStart = false, true, false, nil
 			n.lastInside, n.hideAt = time.Time{}, time.Time{}
 			n.ignorePointer(true)
@@ -380,7 +384,7 @@ func (n *notch) clipEdgeTarget() {
 func (n *notch) updatePointer(pt mygo.Point, now time.Time) (inside, changed bool) {
 	w, h := n.target()
 	if n.edge {
-		if n.adjusting || now.Before(n.returnUntil) {
+		if n.adjusting || n.dragStart != nil || n.outputMenu != nil || now.Before(n.returnUntil) {
 			return true, false
 		}
 		z := n.islandZoom()

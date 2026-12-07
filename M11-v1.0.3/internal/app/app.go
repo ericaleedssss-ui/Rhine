@@ -706,6 +706,9 @@ func Run() error {
 	// the pointer passes over it.
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		a.closeTrayPopup()
+		if a.notch != nil {
+			a.notch.closeIslandOutputs()
+		}
 		if a.tray != nil {
 			a.tray.Destroy()
 		}

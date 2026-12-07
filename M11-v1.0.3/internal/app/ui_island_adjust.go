@@ -83,13 +83,24 @@ func (n *notch) placeIsland(display mygo.Display) {
 }
 
 func (n *notch) beginIslandAdjust() {
-	if n.win == nil || !n.a.settings.Notch {
+	if !n.a.settings.Notch {
 		return
 	}
+	n.closeIslandOutputs()
 	n.adjusting, n.open = true, true
-	n.place()
-	n.poll()
-	n.win.Invalidate()
+	if n.win != nil {
+		n.place()
+		n.poll()
+		n.win.Invalidate()
+	}
+}
+
+func (n *notch) islandAdjustButton(c *ui.Context) {
+	button := islandButton(c.Key("island-adjust"), "调整灵动岛", false, n.open).Tooltip("调整大小和位置")
+	button.Children(func() { ui.Icon(c, iconSettings).Size(20, 20).TextColor(white.Alpha(.72)) })
+	if button.Clicked() {
+		n.beginIslandAdjust()
+	}
 }
 
 func (n *notch) islandAdjustView(c *ui.Context) {
@@ -114,7 +125,9 @@ func (n *notch) islandAdjustView(c *ui.Context) {
 				if button.Clicked() {
 					a.settings.NotchScale = float64(next) / 100
 					n.place()
-					n.win.Invalidate()
+					if n.win != nil {
+						n.win.Invalidate()
+					}
 				}
 			}
 		})
@@ -124,7 +137,9 @@ func (n *notch) islandAdjustView(c *ui.Context) {
 			if reset.Clicked() {
 				a.settings.NotchPosition, a.settings.NotchScale = nil, 0
 				n.place()
-				n.win.Invalidate()
+				if n.win != nil {
+					n.win.Invalidate()
+				}
 			}
 			done := ui.ButtonBase(c.Key("finish-island")).Padding(5, 14).Radius(9).Background(white.Alpha(.20)).Label("完成")
 			done.Children(func() { ui.Text(c, "完成").FontSize(12).FontWeight(600) })
@@ -152,11 +167,13 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 		if event.Button != 0 {
 			return false
 		}
+		n.islandDragged = false
 		z := n.islandZoom()
+		w, _ := n.target()
 		pt := cursorPoint()
 		n.dragStart = &islandDrag{
 			pointer: pt,
-			grabX:   (float32(pt.X) - n.screenX - (n.winW-islandOpenW*z)/2) / z,
+			grabX:   (float32(pt.X) - n.screenX - (n.winW-w*z)/2) / z,
 			grabY:   (float32(pt.Y) - n.screenY) / z,
 		}
 	case ui.InputPointerMove, ui.InputPointerUp:
@@ -168,10 +185,10 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 		if event.Kind == ui.InputPointerUp {
 			n.dragStart = nil
 		}
-		if !drag.moved && pt == drag.pointer {
+		if !drag.moved && math.Hypot(float64(pt.X-drag.pointer.X), float64(pt.Y-drag.pointer.Y)) < 4 {
 			return true
 		}
-		drag.moved = true
+		drag.moved, n.islandDragged = true, true
 		display := n.islandDisplay
 		monitor := islandCursorMonitor()
 		for _, candidate := range mygo.Screen.Displays() {
@@ -184,9 +201,14 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 		z := n.islandZoom()
 		x := int(math.Round(float64(float32(pt.X) - drag.grabX*z)))
 		y := int(math.Round(float64(float32(pt.Y) - drag.grabY*z)))
-		sx, sy, dx, dy := islandTravel(display.WorkArea, int(math.Ceil(islandOpenW*float64(z))), int(math.Ceil(islandAdjustH*float64(z))))
+		w, h := n.target()
+		sx, sy, dx, dy := islandTravel(display.WorkArea, int(math.Ceil(float64(w*z))), int(math.Ceil(float64(h*z))))
 		n.a.settings.NotchPosition = &islandPosition{Display: display.Label, X: islandSnap(x, sx, dx), Y: islandSnap(y, sy, dy)}
 		n.placeIsland(display)
+		if event.Kind == ui.InputPointerUp && !n.adjusting {
+			n.enteredAt, n.lastInside = event.Time, event.Time
+			n.a.changed()
+		}
 	default:
 		return false
 	}
