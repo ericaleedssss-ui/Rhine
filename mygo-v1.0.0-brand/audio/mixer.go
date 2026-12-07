@@ -3,6 +3,7 @@ package audio
 import (
 	"math"
 	"slices"
+	"time"
 )
 
 // voices are the voices playing, or fading out, under mu.
@@ -25,12 +26,62 @@ func setOutput(rate int, n int64) {
 	if !testMode {
 		setRateLocked(rate)
 		held, unheard = n, 0
+		opened, clock, clockHeard = mixed, deviceClock{}, 0
+	}
+}
+
+// The device's own clock, under mu, where it has one (a clocked device):
+// the frames mixed when it opened, and what it last said of how many of
+// them it has played.
+var (
+	opened     int64
+	clock      deviceClock
+	clockHeard int64 // the latest heard said by it, which it never goes back from
+)
+
+// deviceClock is what a device said of how far it has played: frames
+// played, at a time.
+type deviceClock struct {
+	played int64
+	at     time.Time
+	ok     bool
+}
+
+// clockNow is the time heard reads the device's clock at; tests replace it.
+var clockNow = time.Now
+
+// clockSlack is how far before what the output holds the device may say
+// it is, as a fraction of a second, a fifth: what it holds past its
+// buffer, as a USB or HDMI output does, but never so far as to take a
+// stall for it.
+const clockSlack = 5
+
+// setClock records what the device said of how far it has played.
+func setClock(c deviceClock) {
+	mu.Lock()
+	defer mu.Unlock()
+	if !testMode {
+		clock = c
 	}
 }
 
 // heard returns the output's frame heard now: the frames mixed before it
-// are.
-func heard() int64 { return mixed - unheard }
+// are. Where the device has a clock, it is where the device says it is,
+// on since then, so that what is heard is followed to the frame and the
+// device's own latency is counted; else the device is taken to hold all
+// it can.
+func heard() int64 {
+	h := mixed - unheard
+	if !clock.ok {
+		return h
+	}
+	at := opened + clock.played + int64(clockNow().Sub(clock.at).Seconds()*float64(outRate))
+	// Read again after each write, it may say a frame or so less than
+	// followed on from before: the device's clock and the system's are
+	// not quite one.
+	clockHeard = max(clockHeard, min(max(at, mixed-held-int64(outRate/clockSlack)), mixed))
+	return clockHeard
+}
 
 // rampFrames is how long volume changes, fades in and fades out take, 5 ms,
 // and declickFrames how long the tail of a stream running late lasts, and
@@ -116,6 +167,13 @@ type voice struct {
 	late     bool
 	lateLoud bool // it ran late while it sounded: it fades back in
 	backLeft int
+
+	// A voice started with PlayWith waits for another to reach a frame of
+	// its source: with is that voice, withAt the frame, and wait how many of
+	// the frames being mixed it is still silent for.
+	with   *voice
+	withAt int64
+	wait   int
 
 	// Where the voice was in its source as the output mixed its frames,
 	// oldest first, for Position to say where it is heard.
@@ -301,6 +359,25 @@ func (v *voice) retarget(t [4]float32) {
 // its frame at, and reports whether it is still active: false once at its
 // end, or faded out.
 func (v *voice) mix(out []float32, master float64, at, heard int64) bool {
+	if v.with != nil {
+		if !v.playing {
+			// Paused before it began: it never sounded.
+			v.with = nil
+			return false
+		}
+		v.mark(at, heard)
+		frames := len(out) / 2
+		if v.wait >= frames {
+			v.mark(at+int64(frames), heard)
+			return true
+		}
+		skip := v.wait
+		v.with, v.wait = nil, 0
+		v.mark(at+int64(skip), heard)
+		n, ok := v.play(out[skip*2:], master)
+		v.mark(at+int64(skip+n), heard)
+		return ok
+	}
 	v.mark(at, heard)
 	n, ok := v.play(out, master)
 	v.mark(at+int64(n), heard)
@@ -405,6 +482,14 @@ func mix(out []float32) bool {
 func mixLocked(out []float32) bool {
 	clear(out)
 	at, h := mixed, heard()
+	// Where each voice waiting on another starts in these frames, from
+	// where the other is before any of them is mixed.
+	frames := len(out) / channels
+	for _, v := range voices {
+		if v.with != nil {
+			v.wait = v.waitFor(frames)
+		}
+	}
 	n := 0
 	for _, v := range voices {
 		if v.closed || !v.mix(out, volume, at, h) {
@@ -428,8 +513,56 @@ func mixLocked(out []float32) bool {
 	f := int64(len(out) / channels)
 	mixed += f
 	unheard = min(unheard+f, held)
-	for i, s := range out {
-		out[i] = min(max(s, -1), 1)
+	if softClip {
+		for i, s := range out {
+			out[i] = soften(s)
+		}
+	} else {
+		for i, s := range out {
+			out[i] = min(max(s, -1), 1)
+		}
 	}
 	return n > 0
+}
+
+// waitFor returns how many of the next frames mixed the voice stays silent
+// for, waiting on another to reach withAt: all of them while the other is
+// paused, none once it is past it, at its end, or gone.
+func (v *voice) waitFor(frames int) int {
+	w := v.with
+	if w.closed || w.ended() {
+		return 0
+	}
+	// Paused, or faded out after pausing: it may yet go on.
+	if !w.playing {
+		return frames
+	}
+	d := float64(v.withAt) - w.at()
+	if d <= 0 {
+		return 0
+	}
+	step := w.rate / float64(outRate) * w.speed
+	if step <= 0 {
+		return frames
+	}
+	return int(min(math.Ceil(d/step), float64(frames)))
+}
+
+// softClip is whether the mix is softened above softKnee rather than cut
+// at full scale (SetSoftClip), under mu.
+var softClip bool
+
+// softKnee is where softening begins: below it a sample is as mixed.
+const softKnee = 0.95
+
+// soften passes s as it is up to softKnee, and bends what is above it
+// towards full scale, smoothly: the slope is 1 at the knee and falls from
+// there, so nothing is cut and nothing turns a corner.
+func soften(s float32) float32 {
+	a := math.Abs(float64(s))
+	if a <= softKnee {
+		return s
+	}
+	a = softKnee + (1-softKnee)*math.Tanh((a-softKnee)/(1-softKnee))
+	return float32(math.Copysign(a, float64(s)))
 }
