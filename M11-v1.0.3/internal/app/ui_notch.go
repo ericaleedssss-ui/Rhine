@@ -26,9 +26,10 @@ type notch struct {
 	screenX       float32 // the window's left on the screen
 	screenY       float32
 	edgeAlpha     bool // the Windows compositor preserves per-pixel alpha
-	adjusting     bool
+	currentPos    *islandPosition
+	returnMove    *islandReturnMove
 	dragStart     *islandDrag
-	islandDragged bool
+	settingsMenu  bool
 	outputMenu    *mygo.Window
 	outputDone    chan struct{}
 	islandDisplay mygo.Display
@@ -62,6 +63,14 @@ const (
 	notchHelloW         = 340
 	notchEdgeBackground = "#0c0c0f"
 )
+
+// The Windows player needs the tray's composed flyout before it is created.
+func (a *app) initNotch() {
+	a.applyTray()
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		a.notch = newNotch(a)
+	}
+}
 
 func newNotch(a *app) *notch {
 	n := &notch{a: a, edge: runtime.GOOS == "windows"}
@@ -167,12 +176,15 @@ func (n *notch) measure() {
 // place centers the window at the top of the display with the menu bar,
 // where the pointer finds it.
 func (n *notch) place() {
-	d := mygo.Screen.PrimaryDisplay()
+	d := n.islandDisplay
+	if n.win != nil || d.WorkArea.Width == 0 {
+		d = mygo.Screen.PrimaryDisplay()
+	}
 	n.screenX = float32(d.Bounds.X) + (float32(d.Bounds.Width)-n.winW)/2
 	n.screenY = float32(d.Bounds.Y)
 	n.triggerY = n.screenY
 	if n.edge {
-		if saved := n.a.settings.NotchPosition; saved != nil {
+		if saved := n.islandPosition(); saved != nil && n.win != nil {
 			for _, display := range mygo.Screen.Displays() {
 				if display.Label == saved.Display {
 					d = display
@@ -195,7 +207,7 @@ func (n *notch) setEnabled(on bool) {
 			n.poll()
 		} else {
 			n.closeIslandOutputs()
-			n.open, n.passing, n.adjusting, n.dragStart = false, true, false, nil
+			n.open, n.passing, n.dragStart, n.returnMove = false, true, nil, nil
 			n.lastInside, n.hideAt = time.Time{}, time.Time{}
 			n.ignorePointer(true)
 			n.win.Hide()
@@ -287,9 +299,6 @@ func (n *notch) keep() {
 // target returns the size the shape goes to.
 func (n *notch) target() (w, h float32) {
 	if n.edge {
-		if n.adjusting {
-			return islandOpenW, islandAdjustH
-		}
 		if n.open {
 			return islandOpenW, islandOpenH
 		}
@@ -330,8 +339,9 @@ func (n *notch) poll() {
 		return
 	}
 	now := time.Now()
+	n.advanceIslandReturn(now)
 	inside, changed := n.updatePointer(cursorPoint(), now)
-	pass := !inside || n.edge && !n.open && !n.islandPinned() && !n.adjusting
+	pass := !inside || n.edge && !n.open && !n.islandPinned()
 	if n.win == nil {
 		n.passing = pass
 		return // as in tests
@@ -344,7 +354,7 @@ func (n *notch) poll() {
 		if changed && !n.open {
 			n.hideAt = now.Add(islandMorph)
 		}
-		visible := n.open || n.adjusting || n.islandPinned() || now.Before(n.hideAt)
+		visible := n.open || n.islandPinned() || n.returnMove != nil || n.outputMenu != nil || now.Before(n.hideAt)
 		if visible && !n.win.IsVisible() {
 			n.clipEdgeTarget()
 			n.win.ShowInactive()
@@ -357,7 +367,7 @@ func (n *notch) poll() {
 		}
 	}
 	if changed {
-		if n.edge && n.a.settings.NotchPosition != nil {
+		if n.edge && n.islandPosition() != nil {
 			n.placeIsland(n.islandDisplay)
 		}
 		n.win.Invalidate()
@@ -384,7 +394,7 @@ func (n *notch) clipEdgeTarget() {
 func (n *notch) updatePointer(pt mygo.Point, now time.Time) (inside, changed bool) {
 	w, h := n.target()
 	if n.edge {
-		if n.adjusting || n.dragStart != nil || n.outputMenu != nil || now.Before(n.returnUntil) {
+		if n.dragStart != nil || n.returnMove != nil || n.outputMenu != nil || now.Before(n.returnUntil) {
 			return true, false
 		}
 		z := n.islandZoom()
@@ -394,7 +404,7 @@ func (n *notch) updatePointer(pt mygo.Point, now time.Time) (inside, changed boo
 	px, py := float32(pt.X), float32(pt.Y)
 	slack := float32(6)
 	inside = px >= x-slack && px <= x+w+slack && py >= n.screenY-slack && py <= n.screenY+h+slack
-	if !n.real && !n.a.settings.NotchVirtual && !n.open && !n.hello {
+	if !n.edge && !n.real && !n.a.settings.NotchVirtual && !n.open && !n.hello {
 		// Without a notch, the pointer pressed against the top edge of
 		// the screen, about its middle, opens it.
 		cx := n.screenX + n.winW/2
@@ -411,7 +421,7 @@ func (n *notch) updatePointer(pt mygo.Point, now time.Time) (inside, changed boo
 		} else {
 			// Keep the panel open while the pointer crosses a top taskbar
 			// into the panel, or drags the progress bar beyond its bounds.
-			inside = inside || n.open && (n.a.settings.NotchPosition == nil && center && py >= n.triggerY && py <= n.screenY || n.scrub.held)
+			inside = inside || n.open && (n.islandPosition() == nil && center && py >= n.triggerY && py <= n.screenY || n.scrub.held)
 		}
 	}
 	if inside {
@@ -438,7 +448,7 @@ func (n *notch) updatePointer(pt mygo.Point, now time.Time) (inside, changed boo
 func (n *notch) pollAgain(inside bool) {
 	var d time.Duration
 	switch {
-	case inside || n.open || !n.hideAt.IsZero():
+	case inside || n.open || !n.hideAt.IsZero() || n.returnMove != nil:
 		d = 33 * time.Millisecond
 	case n.active || !n.watched:
 		d = 100 * time.Millisecond

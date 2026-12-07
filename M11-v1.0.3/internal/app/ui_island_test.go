@@ -83,35 +83,54 @@ func TestIslandMarquee(t *testing.T) {
 	}
 }
 
+// Temporary moves leave the saved home alone; Shift saves the destination.
 func TestIslandDirectAdjust(t *testing.T) {
 	a := newTestApp()
 	a.settings.Notch, a.settings.NotchVirtual = true, true
-	a.pl.Cue([]netease.Track{{ID: 2, Name: "An unusually long track title that fits only when the title scrolls"}})
 	display := mygo.Display{WorkArea: mygo.Rectangle{Width: 1200, Height: 800}}
 	n := &notch{a: a, edge: true, winW: islandWindowW, winH: 260, islandDisplay: display}
 	original := cursorPoint
 	defer func() { cursorPoint = original }()
 	point := mygo.Point{X: 330, Y: 20}
 	cursorPoint = func() mygo.Point { return point }
-	tt := ui.NewTester(n.view, islandWindowW, 260)
-	tt.Frame()
-	tt.Press(330, 20)
-	point.X += 65
-	point.Y += 90
-	tt.Move(395, 110)
-	tt.Release(395, 110)
-	if a.settings.NotchPosition == nil || n.open {
-		t.Fatalf("drag must move the capsule without expanding it, got %+v and open=%v", a.settings.NotchPosition, n.open)
+	now := time.Now()
+	for _, open := range []bool{false, true} {
+		n.open = open
+		for _, mods := range []ui.Modifiers{0, ui.Shift} {
+			n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerDown, Button: 1, Mods: mods, Time: now})
+			point.X += 65
+			point.Y += 90
+			n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerMove, Button: 1, Mods: mods, Time: now})
+			n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerUp, Button: 1, Mods: mods, Time: now})
+			if n.open != open || (mods == 0 && n.currentPos == nil) || (mods == ui.Shift && (a.settings.NotchPosition == nil || n.currentPos != nil)) {
+				t.Fatal("drag changed the wrong state")
+			}
+			if mods == 0 {
+				n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerDown, Button: 2, Time: now})
+				n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerUp, Button: 2, Time: now})
+				if n.returnMove == nil || n.currentPos != nil || n.open != open {
+					t.Fatal("middle click did not return home")
+				}
+				n.advanceIslandReturn(now.Add(250 * time.Millisecond))
+			}
+		}
 	}
-	tt.ClickAt(330, 20)
-	tt.Advance(islandMorph + 20*time.Millisecond)
+	tt := ui.NewTester(func(c *ui.Context) { n.islandMenuView(c, true, nil) }, 316, 197)
 	tt.Frame()
-	if err := tt.Click("调整灵动岛"); err != nil {
+	if err := tt.Click("放大灵动岛"); err != nil {
 		t.Fatal(err)
 	}
-	if !n.adjusting {
-		t.Fatal("the in-island button did not open the editor")
+	if a.settings.NotchScale != 1.05 {
+		t.Fatal("scale was not saved")
 	}
+	home := a.settings.NotchPosition
+	if err := tt.Click("恢复默认尺寸"); err != nil {
+		t.Fatal(err)
+	}
+	if a.settings.NotchScale != 1 || a.settings.NotchPosition != home {
+		t.Fatal("reset must change scale only")
+	}
+	saveIslandFrame(t, tt, "settings-menu")
 }
 
 func TestIslandOutputMenu(t *testing.T) {

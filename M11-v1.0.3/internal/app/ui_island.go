@@ -83,12 +83,9 @@ func (n *notch) islandView(c *ui.Context) {
 		panel := ui.Box(c).Absolute().Top(0).Left((n.winW/z-w)/2).Size(w, h).Radius(radius).Draw(func(p *ui.Painter, r ui.Rect) {
 			paintIslandSilhouette(p, r, radius, base)
 		})
+		panel.HandleInput(n.islandDragInput)
 		panel.Children(func() {
 			ui.Box(c).Fill().Radius(radius).Clip().Children(func() {
-				if n.adjusting {
-					n.islandAdjustView(c)
-					return
-				}
 				if full > 0 {
 					glow := n.island.glowFor(tint)
 					ui.Box(c).Absolute().Top(0).Left(0).Size(w, h).Opacity(full).Draw(func(p *ui.Painter, r ui.Rect) {
@@ -201,9 +198,6 @@ func (n *notch) islandMini(c *ui.Context, tr *netease.Track, cover *ui.Bitmap, t
 		title, artist = tr.Name, tr.ArtistNames()
 	}
 	button := ui.ButtonBase(c.Key("island-mini")).Fill().FocusRing(false).Label("展开迷你播放器").Disabled(n.open)
-	if !n.open {
-		button.Cursor(ui.CursorMove).HandleInput(n.islandDragInput)
-	}
 	button.Children(func() {
 		ui.Row(c).Fill().Padding(0, 12, 0, 7).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -226,7 +220,7 @@ func (n *notch) islandMini(c *ui.Context, tr *netease.Track, cover *ui.Bitmap, t
 			}
 		})
 	})
-	if button.Clicked() && !n.islandDragged {
+	if button.Clicked() {
 		n.open = true
 		n.lastInside = c.Now()
 		if n.win != nil {
@@ -241,7 +235,6 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
 	a.tickTimes(c)
 	if tr == nil {
 		n.idle(c, 1, (islandOpenW-notchIdleW)/2)
-		ui.Row(c).Absolute().Right(islandPadX).Top(islandPadTop).Children(func() { n.islandAdjustButton(c) })
 		return
 	}
 	title, artist := tr.Name, tr.ArtistNames()
@@ -257,7 +250,7 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
 				a.showMain()
 				a.redraw()
 			}
-			ui.Column(c).Grow(1).MinWidth(0).Cursor(ui.CursorMove).HandleInput(n.islandDragInput).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				n.islandLabel(c, &state.fullTitle, title, 18, 600, 24, white, false, true)
 				n.islandLabel(c, &state.fullArtist, artist, 13, 400, 18, white.Alpha(.55), false, false)
 			})
@@ -266,7 +259,6 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
 			if output.Clicked() && n.win != nil {
 				n.toggleIslandOutputs(output.Bounds())
 			}
-			n.islandAdjustButton(c)
 		})
 		ui.Row(c).Margin(islandTransportGap, islandTransportInset, 0, islandTransportInset).Height(islandControl).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 			if heartless(tr) {
@@ -308,7 +300,7 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
 				pos = secs(n.scrub.v)
 			}
 			ui.Text(c, islandClock(pos)).FontSize(12).FontFeatures("tnum").TextColor(white.Alpha(.55))
-			bar := a.scrubber(c.Key("island-scrub"), &n.scrub, white.Alpha(.18), white, 18, ui.Color{}).Grow(1)
+			bar := a.scrubber(c.Key("island-scrub"), &n.scrub, white.Alpha(.18), white, 18, ui.Color{}, n.islandDragInput).Grow(1)
 			if !n.open && !n.scrub.held {
 				bar.Disabled(true)
 			}

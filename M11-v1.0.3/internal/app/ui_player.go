@@ -62,7 +62,7 @@ func secs(s float64) time.Duration { return time.Duration(s * float64(time.Secon
 // smoke color, the bar is a comet while music plays: what has played is a
 // streak brightening to the playhead, which glows and trails smoke that
 // rises and fades, thicker as the music is louder.
-func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, height float32, smoke ui.Color) ui.Element {
+func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, height float32, smoke ui.Color, extraInput ...func(ui.InputEvent) bool) ui.Element {
 	pl := a.pl
 	dur := pl.Duration().Seconds()
 	if !st.active && !st.held {
@@ -72,6 +72,9 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 	// The press and its release come to the bar wherever the pointer is,
 	// and go on to the slider, which follows the pointer.
 	s.HandleInput(func(ev ui.InputEvent) bool {
+		if len(extraInput) > 0 && extraInput[0](ev) {
+			return true
+		}
 		switch ev.Kind {
 		case ui.InputKeyDown:
 			if st.dots && dur > 0 {

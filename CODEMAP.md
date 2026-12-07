@@ -31,8 +31,8 @@
 ### Windows 刘海播放器
 
 - `ui_notch.go` 管窗口位置、悬停和收起，`ui_island.go` 管胶囊布局及宽度，`ui_island_lyrics.go` 用独立播放时钟在歌词区域内逐字高亮和跟随。宽度设置保存在 `NotchWidth`，桌面歌词通过 `toggleDeskLyricsFrom` 传入实际按钮的屏幕位置。
-- `ui_island.go` 用独立路径绘制圆弧，`notch_region_windows.go` 为覆盖率像素留余量。`TestIslandNativeRoundedEdges` 用 `RHINE_ISLAND_NATIVE=1` 在交互桌面验证默认和 125% 岛体大小的边缘、输出菜单开关，以及隐藏主窗口时的桌面歌词往返。
-- `ui_island_adjust.go` 同时负责岛上直接拖动、齿轮编辑和设置页入口。`ui_island_output.go` 使用与托盘共用的菜单行、配色和阴影，按扬声器按钮和当前显示器工作区定位。
+- `app.initNotch()` 先创建托盘再创建支持逐像素 Alpha 的 DirectComposition Flyout。`ui_island.go` 绘制圆弧，`notch_region_windows.go` 在透明窗口路径使用矩形区域，为覆盖率像素留余量。`TestIslandNativeRoundedEdges` 用 `RHINE_ISLAND_NATIVE=1` 在交互桌面验证默认和 125% 岛体大小的边缘、输出菜单开关，以及隐藏主窗口时的桌面歌词往返。
+- `ui_island_adjust.go` 管右键菜单、临时拖动、Shift 保存常驻位置、中键动画归位及独立的尺寸设置。`ui_island_output.go` 共用输出设备与设置弹窗的窗口生命周期、配色、菜单行和屏幕定位。
 
 ### Cloudy 1.5.0-preview.2 适配入口
 

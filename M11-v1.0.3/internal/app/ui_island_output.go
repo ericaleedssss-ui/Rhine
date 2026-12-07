@@ -27,7 +27,7 @@ func islandOutputPosition(anchor ui.Rect, area mygo.Rectangle, height int) mygo.
 }
 
 func (n *notch) toggleIslandOutputs(button ui.Rect) {
-	if n.outputMenu != nil {
+	if n.outputMenu != nil && !n.settingsMenu {
 		n.closeIslandOutputs()
 		return
 	}
@@ -37,11 +37,22 @@ func (n *notch) toggleIslandOutputs(button ui.Rect) {
 	}
 	bounds := n.win.ContentBounds()
 	anchor := n.islandScreenRect(button, float32(bounds.X), float32(bounds.Y))
+	n.showIslandMenu(anchor, false, a.outputs())
+}
+
+func (n *notch) showIslandMenu(anchor ui.Rect, settings bool, outputs []audio.Output) {
+	n.closeIslandOutputs()
+	a := n.a
+	if a.tray == nil || a.quitting {
+		return
+	}
 	display := n.islandDisplay
-	outputs := a.outputs()
 	height := 43 + len(outputs)*31
 	if len(outputs) > 0 {
 		height += 9
+	}
+	if settings {
+		height = 149
 	}
 	height = max(1, min(height, 255, display.WorkArea.Height))
 	spot := islandOutputPosition(anchor, display.WorkArea, height)
@@ -49,7 +60,7 @@ func (n *notch) toggleIslandOutputs(button ui.Rect) {
 	menu = mygo.NewFlyout(mygo.FlyoutOptions{
 		Tray: a.tray, Hidden: true, Focusable: true,
 		Width: islandOutputCardW + 2*trayPopupMargin, Height: height + 2*trayPopupMargin,
-		Content: ui.View(func(c *ui.Context) { n.islandOutputView(c, outputs) }),
+		Content: ui.View(func(c *ui.Context) { n.islandMenuView(c, settings, outputs) }),
 	})
 	menu.OnClose(func(e *mygo.CloseEvent) {
 		if n.outputMenu == menu {
@@ -58,6 +69,7 @@ func (n *notch) toggleIslandOutputs(button ui.Rect) {
 		}
 	})
 	n.outputMenu = menu
+	n.settingsMenu = settings
 	done := make(chan struct{})
 	n.outputDone = done
 	showAtOnce(menu.NativeHandle())
@@ -81,6 +93,7 @@ func (n *notch) closeIslandOutputs() {
 		return
 	}
 	n.outputMenu = nil
+	n.settingsMenu = false
 	close(n.outputDone)
 	n.outputDone = nil
 	menu.Hide()
@@ -89,6 +102,10 @@ func (n *notch) closeIslandOutputs() {
 }
 
 func (n *notch) islandOutputView(c *ui.Context, outputs []audio.Output) {
+	n.islandMenuView(c, false, outputs)
+}
+
+func (n *notch) islandMenuView(c *ui.Context, settings bool, outputs []audio.Output) {
 	n.a.floatTheme(c)
 	ink := paletteFor(&ui.Theme{Dark: true})
 	c.OnShortcut(0, ui.KeyEscape, n.closeIslandOutputs)
@@ -98,6 +115,10 @@ func (n *notch) islandOutputView(c *ui.Context, outputs []audio.Output) {
 		ui.Column(c.Key("output-card")).Absolute().Top(trayPopupMargin).Left(trayPopupMargin).Right(trayPopupMargin).Bottom(trayPopupMargin).
 			Radius(20).Background(bg).Border(.5, edge).Shadow(0, trayShadowY, trayShadowBlur, trayShadowSpread, ui.RGBA(0, 0, 0, .3)).
 			TextColor(ink.text).Padding(6).Children(func() {
+			if settings {
+				n.islandAdjustView(c, ink)
+				return
+			}
 			ui.Scroll(c.Key("output-list")).Fill().Children(func() {
 				ui.Column(c).FillWidth().Gap(1).Role(ui.RoleMenu).Label("输出设备").FocusGroup(ui.Vertical).Children(func() {
 					n.islandOutputRow(c.Key("default"), ink, "", "跟随系统默认", true)

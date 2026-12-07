@@ -64,14 +64,14 @@ func (n *notch) clipEdge(w, h, radius float32) {
 	}
 	outline := notchRegionPixels(n.winW, w, h, radius, scale)
 	if n.edgeAlpha && outline.bottom > 0 {
-		// Dilate the input region in every direction, including around the
-		// arc. The compositor must retain the painter's fractional coverage.
-		const margin = 4
+		// Rectangular input bounds only. DirectComposition supplies the entire
+		// fractional arc; no binary round-region boundary intersects it.
+		const margin = 2
 		outline.left -= margin
 		outline.top -= margin
 		outline.right += margin
 		outline.bottom += margin
-		outline.diameter += 2 * margin
+		outline.diameter = 0
 	}
 	if outline == n.region {
 		return
@@ -79,6 +79,8 @@ func (n *notch) clipEdge(w, h, radius float32) {
 	var region uintptr
 	if outline.bottom == 0 {
 		region, _, _ = notchCreateRectRgn.Call(0, 0, 0, 0)
+	} else if n.edgeAlpha {
+		region, _, _ = notchCreateRectRgn.Call(uintptr(outline.left), uintptr(outline.top), uintptr(outline.right), uintptr(outline.bottom))
 	} else {
 		// GDI's rounded region reports the right and bottom one pixel
 		// inward. Keep the resulting bounds aligned with the drawn panel.

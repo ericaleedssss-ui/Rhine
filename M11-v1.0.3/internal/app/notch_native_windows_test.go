@@ -37,23 +37,32 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 	result := make(chan error, 1)
 	mygo.RunOnMain(func() {
 		a := newTestApp()
-		var err error
-		a.tray, err = mygo.NewTray(mygo.TrayOptions{ToolTip: "Rhine island QA"})
-		if err != nil {
-			result <- err
-			return
-		}
 		a.settings.Notch, a.settings.NotchVirtual = true, true
+		a.pl.Cue([]netease.Track{{ID: 1, Name: "Rhine Island", Artists: []netease.Artist{{Name: "Native QA"}}}})
 		d := mygo.Screen.PrimaryDisplay()
 		x, y := d.Bounds.X+(d.Bounds.Width-islandWindowW)/2, d.WorkArea.Y
-		background := mygo.NewWindow(mygo.WindowOptions{Hidden: true, Frameless: true, Panel: true, DisableShadow: true, X: x - 16, Y: y, Width: islandWindowW + 32, Height: 260, Content: ui.View(func(c *ui.Context) { c.Root().Background(ui.RGB(242, 227, 171)) })})
+		backdrop := "light"
+		background := mygo.NewWindow(mygo.WindowOptions{Hidden: true, Frameless: true, Panel: true, DisableShadow: true, X: x - 16, Y: y, Width: islandWindowW + 32, Height: 260, Content: ui.View(func(c *ui.Context) {
+			c.Root().Background(ui.RGB(242, 227, 171))
+			if backdrop == "dark" {
+				c.Root().Background(ui.RGB(80, 87, 100))
+			}
+			if backdrop == "pattern" {
+				ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+					for i := 0; i < int(r.H); i += 7 {
+						colors := []ui.Color{ui.RGB(80, 87, 100), ui.RGB(242, 227, 171), ui.RGB(144, 180, 220)}
+						p.Fill(ui.Rect{X: r.X, Y: r.Y + float32(i), W: r.W, H: 7}, colors[(i/7)%3], 0)
+					}
+				})
+			}
+		})})
 		background.SetAlwaysOnTop(true)
 		background.ShowInactive()
 		pointer := cursorPoint
 		point := mygo.Point{X: x + islandWindowW/2, Y: y + 100}
 		cursorPoint = func() mygo.Point { return point }
-		n := newNotch(a)
-		a.notch = n
+		a.initNotch()
+		n := a.notch
 		finish := func(err error) {
 			a.quitting = true
 			a.stopDeskWatch()
@@ -70,7 +79,7 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 			a.tray.Destroy()
 			result <- err
 		}
-		if !n.edgeAlpha {
+		if a.tray == nil || !n.edgeAlpha {
 			finish(fmt.Errorf("Windows flyout is missing per-pixel composition"))
 			return
 		}
@@ -84,7 +93,7 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 				return fmt.Errorf("no desktop pixels")
 			}
 			if dir := os.Getenv("RHINE_ISLAND_FRAMES"); dir != "" {
-				file, err := os.Create(filepath.Join(dir, fmt.Sprintf("native-%d.png", width)))
+				file, err := os.Create(filepath.Join(dir, fmt.Sprintf("native-%s-%d.png", backdrop, width)))
 				if err != nil {
 					return err
 				}
@@ -101,16 +110,18 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 			edge := int(float64(radius) * scale)
 			blendedRows := 0
 			for dy := 0; dy < edge; dy++ {
+				outside := read(left-5, dy)
+				threshold := max(3, (outside-inner)/12)
 				for dx := -2; dx <= edge; dx++ {
 					r := read(left+dx, dy)
-					if r > inner+20 && r < outer-20 {
+					if r > inner+threshold && r < outside-threshold {
 						blendedRows++
 						break
 					}
 				}
 			}
 			t.Logf("width %d at %.2fx: corner %d, background %d, panel %d, blended edge rows %d/%d", width, scale, corner, outer, inner, blendedRows, edge)
-			if outer < 230 || corner != outer || inner > 80 || blendedRows < edge*9/10 {
+			if outer < 60 || corner != outer || inner > 80 || blendedRows < edge*9/10 {
 				return fmt.Errorf("width %d: desktop edge did not blend", width)
 			}
 			return nil
@@ -144,19 +155,17 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 					finish(fmt.Errorf("the outward flight did not land"))
 					return
 				}
-				n.beginIslandAdjust()
 				a.settings.NotchScale = 1.25
 				n.place()
 				point = mygo.Point{X: x + islandWindowW/2, Y: y + 24}
-				n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerDown})
+				n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerDown, Button: 1, Mods: ui.Shift})
 				point = mygo.Point{X: d.WorkArea.X + d.WorkArea.Width - 2, Y: d.WorkArea.Y + d.WorkArea.Height - 2}
-				n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerUp})
+				n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerUp, Button: 1, Mods: ui.Shift})
 				pos := a.settings.NotchPosition
 				if pos == nil || pos.X != 1 || pos.Y != 1 {
 					finish(fmt.Errorf("drag did not snap to the bottom right: %+v", pos))
 					return
 				}
-				n.endIslandAdjust()
 				a.deskWin.Close()
 				if f.win == nil || f.opening || a.settings.DeskLyrics || !n.open {
 					finish(fmt.Errorf("native lyrics close did not start a return to the island"))
@@ -174,11 +183,20 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 			}
 			checkReturn(60)
 		}
-		frame(650*time.Millisecond, func() {
-			if err := sample(islandMiniW, islandMiniR); err != nil {
-				finish(err)
+		continueQA := func() {
+			point = mygo.Point{X: int(n.screenX + n.winW/2), Y: int(n.screenY + 20)}
+			n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerDown, Button: 1, Time: time.Now()})
+			n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerUp, Button: 1, Time: time.Now()})
+			if n.outputMenu == nil || !n.settingsMenu || n.open {
+				finish(fmt.Errorf("compact context menu failed"))
 				return
 			}
+			n.outputMenu.Close()
+			if n.outputMenu != nil {
+				finish(fmt.Errorf("settings menu did not close"))
+				return
+			}
+			point = mygo.Point{X: x + islandWindowW/2, Y: y + 100}
 			a.settings.NotchScale = 1.25
 			n.place()
 			n.win.Invalidate()
@@ -193,6 +211,12 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 				frame(700*time.Millisecond, func() {
 					if err := sample(525, 45); err != nil {
 						finish(err)
+						return
+					}
+					n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerDown, Button: 1, Time: time.Now()})
+					n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerUp, Button: 1, Time: time.Now()})
+					if n.outputMenu == nil || !n.settingsMenu || !n.open {
+						finish(fmt.Errorf("expanded context menu failed"))
 						return
 					}
 					n.toggleIslandOutputs(ui.Rect{X: 410, Y: 26, W: 40, H: 40})
@@ -216,6 +240,80 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 						startFlight()
 					})
 				})
+			})
+		}
+		frame(650*time.Millisecond, func() {
+			if err := sample(islandMiniW, islandMiniR); err != nil {
+				finish(err)
+				return
+			}
+			backdrop = "dark"
+			background.Invalidate()
+			frame(200*time.Millisecond, func() {
+				if err := sample(islandMiniW, islandMiniR); err != nil {
+					finish(err)
+					return
+				}
+				backdrop = "pattern"
+				background.Invalidate()
+				frame(200*time.Millisecond, func() {
+					if err := sample(islandMiniW, islandMiniR); err != nil {
+						finish(err)
+						return
+					}
+					backdrop = "light"
+					background.Invalidate()
+					continueQA()
+				})
+			})
+		})
+	})
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The actual player volume popover is a scene overlay, not a second HWND.
+func TestVolumeNativeContour(t *testing.T) {
+	if os.Getenv("RHINE_ISLAND_NATIVE") != "1" {
+		t.Skip("requires an interactive Windows desktop")
+	}
+	result := make(chan error, 1)
+	mygo.RunOnMain(func() {
+		a := newTestApp()
+		a.settings = defaultSettings()
+		a.volume, a.volumeOpen, a.motion = .63, true, motionFull
+		d := mygo.Screen.PrimaryDisplay()
+		w := mygo.NewWindow(mygo.WindowOptions{Hidden: true, Frameless: true, Panel: true, DisableShadow: true,
+			X: d.WorkArea.X + 100, Y: d.WorkArea.Y + 100, Width: 260, Height: 320, Content: ui.View(func(c *ui.Context) {
+				a.pal = paletteFor(c.Theme())
+				c.Root().Background(ui.RGB(242, 227, 171))
+				ui.Row(c).Absolute().Top(260).Left(112).Children(func() { a.volumeButton(c, a.pal.text) })
+			})})
+		w.SetAlwaysOnTop(true)
+		w.ShowInactive()
+		time.AfterFunc(700*time.Millisecond, func() {
+			mygo.RunOnMain(func() {
+				defer w.Destroy()
+				img := captureBehind(w.NativeHandle())
+				if img == nil || !a.volumeOpen {
+					result <- fmt.Errorf("no visible volume popover")
+					return
+				}
+				if dir := os.Getenv("RHINE_ISLAND_FRAMES"); dir != "" {
+					f, err := os.Create(filepath.Join(dir, "volume-native.png"))
+					if err != nil {
+						result <- err
+						return
+					}
+					err = png.Encode(f, img)
+					f.Close()
+					if err != nil {
+						result <- err
+						return
+					}
+				}
+				result <- nil
 			})
 		})
 	})
