@@ -377,7 +377,10 @@ func (a *app) profileName() string {
 // menuItem is an item of a dropdown: an icon, its label, and the shortcut
 // that does the same, if any.
 func (a *app) menuItem(c *ui.Context, icon *ui.SVG, label, shortcut string) ui.Element {
-	p := a.pal
+	return menuItemWithPalette(c, a.pal, icon, label, shortcut)
+}
+
+func menuItemWithPalette(c *ui.Context, p palette, icon *ui.SVG, label, shortcut string) ui.Element {
 	b := ui.ButtonBase(c.Key(label)).Role(ui.RoleMenuItem).Label(label).Height(30).PaddingX(8).Gap(9).Radius(14).
 		AlignItems(ui.Center).Justify(ui.Start).FocusRing(false)
 	if b.Hovered() || b.FocusVisible() {

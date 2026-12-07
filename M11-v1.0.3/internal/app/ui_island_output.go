@@ -89,23 +89,23 @@ func (n *notch) closeIslandOutputs() {
 }
 
 func (n *notch) islandOutputView(c *ui.Context, outputs []audio.Output) {
-	a := n.a
-	a.floatTheme(c)
+	n.a.floatTheme(c)
+	ink := paletteFor(&ui.Theme{Dark: true})
 	c.OnShortcut(0, ui.KeyEscape, n.closeIslandOutputs)
 	ui.Box(c).Fill().Children(func() {
 		ui.ButtonBase(c.Key("dismiss-output")).Fill().FocusRing(false).Label("关闭输出设备菜单").OnClick(n.closeIslandOutputs)
-		bg, edge := trayCardColors(a.pal.dark)
+		bg, edge := ui.Hex(notchEdgeBackground), white.Alpha(.14)
 		ui.Column(c.Key("output-card")).Absolute().Top(trayPopupMargin).Left(trayPopupMargin).Right(trayPopupMargin).Bottom(trayPopupMargin).
 			Radius(20).Background(bg).Border(.5, edge).Shadow(0, trayShadowY, trayShadowBlur, trayShadowSpread, ui.RGBA(0, 0, 0, .3)).
-			TextColor(a.pal.text).Padding(6).Children(func() {
+			TextColor(ink.text).Padding(6).Children(func() {
 			ui.Scroll(c.Key("output-list")).Fill().Children(func() {
 				ui.Column(c).FillWidth().Gap(1).Role(ui.RoleMenu).Label("输出设备").FocusGroup(ui.Vertical).Children(func() {
-					n.islandOutputRow(c.Key("default"), "", "跟随系统默认", true)
+					n.islandOutputRow(c.Key("default"), ink, "", "跟随系统默认", true)
 					if len(outputs) > 0 {
-						ui.Box(c).Height(.5).Margin(4, 8).Background(popoverColors(a.pal.dark).edge)
+						ui.Box(c).Height(.5).Margin(4, 8).Background(ink.hairline)
 					}
 					for _, device := range outputs {
-						n.islandOutputRow(c.Key(device.ID), device.ID, device.Name, false)
+						n.islandOutputRow(c.Key(device.ID), ink, device.ID, device.Name, false)
 					}
 				})
 			})
@@ -113,15 +113,15 @@ func (n *notch) islandOutputView(c *ui.Context, outputs []audio.Output) {
 	})
 }
 
-func (n *notch) islandOutputRow(c *ui.Context, id, label string, system bool) {
+func (n *notch) islandOutputRow(c *ui.Context, ink palette, id, label string, system bool) {
 	a := n.a
 	selected := a.settings.OutputDevice == id
-	row := a.menuItem(c, iconVolume, label, "")
+	row := menuItemWithPalette(c, ink, iconVolume, label, "")
 	if system {
 		row.AutoFocus()
 	}
 	if selected {
-		row.Children(func() { ui.Icon(c, iconCheck).Size(15, 15).Shrink(0).TextColor(a.pal.accent) })
+		row.Children(func() { ui.Icon(c, iconCheck).Size(15, 15).Shrink(0).TextColor(ink.text) })
 	}
 	if row.Clicked() {
 		n.closeIslandOutputs()
