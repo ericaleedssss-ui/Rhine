@@ -637,6 +637,7 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 				title.Margin(0, max(0, heatInset-tail), 0, 0)
 			}
 			pose(title, 2, 12)
+			showActs := !batch && rowActsFit(w-reserve)
 			title.Children(func() {
 				name := p.text
 				if playing {
@@ -648,16 +649,15 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 				}
 				ui.Row(c.Key("title-line")).AlignItems(ui.Center).Children(func() {
 					text := ui.RichText(c, spans...).Grow(1).MinWidth(0).FontSize(14).SingleLine()
-					if !batch && rowActsFit(w-reserve) {
-						// Reserve the same title width under the pointer. The action
-						// buttons must not contribute to the height of either line.
+					if showActs {
 						text.Margin(0, rowActsW+10, 0, 0)
-						if hovered || a.rowActsHeld(tr) {
-							a.rowActs(c, row, tr, pid, true)
-						}
 					}
 				})
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				credits := ui.Row(c).Gap(6).AlignItems(ui.Center)
+				if showActs {
+					credits.Margin(0, rowActsW+10, 0, 0)
+				}
+				credits.Children(func() {
 					if tr.Explicit() {
 						explicitBadge(c, p.muted, p.bg, 13)
 					}
@@ -697,6 +697,11 @@ func (a *app) trackRowsGrouped(c *ui.Context, tracks []netease.Track, groups []a
 						ui.Text(c, tr.Reason).FontSize(10.5).FontWeight(600).TextColor(p.accent).Padding(1, 6).Radius(999).Background(p.accent.Alpha(0.1)).SingleLine()
 					}
 				})
+				// Anchor the actions to the entire two-line title column so
+				// they share the vertical center of the track row.
+				if showActs && (hovered || a.rowActsHeld(tr)) {
+					a.rowActs(c, row, tr, pid, true)
+				}
 			})
 			if wide && dock < 1 {
 				// As quiet as the artists under the title, a column of the

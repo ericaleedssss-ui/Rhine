@@ -147,7 +147,7 @@ func TestRowActsFrames(t *testing.T) {
 	}
 }
 
-// Hovering a shared track row used to push the singer down as the buttons loaded.
+// Hovering a shared track row keeps the artist fixed and centers the actions vertically.
 func TestRowActionsKeepArtistPosition(t *testing.T) {
 	a := newTestApp()
 	track := netease.Track{ID: 42, Name: "Outside", Artists: []netease.Artist{{ID: 77, Name: "Fleeting Colours"}}}
@@ -166,8 +166,15 @@ func TestRowActionsKeepArtistPosition(t *testing.T) {
 	tt.Move(row.X+row.W/2, row.Y+row.H/2)
 	tt.Advance(time.Second)
 	tt.Frame()
-	if _, ok := tt.Find("查看评论"); !ok {
-		t.Fatal("hover did not reveal the row actions")
+	for _, label := range []string{"下载", "添加到歌单", "查看评论", "更多"} {
+		button, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("hover did not reveal %s", label)
+		}
+		delta := button.Y + button.H/2 - (row.Y + row.H/2)
+		if delta < -1 || delta > 1 {
+			t.Fatalf("%s is %v DIPs off the track row's vertical center", label, delta)
+		}
 	}
 	if after, ok := tt.Find("Fleeting Colours"); !ok || before != after {
 		t.Fatalf("artist moved on hover: %v to %v", before, after)
