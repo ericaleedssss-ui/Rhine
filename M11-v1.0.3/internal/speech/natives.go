@@ -5,8 +5,8 @@ package speech
 // libVersion is the sherpa-onnx whose libraries the app downloads.
 const libVersion = "2.0.1"
 
-// libBase is where they download from: the assets of a release of the app.
-const libBase = "https://github.com/egoist/mygo-cloudmusic/releases/download/sherpa-onnx-2.0.1/"
+// libBase is the Cloudy release that publishes the shared native libraries.
+const libBase = "https://github.com/nya-owo/cloudy/releases/download/sherpa-onnx-2.0.1/"
 
 // libFiles are the libraries of each platform, the C API's first.
 var libFiles = map[string][]nativeFile{
