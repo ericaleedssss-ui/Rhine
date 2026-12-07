@@ -451,11 +451,6 @@ func (a *app) materialGroup(k *settingsKit) {
 }
 
 func (a *app) settingsAppearancePage(k *settingsKit) {
-	k.group("刘海播放器", func() {
-		k.row("刘海播放器", "在屏幕上方显示播放控件", func() {
-			k.toggle("notch-player", "刘海播放器", &a.settings.Notch, a.notch == nil, nil)
-		})
-	})
 	c, s := k.c, &a.settings
 	a.settingsThemeGroup(k)
 	a.materialGroup(k)

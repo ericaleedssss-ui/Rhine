@@ -180,6 +180,28 @@ func TestSettingsSearch(t *testing.T) {
 	}
 }
 
+// Only a platform with a notch player offers its controls in settings search.
+func TestSettingsNotchRequiresPlayer(t *testing.T) {
+	a := newTestApp()
+	a.settingsOpen = true
+	a.settingsQuery = "刘海播放器"
+	tt := ui.NewTester(a.view, 1000, 700)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	if _, found := tt.Find("刘海播放器"); found {
+		t.Fatal("settings offered a notch player when none was initialized")
+	}
+	if _, found := tt.Find("显示刘海播放器"); found {
+		t.Fatal("settings offered a switch for an unavailable player")
+	}
+	a.notch = &notch{a: a}
+	a.settingsQuery = "灵动岛"
+	tt.Frame()
+	if _, found := tt.Find("显示刘海播放器"); !found {
+		t.Fatal("settings search did not find the initialized notch player")
+	}
+}
+
 // The power saver turns the costly effects off and puts them back as they
 // were; turning one on by hand leaves it.
 func TestPowerSaver(t *testing.T) {

@@ -1159,6 +1159,19 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 			})
 		}
 	})
+	if a.notch != nil {
+		k.group("刘海播放器", func() {
+			k.row("显示刘海播放器", "像灵动岛一样，在屏幕顶部展开播放控件", func() {
+				k.toggle("notch-player", "显示刘海播放器", &s.Notch, false, nil)
+			})
+			k.sub("播放时显示封面和波形", "在刘海两侧显示，可能遮挡附近的菜单栏图标", s.Notch, func() {
+				k.toggle("notch-activity", "播放时显示封面和波形", &s.NotchActivity, false, nil)
+			})
+			k.sub("在没有刘海的屏幕上常驻", "关闭时，将鼠标移到屏幕顶部中央可展开播放器", s.Notch, func() {
+				k.toggle("notch-virtual", "在没有刘海的屏幕上常驻", &s.NotchVirtual, false, nil)
+			})
+		})
+	}
 	k.group("系统媒体", func() {
 		labels := []string{"标准 · 600 px", "高清 · 1080 px", "原图"}
 		sizes := []int{600, 1080, -1}
