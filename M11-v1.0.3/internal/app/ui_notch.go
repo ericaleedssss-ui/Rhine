@@ -28,6 +28,7 @@ type notch struct {
 	edge       bool    // Windows opens a standalone panel from the top edge
 	triggerY   float32 // physical edge, above the work area with a top taskbar
 	hideAt     time.Time
+	region     notchOutline // last native outline in device pixels
 
 	open       bool // the pointer is over it: it shows the player
 	hello      bool // it shows itself, turned off, with a way to keep it
@@ -43,10 +44,13 @@ type notch struct {
 	scrub scrubState
 }
 
+type notchOutline struct{ left, right, bottom, diameter int32 }
+
 const (
-	notchOpenW  = 468
-	notchIdleW  = 330
-	notchHelloW = 340
+	notchOpenW          = 468
+	notchIdleW          = 330
+	notchHelloW         = 340
+	notchEdgeBackground = "#16171c"
 )
 
 func newNotch(a *app) *notch {
@@ -54,19 +58,24 @@ func newNotch(a *app) *notch {
 	n.measure()
 	n.winW, n.winH = notchOpenW+60, 240
 	n.place()
+	background := ""
+	if n.edge {
+		background = notchEdgeBackground
+	}
 	n.win = mygo.NewWindow(mygo.WindowOptions{
-		Title:         mygo.App.Name() + "迷你播放器",
-		Panel:         true,
-		Hidden:        true,
-		Frameless:     true,
-		Transparent:   true,
-		DisableShadow: true,
-		DisableResize: true,
-		X:             int(n.screenX),
-		Y:             int(n.screenY),
-		Width:         int(n.winW),
-		Height:        int(n.winH),
-		Content:       ui.View(n.view),
+		Title:           mygo.App.Name() + "迷你播放器",
+		Panel:           true,
+		Hidden:          true,
+		Frameless:       true,
+		Transparent:     !n.edge,
+		BackgroundColor: background,
+		DisableShadow:   true,
+		DisableResize:   true,
+		X:               int(n.screenX),
+		Y:               int(n.screenY),
+		Width:           int(n.winW),
+		Height:          int(n.winH),
+		Content:         ui.View(n.view),
 	})
 	// Escape and the like close a panel: this one stays, until the app quits.
 	n.win.OnClose(func(e *mygo.CloseEvent) {
@@ -78,6 +87,7 @@ func newNotch(a *app) *notch {
 	n.win.SetIgnoreMouseEvents(true)
 	n.passing = true
 	if a.settings.Notch && (!n.edge || a.settings.NotchVirtual) {
+		n.clipEdgeTarget()
 		n.win.ShowInactive()
 		pinToTop(n.win.NativeHandle(), float64(n.winW), float64(n.winH))
 	}
@@ -291,6 +301,7 @@ func (n *notch) poll() {
 		}
 		visible := n.open || n.a.settings.NotchVirtual || now.Before(n.hideAt)
 		if visible && !n.win.IsVisible() {
+			n.clipEdgeTarget()
 			n.win.ShowInactive()
 		} else if !visible && n.win.IsVisible() {
 			n.win.Hide()
@@ -300,6 +311,13 @@ func (n *notch) poll() {
 		n.win.Invalidate()
 	}
 	n.pollAgain(inside)
+}
+
+func (n *notch) clipEdgeTarget() {
+	if n.edge {
+		w, h := n.target()
+		n.clipEdge(w, h, 10+18*b2f(n.open))
+	}
 }
 
 func (n *notch) updatePointer(pt mygo.Point, now time.Time) (inside, changed bool) {
@@ -389,7 +407,11 @@ func (n *notch) view(c *ui.Context) {
 	a := n.a
 	pl := a.pl
 	tr := pl.Current()
-	c.Root().Background(ui.Transparent).Font(a.fontFamily())
+	background := ui.Transparent
+	if n.edge {
+		background = ui.Hex(notchEdgeBackground)
+	}
+	c.Root().Background(background).Font(a.fontFamily())
 
 	tw, th := n.target()
 	spring := ui.Animation{Spring: ui.SpringOptions{Duration: 520 * time.Millisecond, Bounce: 0.28}}
@@ -410,20 +432,20 @@ func (n *notch) view(c *ui.Context) {
 	flare := 6 + 8*open
 	cx := n.winW / 2
 
-	stage.Draw(func(p *ui.Painter, r ui.Rect) {
-		if w < 1 || h < 1 {
-			return
-		}
-		path := shape(r.X+cx, w, h, flare, foot)
-		if open > 0.05 {
-			p.Shadow(ui.Rect{X: r.X + cx - w/2, Y: r.Y + h - 40, W: w, H: 40}, foot, 0, 14, 30, -6, ui.RGBA(0, 0, 0, 0.45*open))
-		}
-		fill := ui.RGB(0, 0, 0)
-		if n.edge {
-			fill = ui.Hex("#16171c")
-		}
-		p.FillPath(path, fill)
-	})
+	if n.edge {
+		n.clipEdge(w, h, foot)
+	} else {
+		stage.Draw(func(p *ui.Painter, r ui.Rect) {
+			if w < 1 || h < 1 {
+				return
+			}
+			path := shape(r.X+cx, w, h, flare, foot)
+			if open > 0.05 {
+				p.Shadow(ui.Rect{X: r.X + cx - w/2, Y: r.Y + h - 40, W: w, H: 40}, foot, 0, 14, 30, -6, ui.RGBA(0, 0, 0, 0.45*open))
+			}
+			p.FillPath(path, ui.RGB(0, 0, 0))
+		})
+	}
 	stage.Children(func() {
 		body := ui.Box(c).Absolute().Top(0).Left(cx-w/2).Size(w, h).Radius(0, 0, foot, foot).Clip().TextColor(white)
 		body.Children(func() {
