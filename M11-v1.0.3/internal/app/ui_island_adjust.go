@@ -10,9 +10,11 @@ import (
 )
 
 const (
-	islandMinScale     = .70
-	islandMaxScale     = 1.40
-	islandSnapDistance = 24
+	islandMinScale       = .70
+	islandMaxScale       = 1.40
+	islandSnapDistance   = 24
+	islandReturnDuration = 250 * time.Millisecond
+	islandReturnFrame    = time.Second / 60
 )
 
 // Fractions of the available travel keep the same edge after a resize.
@@ -135,6 +137,9 @@ func (n *notch) islandAdjustView(c *ui.Context, ink palette) {
 		if menuItemWithPalette(c, ink, iconSettings, "恢复默认尺寸", "").Clicked() {
 			n.setIslandScale(1)
 		}
+		if menuItemWithPalette(c, ink, iconHome, "恢复默认位置", "").Clicked() {
+			n.resetIslandPosition(time.Now())
+		}
 		ui.Box(c).Height(.5).Background(ink.hairline)
 		ui.Text(c, "右键拖动 · 中键归位").FontSize(11).TextColor(ink.muted)
 		ui.Text(c, "Shift + 右键拖动可保存常驻位置").FontSize(11).TextColor(ink.muted)
@@ -151,9 +156,8 @@ func (n *notch) setIslandScale(scale float64) {
 }
 
 type islandReturnMove struct {
-	start   time.Time
-	x, y    float32
-	display mygo.Display
+	start                  time.Time
+	fromX, fromY, toX, toY float32
 }
 
 func (n *notch) returnIsland(now time.Time) {
@@ -161,12 +165,59 @@ func (n *notch) returnIsland(now time.Time) {
 	if n.currentPos == nil {
 		return
 	}
-	n.returnMove = &islandReturnMove{start: now, x: n.screenX, y: n.screenY, display: n.islandDisplay}
+	n.startIslandReturn(now)
+}
+
+func (n *notch) resetIslandPosition(now time.Time) {
+	n.closeIslandOutputs()
+	n.a.settings.NotchPosition = nil
+	n.startIslandReturn(now)
+	n.a.changed()
+}
+
+func (n *notch) startIslandReturn(now time.Time) {
+	fromX, fromY := n.screenX, n.screenY
+	fromScale := float32(n.islandDisplay.ScaleFactor)
+	if fromScale <= 0 {
+		fromScale = 1
+	}
+	move := &islandReturnMove{start: now}
+	n.returnMove = move
 	n.currentPos = nil
 	n.hideAt = now.Add(islandMorph)
+	// Resolve the destination once, avoiding display enumeration on every frame.
+	n.place()
+	toScale := float32(n.islandDisplay.ScaleFactor)
+	if toScale <= 0 {
+		toScale = 1
+	}
+	move.fromX, move.fromY = fromX*fromScale/toScale, fromY*fromScale/toScale
+	move.toX, move.toY = n.screenX, n.screenY
+	n.screenX, n.screenY = move.fromX, move.fromY
 	if n.win != nil {
 		n.poll()
+		n.scheduleIslandReturnFrame(move)
 	}
+}
+
+// The return runs at its own frame cadence, independent of hover polling.
+// Schedule against elapsed time so slow frames do not accumulate delay.
+func (n *notch) scheduleIslandReturnFrame(move *islandReturnMove) {
+	elapsed := time.Since(move.start)
+	next := min(islandReturnDuration, (elapsed/islandReturnFrame+1)*islandReturnFrame)
+	time.AfterFunc(max(0, next-elapsed), func() {
+		mygo.RunOnMain(func() {
+			if n.returnMove != move || n.a.quitting {
+				return
+			}
+			n.advanceIslandReturn(time.Now())
+			if n.returnMove == move {
+				n.scheduleIslandReturnFrame(move)
+			} else {
+				n.poll()
+			}
+		})
+	})
 }
 
 func (n *notch) advanceIslandReturn(now time.Time) {
@@ -174,28 +225,17 @@ func (n *notch) advanceIslandReturn(now time.Time) {
 	if move == nil {
 		return
 	}
-	n.place()
-	k := clamp01(float32(now.Sub(move.start)) / float32(250*time.Millisecond))
+	k := clamp01(float32(now.Sub(move.start)) / float32(islandReturnDuration))
+	k = 1 - (1-k)*(1-k)*(1-k)
+	n.screenX = lerp(move.fromX, move.toX, k)
+	n.screenY = lerp(move.fromY, move.toY, k)
+	n.applyIslandPosition()
 	if k >= 1 {
 		n.returnMove = nil
 		n.hideAt = now.Add(islandMorph)
-		n.applyIslandPosition()
 		n.lastInside = now
 		n.enteredAt = now
-		return
 	}
-	// Interpolate in physical desktop pixels, even across monitors.
-	fromScale, toScale := float32(move.display.ScaleFactor), float32(n.islandDisplay.ScaleFactor)
-	if fromScale <= 0 {
-		fromScale = 1
-	}
-	if toScale <= 0 {
-		toScale = 1
-	}
-	k = 1 - (1-k)*(1-k)*(1-k)
-	n.screenX = lerp(move.x*fromScale, n.screenX*toScale, k) / toScale
-	n.screenY = lerp(move.y*fromScale, n.screenY*toScale, k) / toScale
-	n.applyIslandPosition()
 }
 
 func (n *notch) islandDragInput(event ui.InputEvent) bool {

@@ -115,7 +115,7 @@ func TestIslandDirectAdjust(t *testing.T) {
 			}
 		}
 	}
-	tt := ui.NewTester(func(c *ui.Context) { n.islandMenuView(c, true, nil) }, 316, 197)
+	tt := ui.NewTester(func(c *ui.Context) { n.islandMenuView(c, true, nil) }, 316, 236)
 	tt.Frame()
 	if err := tt.Click("放大灵动岛"); err != nil {
 		t.Fatal(err)
@@ -129,6 +129,22 @@ func TestIslandDirectAdjust(t *testing.T) {
 	}
 	if a.settings.NotchScale != 1 || a.settings.NotchPosition != home {
 		t.Fatal("reset must change scale only")
+	}
+	if err := tt.Click("放大灵动岛"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("恢复默认位置"); err != nil {
+		t.Fatal(err)
+	}
+	if a.settings.NotchPosition != nil || n.currentPos != nil || a.settings.NotchScale != 1.05 {
+		t.Fatal("reset position must clear both offsets and keep scale")
+	}
+	if n.returnMove == nil {
+		t.Fatal("reset position must animate")
+	}
+	n.advanceIslandReturn(n.returnMove.start.Add(islandReturnDuration))
+	if n.screenX != (float32(display.WorkArea.Width)-n.winW)/2 || n.screenY != islandGap {
+		t.Fatalf("default position must be centered at the top, got %v, %v", n.screenX, n.screenY)
 	}
 	saveIslandFrame(t, tt, "settings-menu")
 }

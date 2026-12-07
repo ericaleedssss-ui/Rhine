@@ -339,7 +339,6 @@ func (n *notch) poll() {
 		return
 	}
 	now := time.Now()
-	n.advanceIslandReturn(now)
 	inside, changed := n.updatePointer(cursorPoint(), now)
 	pass := !inside || n.edge && !n.open && !n.islandPinned()
 	if n.win == nil {
