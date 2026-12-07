@@ -28,6 +28,12 @@
 - 点歌、调整歌单：`ui_playlist.go:playPicked/queueShown` 保留来源与行内搜索队列；`playlist_order.go` 接 MyGo 列表拖放，写入用 `internal/netease` 的账号快照。收藏与评论继续走 `ui_social.go` 及现有杂志式侧栏，未替换成上游抽屉。
 - Discord 动态：`presence.go` / `internal/discord`，默认关闭；需 Rhine 自己的 Discord 应用 ID，不沿用上游标识。
 
+### Cloudy 1.5.0-preview.2 适配入口
+
+- 歌曲过渡设置由 crossfade.go 持有，internal/player 的 gapless.go、transition.go 和 deck.go 分别负责预载、过渡计划和按采样帧执行。一起听入房时撤销过渡计划，退房后恢复设置。可选完全体模型走 automix.go 和 internal/automix 的子进程，并与播客字幕共享 ONNX Runtime。
+- 跟唱高亮在 lyric_sweep.go 和 desk_sweep.go，设备时钟在 MyGo 的 audio/output_windows.go。播放页高亮由当前行的 Painter 更新，换句时继续用 timedLyricsState。竖屏在 ui_nowplaying_portrait.go，复用现有的详情页签和拖动进度条。
+- 本地专辑归组用 internal/local 的专辑艺人标签和 ui_playlist.go 的归组逻辑。崩溃记录由 crashlog.go 在获得单实例锁后开启。上游参考为 [Cloudy ceb8475](https://github.com/nya-owo/cloudy/commit/ceb84752d4cb833aaf6951e904e3d2831e2eba15) 和 [MyGo 20688508](https://github.com/nya-owo/mygo/commit/206885080849955e45aa710016dd70ee2f39d4f7)。
+
 ## 改动前先确认的性能契约
 
 - **首页**：入场翻票冻结 `homeAdmission.faces` 位图，`c.After` 只在阶段边界唤醒视图，翻转 Painter 局部最高 120 Hz；音符 Painter 最高 60 Hz，未到下一段用 `p.After`。不能换成全窗逐帧重建，也不要把局部上限当实测帧率。

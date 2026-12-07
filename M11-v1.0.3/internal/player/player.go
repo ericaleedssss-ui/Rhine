@@ -69,6 +69,27 @@ type Player struct {
 	listeningAt       time.Time
 	listeningPosition time.Duration
 
+	Crossfade func() time.Duration
+	Smart     func() bool
+	Beats     BeatFinder
+	Stems     StemFinder
+	BuildUp   func() bool
+
+	pre        *preload
+	watchDone  chan struct{}
+	ending     *ending
+	endWait    int
+	endFade    int
+	startAt    time.Duration
+	roundAt    time.Time
+	lastJoin   string
+	fadeInNext time.Duration
+	crossNext  *crossing
+	deck       *deck
+	armed      *armed
+	layer      *stemLayer
+	tail       *tail
+
 	stretcher *stretch                // between the stream and what plays, for a speed
 	curSpeed  float64                 // the speed the track playing plays at
 	heardGen  int                     // the load whose listening was told, so it is told once
@@ -688,6 +709,9 @@ func (p *Player) Jump(i int) {
 
 // TogglePlay pauses, fading out, or plays, fading in.
 func (p *Player) TogglePlay() {
+	if p.playing {
+		p.cutTail()
+	}
 	p.ResetListeningSample()
 	if p.out == nil {
 		switch {
@@ -738,6 +762,9 @@ const seekGap = 30 * time.Millisecond
 // which the audio player fades over a few milliseconds, rather than
 // cutting from one sound to the other with a click.
 func (p *Player) Seek(t time.Duration) {
+	p.cutTail()
+	p.disarm()
+	p.endFade, p.fadeInNext = 0, 0
 	p.ResetListeningSample()
 	if p.out == nil {
 		p.pending = t
@@ -859,6 +886,21 @@ func (p *Player) Levels() ([Bands]float32, bool) {
 }
 
 func (p *Player) stop() {
+	p.cutTail()
+	if p.watchDone != nil {
+		close(p.watchDone)
+		p.watchDone = nil
+	}
+	if p.pre != nil {
+		p.pre.discard()
+		p.pre = nil
+	}
+	if p.ending != nil {
+		p.ending.stop()
+		p.ending = nil
+	}
+	p.deck, p.armed, p.layer = nil, nil, nil
+	p.fadeInNext, p.startAt, p.crossNext = 0, 0, nil
 	p.wordLyrics.cancelLookup()
 	p.ResetListeningSample()
 	p.stopTimeline()
@@ -924,7 +966,21 @@ func (p *Player) loadAudio(at, skipped int, play bool, from time.Duration, direc
 	if at >= 0 && at < len(p.order) && p.track != nil && p.queue[p.order[at]].ID != p.track.ID {
 		p.tellListened(false)
 	}
+	level := p.level()
+	pre := p.takePreload(at, level, from, retries)
+	crossIn, overlap := p.fadeInNext, p.crossNext
+	if pre != nil && from == 0 {
+		from = p.startAt
+	}
+	var leaving *tail
+	if play && !sameTrack && retries == 0 && crossIn == 0 && overlap == nil && p.skipFades(at) {
+		leaving = p.leave()
+		crossIn = skipFade
+	}
 	p.stop()
+	if leaving != nil {
+		p.fadeAway(leaving, skipFade)
+	}
 	p.retries = retries
 	gen := p.gen
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -945,11 +1001,6 @@ func (p *Player) loadAudio(at, skipped int, play bool, from time.Duration, direc
 		p.announce(&t, nil)
 	}
 	p.refill()
-	level := "exhigh"
-	if p.Quality != nil {
-		level = p.Quality()
-	}
-
 	if !sameTrack || p.Cover() == nil {
 		p.fetchArtwork(p.track)
 	}
@@ -958,86 +1009,128 @@ func (p *Player) loadAudio(at, skipped int, play bool, from time.Duration, direc
 	} else {
 		p.fetchLyrics(t, gen)
 	}
-	go func() {
-		info, s, err := p.openContext(ctx, t, level)
-		p.post(func() {
-			if gen != p.gen {
-				if s != nil {
-					s.Close()
-				}
+	opened := func(info *netease.Stream, s stream, err error) {
+		if gen != p.gen {
+			if s != nil {
+				s.Close()
+			}
+			return
+		}
+		p.cancelLoad = nil
+		cancel()
+		p.loading = false
+		if err != nil {
+			if p.retryLoad(skipped, direction, err, sameTrack) {
 				return
 			}
-			p.cancelLoad = nil
-			cancel()
-			p.loading = false
-			if err != nil {
-				if p.retryLoad(skipped, direction, err, sameTrack) {
+			p.err = err.Error()
+			var format *UnsupportedError
+			switch {
+			case errors.As(err, &format):
+			case unplayable(err) && !errors.Is(err, netease.ErrUnavailable):
+				p.err = "获取不到这首歌的播放地址"
+			case !errors.Is(err, netease.ErrUnavailable):
+			case t.ProgramID != 0:
+				p.err = "这期节目需要购买才能收听"
+			case errors.Is(err, netease.ErrNoCopyright):
+				p.err = "这首歌暂无版权"
+			default:
+				p.err = "这首歌需要 VIP 才能播放"
+			}
+			// Only an unavailable song is skipped. A failed connection or
+			// cache must not send the listener through the whole queue.
+			if !sameTrack && unplayable(err) && skipped+1 < len(p.order) {
+				if format != nil && p.SkippedFormat != nil {
+					p.SkippedFormat(format.Error())
+				}
+				next := (p.at + direction + len(p.order)) % len(p.order)
+				if direction > 0 && next == 0 && p.feed != nil {
+					p.awaitFeed()
 					return
 				}
-				p.err = err.Error()
-				var format *UnsupportedError
-				switch {
-				case errors.As(err, &format):
-				case unplayable(err) && !errors.Is(err, netease.ErrUnavailable):
-					p.err = "获取不到这首歌的播放地址"
-				case !errors.Is(err, netease.ErrUnavailable):
-				case t.ProgramID != 0:
-					p.err = "这期节目需要购买才能收听"
-				case errors.Is(err, netease.ErrNoCopyright):
-					p.err = "这首歌暂无版权"
-				default:
-					p.err = "这首歌需要 VIP 才能播放"
-				}
-				// Only an unavailable song is skipped. A failed connection or
-				// cache must not send the listener through the whole queue.
-				if !sameTrack && unplayable(err) && skipped+1 < len(p.order) {
-					if format != nil && p.SkippedFormat != nil {
-						p.SkippedFormat(format.Error())
-					}
-					next := (p.at + direction + len(p.order)) % len(p.order)
-					if direction > 0 && next == 0 && p.feed != nil {
-						p.awaitFeed()
-						return
-					}
-					p.loadSkipping(next, skipped+1, p.playing, 0, direction)
-				} else {
-					p.playing = false
-					p.sync()
-				}
-				return
+				p.loadSkipping(next, skipped+1, p.playing, 0, direction)
+			} else {
+				p.playing = false
+				p.sync()
 			}
-			checked := &checkedStream{stream: s}
-			p.stream, p.info = checked, info
-			p.gain = normGain(info)
-			p.stretcher = newStretch(checked, p.speedOf(&t))
-			p.curSpeed = p.stretcher.speed
-			shaped := newShaper(p.stretcher, &p.fx, &p.fxGlide)
-			audio.SetRate(shaped.SampleRate())
-			p.out = audio.NewPlayer(shaped)
-			// From its middle, as a session picked up again, it fades in.
-			level := 1.0
-			if p.pending > 0 {
-				level = 0
-			}
-			p.fade.attach(p.out, level)
-			p.applyGain()
-			p.out.OnEnd(func() {
-				p.post(func() {
-					if gen == p.gen {
-						p.finish(checked)
-					}
-				})
+			return
+		}
+		if overlap != nil && p.crossfade() <= 0 && !p.smart() {
+			overlap, crossIn = nil, 0
+		}
+		checked := &checkedStream{stream: s}
+		p.stream, p.info = checked, info
+		p.gain = normGain(info)
+		p.layer = newStemLayer(checked)
+		p.stretcher = newStretch(p.layer, p.speedOf(&t))
+		p.curSpeed = p.stretcher.speed
+		shaped := newShaper(p.stretcher, &p.fx, &p.fxGlide)
+		audio.SetRate(shaped.SampleRate())
+		dk := newDeck(shaped)
+		dk.st = p.stretcher
+		p.deck = dk
+		p.out = audio.NewPlayer(dk)
+		if overlap != nil && overlap.stems != nil {
+			p.layer.use(overlap.stems)
+		}
+		if crossIn <= 0 {
+			crossIn = fadeIn
+		}
+		// From its middle, as a session picked up again, it fades in.
+		level := 1.0
+		if overlap == nil && (p.pending > 0 || leaving != nil || crossIn != fadeIn) {
+			level = 0
+		}
+		p.fade.attach(p.out, level)
+		p.applyGain()
+		p.out.OnEnd(func() {
+			p.post(func() {
+				if gen == p.gen {
+					p.finish(checked)
+				}
 			})
-			if p.pending > 0 {
-				p.out.Seek(p.heard(p.pending))
-				p.pending = 0
-			}
-			if p.playing {
-				p.out.Play()
-				p.fade.fade(1, fadeIn, nil)
-			}
-			p.sync()
 		})
+		var start time.Duration
+		if p.pending > 0 {
+			start = p.heard(p.pending)
+			p.out.Seek(start)
+			p.pending = 0
+		}
+		if overlap != nil {
+			dk.comeIn(dk.frame(start), dk.frames(crossIn), overlap.join)
+		}
+		if p.playing {
+			if overlap != nil {
+				p.out.PlayWith(overlap.with, overlap.frame)
+			} else {
+				p.out.Play()
+				p.fade.fade(1, crossIn, nil)
+			}
+		}
+		p.watchTransitions()
+		p.sync()
+	}
+	if pre != nil && pre.ready() && pre.s != nil && pre.err == nil {
+		opened(pre.info, pre.s, nil)
+		return
+	}
+	go func() {
+		var info *netease.Stream
+		var s stream
+		var err error
+		if pre != nil {
+			select {
+			case <-pre.audio:
+				info, s, err = pre.info, pre.s, pre.err
+			case <-ctx.Done():
+				pre.discard()
+				err = ctx.Err()
+			}
+		}
+		if s == nil && ctx.Err() == nil {
+			info, s, err = p.openContext(ctx, t, level)
+		}
+		p.post(func() { opened(info, s, err) })
 	}()
 }
 
@@ -1115,8 +1208,14 @@ func trackLyrics(t netease.Track, own func(netease.Track) []lyrics.Line, of func
 	}
 	if t.LocalPath != "" && (len(lines) == 0 || len(lines) == 1 && strings.TrimSpace(lines[0].Text) == "暂无歌词") {
 		lines = nil
-		if b, err := os.ReadFile(strings.TrimSuffix(t.LocalPath, filepath.Ext(t.LocalPath)) + ".lrc"); err == nil {
-			lines = lyrics.FromText(string(b))
+		stem := strings.TrimSuffix(t.LocalPath, filepath.Ext(t.LocalPath))
+		for _, ext := range []string{".yrc", ".lrc"} {
+			if b, err := os.ReadFile(stem + ext); err == nil {
+				lines = lyrics.FromText(string(b))
+				if len(lines) > 0 {
+					break
+				}
+			}
 		}
 		if len(lines) == 0 {
 			if song, err := local.Read(t.LocalPath); err == nil {

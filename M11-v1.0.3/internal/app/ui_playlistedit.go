@@ -403,7 +403,7 @@ func (a *app) playlistActions(tr *netease.Track, pid int64) []menuAction {
 	var to []menuAction
 	for i := range a.mine {
 		if pl := &a.mine[i]; pl.SpecialType != 5 && pl.ID != pid {
-			to = append(to, menuAction{label: pl.Name, icon: iconNote, do: func() { a.addTo(pl.ID, tr) }})
+			to = append(to, menuAction{label: pl.Name, icon: iconNote, playlistID: pl.ID, cover: a.playlistCover(pl), do: func() { a.addTo(pl.ID, tr) }})
 		}
 	}
 	sub := [][]menuAction{{{label: "新建歌单…", icon: iconPlus, do: func() { a.newPlaylist(tr) }}}}

@@ -20,6 +20,7 @@ import (
 	"github.com/egoist/mygo/audio"
 	gomp3 "github.com/hajimehoshi/go-mp3"
 
+	"netease-music-mygo/internal/beat"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -743,6 +744,17 @@ func (d *download) dry(after time.Duration) bool {
 	return !d.waiting.IsZero() && time.Since(d.waiting) >= after
 }
 
+func (s *checkedStream) whole() bool {
+	dl, _ := s.source()
+	if dl == nil {
+		return false
+	}
+	d := dl.root()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.done && d.err == nil && (d.size <= 0 || d.n >= d.size)
+}
+
 func (s *checkedStream) endFetched() bool {
 	dl, _ := s.source()
 	if dl == nil {
@@ -1081,6 +1093,16 @@ type spectrum struct {
 	// time it is.
 	accL, accR []float32
 	an         atomic.Pointer[analyzer]
+	// The tempo (bpm.go): what the beat follower hears, from which frame
+	// and up to which, and the vote that holds it. beatMu guards them; the
+	// pane reads the tempo shown and the beats, which keep their own lock,
+	// without it.
+	beatMu             sync.Mutex
+	live               *beat.Live
+	liveFrom, liveNext int64
+	vote               tempoVote
+	bpmVal, bpmConf    atomic.Uint64
+	beats              beatRing
 }
 
 // analyzer returns the analysis's ring, or nil if none was measured.
@@ -1114,7 +1136,9 @@ func (s *spectrum) feed(at int64, stereo []float32) {
 		return
 	}
 	if s.accAt < 0 || at != s.accAt+int64(len(s.acc)) {
-		// The start, or a seek: begin a chunk at a chunk's boundary.
+		// The start, or a seek: begin a chunk at a chunk's boundary, and
+		// what the tempo was heard from is of another place.
+		s.forget()
 		s.acc = s.acc[:0]
 		s.accL, s.accR = s.accL[:0], s.accR[:0]
 		skip := (fftSize - at%fftSize) % fftSize
@@ -1129,6 +1153,10 @@ func (s *spectrum) feed(at int64, stereo []float32) {
 	on := analyzing.Load()
 	if on && s.an.Load() == nil {
 		s.an.Store(newAnalyzer(s.rate))
+	}
+	if on {
+		// The tempo follows the sound as it is decoded.
+		s.follow(stereo, at)
 	}
 	for i := 0; i+1 < len(stereo); i += 2 {
 		s.acc = append(s.acc, (stereo[i]+stereo[i+1])/2)

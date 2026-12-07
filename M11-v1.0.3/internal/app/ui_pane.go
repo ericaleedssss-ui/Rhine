@@ -69,7 +69,9 @@ func (a *app) paneSurface(e ui.Element, radius float32, onDark bool) ui.Element 
 
 // A menuAction is a row of a menu: what it does, or more rows it opens.
 type menuAction struct {
-	label string // what it says, in full
+	label      string // what it says, in full
+	playlistID int64
+	cover      string
 	// title and note say it in two parts where there is room for them: the
 	// name of what it opens, and what kind of thing that is.
 	title, note string
@@ -467,6 +469,9 @@ func (a *app) menuGroups(c *ui.Context, groups [][]menuAction, ink paneInk) {
 // menuRow is a row of a menu, its corners concentric with the pane's,
 // lighter under the pointer; opens says that it opens more.
 func (a *app) menuRow(c *ui.Context, act menuAction, opens bool, ink paneInk) ui.Element {
+	if act.playlistID != 0 {
+		c = c.Key(act.playlistID).Key("playlist")
+	}
 	b := ui.ButtonBase(c.Key(act.label)).Role(ui.RoleMenuItem).Label(act.label).Height(38).PaddingX(10).Gap(11).Radius(14).
 		AlignItems(ui.Center).Justify(ui.Start).FocusRing(false)
 	bg := ui.Transparent
@@ -488,7 +493,9 @@ func (a *app) menuRow(c *ui.Context, act menuAction, opens bool, ink paneInk) ui
 		title = act.label
 	}
 	b.Children(func() {
-		if act.icon != nil {
+		if act.cover != "" {
+			a.cover(c.Key("playlist-cover"), act.cover, 64, 24, 5).Shrink(0)
+		} else if act.icon != nil {
 			ui.Icon(c, act.icon).Size(16, 16).Shrink(0).TextColor(ink.muted)
 		}
 		ui.Text(c, title).FontSize(13.5).FontWeight(500).SingleLine().Grow(1).Shrink(1).MinWidth(0)

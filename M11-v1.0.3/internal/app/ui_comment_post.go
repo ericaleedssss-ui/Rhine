@@ -290,7 +290,7 @@ func commentBadge(n int) string {
 }
 
 // barCommentButton is commentCountButton in the player bar, by the heart:
-// a click opens Now Playing on the comments.
+// A click opens or closes the song comments over the current page.
 // Without counted, the count is only in its tooltip.
 func (a *app) barCommentButton(c *ui.Context, tr *netease.Track, size float32, color ui.Color, counted bool, accent ...ui.Color) ui.Element {
 	if !commentable(tr) {
@@ -309,6 +309,11 @@ func (a *app) barCommentButton(c *ui.Context, tr *netease.Track, size float32, c
 	if shown > 0 {
 		wide = size + max(40, size*1.6)
 	}
+	thread := tr.Thread()
+	opened := !a.nowPlaying && a.collectionSocial.open && a.collectionSocial.thread == thread
+	if opened {
+		color = a.pal.text
+	}
 	wrap := ui.Box(c).Width(wide).Height(size + 16).AlignItems(ui.Start)
 	wrap.Children(func() {
 		icon := iconComment
@@ -320,9 +325,15 @@ func (a *app) barCommentButton(c *ui.Context, tr *netease.Track, size float32, c
 			button.Tooltip(fmt.Sprintf("%d 条评论", n))
 		}
 		if button.Clicked() {
-			a.more.scoreComments = nil
-			a.npPane = paneComments
-			a.nowPlaying = true
+			switch {
+			case a.nowPlaying:
+				a.openNpComments()
+			case opened:
+				a.closeCollectionSocial()
+			default:
+				a.openCollectionSocial(thread, tr.Name, 0)
+				a.collectionSocial.fromPlayer = true
+			}
 		}
 		if shown > 0 {
 			notchCount(c.Key("comment-count"), commentBadge(n), size, color)

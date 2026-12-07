@@ -240,13 +240,18 @@ func (a *app) messageRow(c *ui.Context, msg netease.Message) {
 
 func (a *app) sideDrawer(c *ui.Context, key, label string, open *bool, content func()) {
 	ui.Overlay(c, func() {
-		w, _ := c.Size()
-		panel := ui.Column(c.Key(key)).Absolute().Top(54).Right(14).Bottom(14).Width(min(440, w-28)).
-			Padding(16).Gap(12).Label(label).TextColor(a.inkOn(false).text)
-		a.pane(panel, 20, false)
+		panel := a.sideDrawerPanel(c, key, label, 14)
 		panel.Children(content)
 		if panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape) {
 			*open = false
 		}
 	})
+}
+
+func (a *app) sideDrawerPanel(c *ui.Context, key, label string, bottom float32) ui.Element {
+	w, _ := c.Size()
+	panel := ui.Column(c.Key(key)).Absolute().Top(54).Right(14).Bottom(bottom).Width(min(440, w-28)).
+		Padding(16).Gap(12).Label(label).TextColor(a.inkOn(false).text)
+	a.pane(panel, 20, false)
+	return panel
 }

@@ -62,6 +62,12 @@ type pageVisit struct {
 // app is the state both windows show. Everything in it is read and changed
 // on the main thread: by the views, and by goroutines through post.
 type app struct {
+	automix            automixState
+	lyricClock         lyricClock
+	deskClock          lyricClock
+	deskLit            float32
+	sweepLaid          [4]*sweepLayout
+	sweepPosFixed      time.Duration
 	dialogsUp          int
 	together           togetherState
 	resume             resumeState
@@ -456,6 +462,7 @@ func Run() error {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return nil
 	}
+	startCrashLog()
 	mygo.App.OnSecondInstance(func([]string, string) { a.showMain() })
 	mygo.App.OnOpenFile(a.openWithAudio)
 	mygo.App.SetLanguages(appLanguage)
@@ -496,6 +503,10 @@ func Run() error {
 		a.pl.Quality = func() string { return a.settings.Quality }
 		a.pl.SetMediaCoverSize(a.settings.MediaCover)
 		a.pl.Normalize = func() bool { return a.settings.Normalize }
+		a.pl.Crossfade = a.togetherCrossfade
+		a.pl.Smart = a.togetherSmart
+		a.pl.BuildUp = func() bool { return a.settings.BuildUp }
+		a.useAutomix()
 		a.pl.Cache = newSongCache(a.settings.CacheMB)
 		a.pl.ListeningProgress = func(t netease.Track, session int, position, elapsed time.Duration, at time.Time) {
 			a.recordHomeProgress(t, session, position, elapsed, at)
@@ -702,6 +713,10 @@ func Run() error {
 	})
 	// Windows session termination reaches OnQuit without OnBeforeQuit.
 	mygo.App.OnQuit(func() {
+		a.cancelAutomixDownload()
+		if finder := a.automix.finder; finder != nil {
+			finder.Close()
+		}
 		a.togetherCloseAccount()
 		a.closePresence()
 		close(updateChecksDone)

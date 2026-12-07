@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +43,10 @@ const (
 	anLyricY = 898 // the lyrics' top
 	anTextX  = 615 // where the top card's text starts
 	anLX     = 43  // where the analysis card's left column starts
+	// anLoudY and anLoudH are where the loudness row sits in the card, and
+	// how tall it is: the momentary meter and the graph beside it.
+	anLoudY = 324
+	anLoudH = 76
 )
 
 // anCols are where the composition, W wide, has its parts: how wide the
@@ -78,7 +81,15 @@ type anView struct {
 	loud, loudLin [300]float32
 	loudN, loudI  int
 	loudAt        time.Time
-	dr            float32
+	// The momentary meter: the reading to follow, the bar that follows it on
+	// every frame, and where it peaked.
+	lufsAt     time.Time
+	loudNow    float64
+	loudNowOK  bool
+	loudTarget float32
+	loudShown  float32
+	loudPeak   float32
+	dr         float32
 
 	// What the player measures besides, read five times a second, for the
 	// numbers to be read: the loudness, momentary and short-term, in LUFS,
@@ -101,16 +112,15 @@ type anView struct {
 	// greyed.
 	paused float32
 
-	// The tempo: the low end of the chunks played lately, its estimates,
-	// and a beat, fading.
-	lows    [420]float32
-	bpmHist []float32
-	bpm     float32
-	tempoAt time.Time
-	beat    float32
-	beatAt  time.Time
-	flux    float32 // the low end's rises, on average
-	lastLow float32
+	// The tempo the beat follower hears, how clearly, and the beat the dot
+	// lights on, fading.
+	bpm       float32
+	bpmConf   float32
+	bpmLocked bool
+	beat      float32
+	beatAt    time.Time
+	flux      float32 // the low end's rises, on average
+	lastLow   float32
 
 	// The spectrogram: two canvases, each the last drawn moved a column
 	// on, and when it last moved.
@@ -321,8 +331,9 @@ func (v *anView) step(now time.Time, pl *player.Player) {
 		v.peakBand = topI
 		v.peakHz = pl.AnalysisBandHz(topI)
 	}
-	// A beat: the low end rising well beyond how it has been rising.
-	if ok {
+	// A beat where no tempo is heard: the low end rising well beyond how it
+	// has been rising.
+	if ok && v.bpm == 0 {
 		rise := max(0, an.Low-v.lastLow)
 		v.lastLow = an.Low
 		v.flux += (rise - v.flux) * 0.05
@@ -344,6 +355,30 @@ func (v *anView) step(now time.Time, pl *player.Player) {
 			v.key, v.keySure = keyOf(ch)
 		}
 	}
+	// The momentary loudness, thirty times a second: more often than the
+	// graph's tenth of a second, so that the meter up its left has something
+	// to follow on every frame. The numbers keep their five a second above, so
+	// that they can be read.
+	if now.Sub(v.lufsAt) >= 33*time.Millisecond {
+		v.lufsAt = now
+		if m, _, ok := pl.AnalysisLoudness(); ok {
+			v.loudNow, v.loudNowOK = m, true
+			v.loudTarget = lufsShown(m)
+		} else {
+			v.loudNowOK = false
+		}
+	}
+	// Its bar rises at once and falls slowly, on every frame.
+	k := 1 - float32(math.Exp(-float64(dt)*45))
+	if v.loudShown > v.loudTarget {
+		k = 1 - float32(math.Exp(-float64(dt)*9))
+	}
+	v.loudShown += (v.loudTarget - v.loudShown) * k
+	if v.loudShown > v.loudPeak {
+		v.loudPeak = v.loudShown
+	} else {
+		v.loudPeak = max(v.loudPeak-dt*0.12, v.loudShown)
+	}
 	if now.Sub(v.loudAt) >= 100*time.Millisecond {
 		v.loudAt = now
 		rms := float32(0)
@@ -351,28 +386,26 @@ func (v *anView) step(now time.Time, pl *player.Player) {
 			rms = (an.RmsL + an.RmsR) / 2
 		}
 		shown := (v.lvL + v.lvR) / 2
-		if v.lufsOK {
-			shown = lufsShown(v.lufsS)
+		if v.loudNowOK {
+			shown = lufsShown(v.loudNow)
 		}
 		v.loud[v.loudI], v.loudLin[v.loudI] = shown, rms
 		v.loudI = (v.loudI + 1) % len(v.loud)
 		v.loudN = min(v.loudN+1, len(v.loud))
 		v.dr = dynamicRange(v.loudLin[:], v.loudI, v.loudN)
 	}
-	if now.Sub(v.tempoAt) >= time.Second {
-		v.tempoAt = now
-		n, per := pl.AnalysisLows(v.lows[:])
-		if bpm, ok := tempoOf(v.lows[len(v.lows)-n:], per); ok {
-			v.bpmHist = append(v.bpmHist, bpm)
-			if len(v.bpmHist) > 7 {
-				v.bpmHist = v.bpmHist[1:]
-			}
-			sorted := slices.Clone(v.bpmHist)
-			slices.Sort(sorted)
-			v.bpm = sorted[len(sorted)/2]
+	// The tempo the beat follower hears, held as its vote holds it.
+	if !v.bpmLocked {
+		if bpm, conf, ok := pl.AnalysisBPM(); ok {
+			v.bpm, v.bpmConf = float32(bpm), float32(conf)
 		} else if !v.live && now.Sub(v.liveAt) > 20*time.Second {
-			v.bpmHist, v.bpm = v.bpmHist[:0], 0
+			v.bpm, v.bpmConf = 0, 0
 		}
+	}
+	// The dot lights on the beats the follower heard, as they are heard: they
+	// are found where the sound is decoded, about a second ahead.
+	if since, ok := pl.AnalysisSinceBeat(); ok && v.bpm > 0 {
+		v.beat = max(v.beat, 1-float32(since.Seconds())*4)
 	}
 }
 
@@ -464,6 +497,10 @@ func dynamicRange(ring []float32, i, n int) float32 {
 	}
 	return 20 * float32(math.Log10(float64(peak/mean)))
 }
+
+// anTightH is how tall the composition is without the line being sung
+// under its cards (anLyricY on).
+const anTightH = anCardY + anCardH + 16
 
 // tempoOf finds the tempo of lows, the low end of what played, per
 // chunks a second, oldest first: the lag at which its rises repeat most,
@@ -678,7 +715,7 @@ func (a *app) analysisPane(c *ui.Context, tr *netease.Track, art *artwork, accen
 				p.AnimationFrameRate(60)
 			}
 		})
-		card.Children(func() { anHints(c, s, W) })
+		card.Children(func() { a.anHints(c, s, W) })
 		if tall < anH {
 			return
 		}
@@ -928,12 +965,24 @@ func (a *app) anDraw(p *ui.Painter, r ui.Rect, s, W float32, accent ui.Color, no
 	// The loudness of the last 30 s, short-term, in LUFS, and the song's
 	// as a whole, dashed; faint lines every 10 LU.
 	label(anLX, 300, "响度")
-	loudNote := "短期 LUFS · 近 30 秒"
+	loudNote := "瞬时 LUFS · 近 30 秒"
 	if v.songOK {
 		loudNote += fmt.Sprintf(" · 整首估算 %.1f", v.songLUFS)
 	}
 	note(lr, 302, loudNote)
-	lg := ui.Rect{X: r.X + S(anLX), Y: r.Y + S(324), W: S(anLW), H: S(68)}
+	// The momentary loudness as a meter up the graph's left, as tall as it: the
+	// bar follows what plays, and a line holds where it peaked.
+	const meterW = 8
+	mg := ui.Rect{X: r.X + S(anLX), Y: r.Y + S(anLoudY), W: S(meterW), H: S(anLoudH)}
+	p.Fill(mg, white.Alpha(0.07), S(3))
+	if up := mg.H * v.loudShown; up > 0 {
+		p.Fill(ui.Rect{X: mg.X, Y: mg.Y + mg.H - up, W: mg.W, H: up}, accent.Alpha(0.9), S(3))
+	}
+	if v.loudPeak > 0 {
+		py := mg.Y + mg.H*(1-v.loudPeak)
+		p.Fill(ui.Rect{X: mg.X - S(2), Y: py, W: mg.W + S(4), H: max(1, S(2))}, accent, 0)
+	}
+	lg := ui.Rect{X: r.X + S(anLX+meterW+8), Y: r.Y + S(anLoudY), W: S(anLW - meterW - 8), H: S(anLoudH)}
 	p.Fill(lg, white.Alpha(0.04), S(8))
 	pad := lg.H * 0.08
 	yOf := func(lv float32) float32 { return lg.Y + pad + (1-lv)*(lg.H-2*pad) }
@@ -983,7 +1032,20 @@ func (a *app) anDraw(p *ui.Painter, r ui.Rect, s, W float32, accent ui.Color, no
 		bp := ui.Span{Text: fmt.Sprint(int(v.bpm + 0.5)), Size: S(40), Weight: 300, Color: white, Features: "tnum"}
 		bw, _ := p.MeasureText(S(300), bp)
 		p.RichText(r.X+S(anRC), r.Y+S(52), S(300), bp)
-		p.RichText(r.X+S(anRC)+bw+S(6), r.Y+S(76), S(80), ui.Span{Text: "BPM", Size: small(11.5), Weight: 600, Color: white.Alpha(0.5), LetterSpacing: S(1)})
+		beatUnit := "BPM"
+		if v.bpmLocked {
+			beatUnit = "BPM · 已锁定"
+		}
+		p.RichText(r.X+S(anRC)+bw+S(6), r.Y+S(76), S(84), ui.Span{Text: beatUnit, Size: small(11.5), Weight: 600, Color: white.Alpha(0.5), LetterSpacing: S(1)})
+		// How sure, as the key says it: at the top of its column.
+		sure := "把握低"
+		switch {
+		case v.bpmConf > 0.5:
+			sure = "把握高"
+		case v.bpmConf > 0.25:
+			sure = "把握中"
+		}
+		note(anRC+165-24, 34, sure)
 	} else {
 		p.RichText(r.X+S(anRC), r.Y+S(66), S(300), measuring)
 	}
@@ -1163,15 +1225,23 @@ func (a *app) anReadings() [12]string {
 // anHints puts boxes over what the analysis card paints, in the card r
 // wide at scale s, W the composition's width, each saying what it is when
 // the pointer rests on it.
-func anHints(c *ui.Context, s, W float32) {
+func (a *app) anHints(c *ui.Context, s, W float32) {
 	_, rc, lw := anCols(W)
 	box := func(key string, x, y, w, h float32, hint string) {
 		ui.Box(c.Key(key)).Absolute().Left(x * s).Top(y * s).Width(w * s).Height(h * s).Tooltip(hint)
 	}
 	box("an-h-spec", anLX, 26, lw, 168, "立体声频谱：每根柱子是一段频率，向上是左声道、向下是右声道，横线是刚才的峰值，左边低音、右边高音")
 	box("an-h-gram", anLX, 204, lw, 84, "频谱瀑布：最近 6 秒的频谱从右往左流过，越亮越响，下面低音、上面高音")
-	box("an-h-loud", anLX, 294, lw, 100, "响度：最近 30 秒的短期响度（LUFS），虚线是整首歌的估算响度")
-	box("an-h-bpm", rc, 26, 150, 80, "速度：每分钟多少拍，从低音的节奏里估出来，圆点随拍子闪")
+	box("an-h-loud", anLX, 294, lw, 100, "响度：最近 30 秒的瞬时响度（LUFS），左边一条是当下的响度，虚线是整首歌的响度")
+	label := "锁定 BPM"
+	if a.an.bpmLocked {
+		label = "解锁 BPM"
+	}
+	bpm := ui.ButtonBase(c.Key("an-h-bpm")).Absolute().Left(rc * s).Top(26 * s).Width(150 * s).Height(80 * s).
+		Label(label).Tooltip("根据各频段的节奏估算速度。点击锁定或解锁当前读数。").Disabled(a.an.bpm <= 0)
+	if bpm.Clicked() {
+		a.an.bpmLocked = !a.an.bpmLocked
+	}
 	box("an-h-key", rc+165, 26, 150, 80, "调性：从各个音出现得多少推测的调；转调、无调性或鼓为主的音乐会不准")
 	for i, m := range anMeters {
 		box("an-h-m"+m.name, rc, float32(anMeterY+anMeterGap*i)-14, W-41-rc, 24, m.hint)

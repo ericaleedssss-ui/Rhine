@@ -140,6 +140,8 @@ func (a *app) captionSettings(k *settingsKit) {
 	})
 	var desc string
 	switch {
+	case m.removing:
+		desc = "正在删除…"
 	case m.downloading:
 		desc = fmt.Sprintf("正在下载 %s / %s", megabytes(m.done), megabytes(m.total))
 	case a.modelReady():
@@ -154,11 +156,11 @@ func (a *app) captionSettings(k *settingsKit) {
 				a.cancelModelDownload()
 			}
 		case a.modelReady():
-			if k.button("model", "删除", nil, false, true).Clicked() {
+			if k.button("model", "删除", nil, a.modelFilesBusy(), true).Clicked() {
 				a.deleteModel()
 			}
 		default:
-			if k.button("model", "下载", iconDownload, false, false).Clicked() {
+			if k.button("model", "下载", iconDownload, a.modelFilesBusy(), false).Clicked() {
 				a.startModelDownload()
 			}
 		}

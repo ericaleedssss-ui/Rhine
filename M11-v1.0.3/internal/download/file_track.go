@@ -35,6 +35,7 @@ func FileTrack(s local.Song, artDir string) netease.Track {
 	}
 	tr.Artists = []netease.Artist{{Name: artist}}
 	tr.Album.Name = strings.TrimSpace(s.Album)
+	tr.Album.TagArtist = s.AlbumArtist
 	if tr.Album.Name == "" {
 		tr.Album.Name = "未知专辑"
 	}

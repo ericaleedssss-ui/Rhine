@@ -72,7 +72,96 @@ func albumArtist(t *netease.Track) string {
 	if t.Album.ID != 0 {
 		return ""
 	}
+	return strings.ToLower(albumDisplayArtist(t))
+}
+
+func albumDisplayArtist(t *netease.Track) string {
+	if artist := strings.TrimSpace(t.Album.TagArtist); artist != "" {
+		return artist
+	}
+	if t.LocalPath != "" && len(t.Artists) > 0 && t.Artists[0].ID == 0 {
+		return leadArtist(firstArtist(t))
+	}
 	return firstArtist(t)
+}
+
+// artistSeparators part the artists a file names in one: the first of them
+// leads.
+var artistSeparators = []string{" feat. ", " feat ", " ft. ", " ft ", " Feat. ", " Ft. ", " FEAT. ", "(feat.", "(ft.", " / ", ";", "；", "、", ",", "，"}
+
+// leadArtist is the first of the artists names says in one.
+func leadArtist(names string) string {
+	lead := names
+	for _, sep := range artistSeparators {
+		if i := strings.Index(lead, sep); i > 0 {
+			lead = lead[:i]
+		}
+	}
+	if lead = strings.TrimSpace(lead); lead != "" {
+		return lead
+	}
+	return strings.TrimSpace(names)
+}
+
+// joinKnownAlbums gives the files of tracks that NetEase knows no album of
+// the album of songs of tracks it does know, of their name and artist: one
+// album's songs found on NetEase and those not were two albums (#347).
+func joinKnownAlbums(tracks []netease.Track) {
+	type known struct {
+		id      int64
+		name    string
+		pic     string
+		artists map[string]bool
+	}
+	albums := map[string][]*known{}
+	for i := range tracks {
+		t := &tracks[i]
+		if t.Album.ID == 0 || t.Album.Name == "" {
+			continue
+		}
+		name := strings.ToLower(strings.TrimSpace(t.Album.Name))
+		var k *known
+		for _, c := range albums[name] {
+			if c.id == t.Album.ID {
+				k = c
+			}
+		}
+		if k == nil {
+			k = &known{id: t.Album.ID, name: t.Album.Name, pic: t.Album.PicURL, artists: map[string]bool{}}
+			albums[name] = append(albums[name], k)
+		}
+		k.artists[strings.ToLower(albumDisplayArtist(t))] = true
+		for _, ar := range t.Artists {
+			k.artists[strings.ToLower(ar.Name)] = true
+		}
+	}
+	if len(albums) == 0 {
+		return
+	}
+	for i := range tracks {
+		t := &tracks[i]
+		if t.LocalPath == "" || t.Album.ID != 0 || t.Album.Name == "" {
+			continue
+		}
+		cands := albums[strings.ToLower(strings.TrimSpace(t.Album.Name))]
+		lead := strings.ToLower(albumDisplayArtist(t))
+		var to *known
+		for _, c := range cands {
+			if c.artists[lead] {
+				to = c
+				break
+			}
+		}
+		if to == nil && len(cands) == 1 && (lead == "" || lead == "未知歌手") {
+			to = cands[0]
+		}
+		if to != nil {
+			t.Album.ID, t.Album.Name = to.id, to.name
+			if t.Album.PicURL == "" {
+				t.Album.PicURL = to.pic
+			}
+		}
+	}
 }
 
 // byAlbum orders songs so that each album's keep together: by the album's
@@ -112,7 +201,7 @@ func albumGroups(tracks []netease.Track) []albumGroup {
 			if g.cover == "" {
 				g.cover = t.Album.PicURL
 			}
-			if g.artist != firstArtist(t) {
+			if g.artist != albumDisplayArtist(t) {
 				g.artist = "多位歌手"
 			}
 			continue
@@ -121,7 +210,7 @@ func albumGroups(tracks []netease.Track) []albumGroup {
 		if name == "" {
 			name = "未知专辑"
 		}
-		groups = append(groups, albumGroup{key: albumKey(t), name: name, artist: firstArtist(t), cover: t.Album.PicURL, id: t.Album.ID,
+		groups = append(groups, albumGroup{key: albumKey(t), name: name, artist: albumDisplayArtist(t), cover: t.Album.PicURL, id: t.Album.ID,
 			start: i, n: 1, length: t.Length()})
 	}
 	return groups
@@ -240,6 +329,7 @@ func (a *app) sortShown(tracks []netease.Track) {
 	case 3:
 		slices.SortStableFunc(tracks, func(x, y netease.Track) int { return int(y.Length() - x.Length()) })
 	case sortAlbum:
+		joinKnownAlbums(tracks)
 		slices.SortStableFunc(tracks, byAlbum)
 	}
 }

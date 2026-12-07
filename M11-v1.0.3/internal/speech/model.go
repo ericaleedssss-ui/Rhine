@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // A file of the model, at its path in the model's directory.
@@ -304,8 +305,20 @@ func digest(path string) string {
 // Remove removes the model and its libraries from root.
 func Remove(root string) error {
 	err := os.RemoveAll(filepath.Join(root, ModelName))
-	if e := os.RemoveAll(libDir(root)); err == nil {
-		err = e
+	for _, f := range natives() {
+		if strings.Contains(f.name, "onnxruntime") {
+			continue
+		}
+		if e := os.Remove(filepath.Join(libDir(root), f.name)); e != nil && !os.IsNotExist(e) && err == nil {
+			err = e
+		}
 	}
+	os.Remove(libDir(root)) // only if it is empty now
 	return err
+}
+
+var nativeSources = []func(f nativeFile) string{
+	func(f nativeFile) string { return libBase + f.asset },
+	func(f nativeFile) string { return "https://gh-proxy.com/" + libBase + f.asset },
+	func(f nativeFile) string { return "https://ghfast.top/" + libBase + f.asset },
 }

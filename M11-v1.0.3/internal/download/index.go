@@ -21,7 +21,9 @@ func (store Store) LoadFolder(dir string, scan bool, artDir string) ([]Item, boo
 	if broken {
 		items = nil
 	}
-	rebuild := scan || broken || missing
+	rebuild := scan || broken || missing || slices.ContainsFunc(items, func(it Item) bool {
+		return !it.AlbumTagsRead && !it.ReadOnly && local.PathWithin(dir, it.Path)
+	})
 	if rebuild {
 		items, err = ScanFolder(dir, items, artDir)
 	} else {
@@ -48,16 +50,20 @@ func ScanFolder(dir string, indexed []Item, artDir string) ([]Item, error) {
 		key := local.PathKey(s.Path)
 		seen[key] = true
 		it, ok := byPath[key]
-		if !ok {
-			it = Item{Track: FileTrack(s, artDir), Path: s.Path}
+		info, statErr := os.Stat(s.Path)
+		changed := statErr == nil && !it.ModTime.IsZero() && !it.ModTime.Equal(info.ModTime())
+		if !ok || changed && it.Level == "" && !it.ReadOnly {
+			it = Item{Track: FileTrack(s, artDir), Path: s.Path, At: it.At}
 			// Downloaded by Cloudy, it says which song it is.
 			it.Tagged = s.NeteaseID > 0
 		} else {
 			it.Path = s.Path
 			it.Track = downloadDetails(it.Track, s)
 		}
-		if info, err := os.Stat(s.Path); err == nil {
-			if it.Size == 0 {
+		it.AlbumTagsRead = true
+		if statErr == nil {
+			it.ModTime = info.ModTime()
+			if it.Size == 0 || changed {
 				it.Size = info.Size()
 			}
 			if it.At.IsZero() {
@@ -101,6 +107,7 @@ func downloadDetails(tr netease.Track, s local.Song) netease.Track {
 	if tr.Album.Name == "" {
 		tr.Album.Name = s.Album
 	}
+	tr.Album.TagArtist = s.AlbumArtist
 	if tr.Duration <= 0 {
 		tr.Duration = s.Duration.Milliseconds()
 	}

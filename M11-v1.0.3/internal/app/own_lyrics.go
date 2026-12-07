@@ -86,7 +86,7 @@ var chooseLyricsFile = func(parent *mygo.Window) ([]string, error) {
 		Parent:      parent,
 		Title:       "选择歌词文件",
 		ButtonLabel: "使用",
-		Filters:     []mygo.FileFilter{{Name: "歌词", Extensions: []string{"lrc", "txt"}}},
+		Filters:     []mygo.FileFilter{{Name: "歌词", Extensions: []string{"lrc", "yrc", "txt"}}},
 	})
 }
 

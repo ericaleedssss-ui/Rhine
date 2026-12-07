@@ -15,7 +15,7 @@ func TestFolderIndexKeepsOfflineAndImportedEntries(t *testing.T) {
 	root := t.TempDir()
 	current := filepath.Join(root, "current")
 	store := Store{Path: filepath.Join(root, "downloads.json")}
-	newSong := Item{Track: netease.Track{ID: 1, Name: "current"}, Path: filepath.Join(current, "now.mp3")}
+	newSong := Item{AlbumTagsRead: true, Track: netease.Track{ID: 1, Name: "current"}, Path: filepath.Join(current, "now.mp3")}
 	oldSong := Item{Track: netease.Track{ID: 2, Name: "offline"}, Path: filepath.Join(root, "unmounted", "old.mp3")}
 	imported := Item{Track: netease.Track{ID: 3, Name: "imported"}, Path: filepath.Join(root, "imported.mp3"), ReadOnly: true}
 	if err := os.Mkdir(current, 0o755); err != nil {

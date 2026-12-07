@@ -42,7 +42,11 @@ type deskState struct {
 	moreWin   *mygo.Window
 	moreShut  time.Time
 	more      deskMore
-	swap      deskSwap
+	swap      deskSwap // the lying line changing (desk_options.go)
+
+	// gpu is whether the lyrics paint on the GPU, as last painted, once
+	// gpuKnown: a line sliding fades as one there (deskFadeAsOne).
+	gpu, gpuKnown bool
 }
 
 // watchDesk follows, while the desktop lyrics are open, the pointer over
@@ -128,6 +132,14 @@ func (a *app) deskTick() {
 		}
 		a.changed()
 		a.sinkDesk()
+	}
+	if !s.DeskDown && w.IsVisible() && a.deskFly.win == nil {
+		// Left on the taskbar, over it, as it comes over them (#360): the
+		// unlock button first, for the lyrics to go under it.
+		if u := a.desk.unlockWin; u != nil && u.IsVisible() {
+			keepOverTaskbar(u.NativeHandle())
+		}
+		keepOverTaskbar(w.NativeHandle())
 	}
 	if !w.IsVisible() || !s.DeskLock || a.deskFly.win != nil {
 		a.desk.near = false

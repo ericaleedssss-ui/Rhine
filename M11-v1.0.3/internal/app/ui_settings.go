@@ -750,6 +750,29 @@ func (a *app) settingsPlaybackPage(k *settingsKit) {
 		})
 		a.outputRow(c, k.row)
 		a.exclusiveRow(k)
+		labels := []string{"关闭", "淡入淡出", "智能混音"}
+		k.row("歌曲过渡", "自动衔接歌曲，一起听时暂停过渡", func() {
+			k.choose("song-transition", "歌曲过渡", labels[s.transition()], labels, func(i int) {
+				s.setTransition(i)
+				a.useAutomix()
+				a.pl.RefreshTransitions()
+				a.changed()
+			})
+		})
+		if s.transition() == transitionFade {
+			values := make([]string, len(crossfadeChoices))
+			for i, seconds := range crossfadeChoices {
+				values[i] = fmt.Sprintf("%d 秒", seconds)
+			}
+			k.row("过渡时长", "", func() {
+				k.choose("crossfade-duration", "过渡时长", fmt.Sprintf("%d 秒", a.crossfadeSec()), values, func(i int) {
+					s.CrossfadeSec = crossfadeChoices[i]
+					a.pl.RefreshTransitions()
+					a.changed()
+				})
+			})
+		}
+		a.automixRow(k, s.transition() == transitionSmart)
 	})
 	k.group("进度条", func() {
 		k.row("标出副歌", "在播放进度条标记副歌。网易云没有标记时，尝试从歌词的重复段落识别。", func() {
@@ -806,9 +829,8 @@ func (a *app) settingsLyricsPage(k *settingsKit) {
 			under := a.lyricUnder()
 			a.segmentedControl(k.c.Key("lyric-under"), &under, lyricUnderLabels, true, a.setLyricUnder)
 		})
-		k.row("逐字高亮", "有逐字歌词的歌，唱到哪个字亮到哪个字；关闭后整行一起亮起", func() {
-			words := !s.NpWholeLines
-			k.toggle("np-words", "逐字高亮", &words, false, func() { s.NpWholeLines = !words })
+		k.row("整行亮起", "关闭时，逐字歌词随演唱连续亮起", func() {
+			k.toggle("np-words", "整行亮起", &s.NpWholeLines, false, nil)
 		})
 		k.row("其他来源逐字歌词", "网易云只有逐行歌词时，尝试从 AMLL 歌词库或酷狗查找逐字歌词", func() {
 			k.toggle("more-words", "其他来源逐字歌词", &s.MoreWords, false, func() { a.pl.SetMoreWords(s.MoreWords) })
@@ -858,9 +880,8 @@ func (a *app) settingsLyricsPage(k *settingsKit) {
 		k.sub("锁定", "锁定后鼠标会穿过歌词，不会挡住下面的内容", s.DeskLyrics, func() {
 			k.toggle("desk-lock", "锁定桌面歌词", &s.DeskLock, false, a.applyDeskLyrics)
 		})
-		k.sub("桌面歌词逐字高亮", "关闭后，桌面歌词按整行亮起", s.DeskLyrics, func() {
-			words := !s.DeskWholeLines
-			k.toggle("desk-words", "桌面歌词逐字高亮", &words, !s.DeskLyrics, func() { s.DeskWholeLines = !words })
+		k.sub("桌面歌词整行亮起", "关闭时，逐字歌词随演唱连续亮起", s.DeskLyrics, func() {
+			k.toggle("desk-words", "桌面歌词整行亮起", &s.DeskWholeLines, !s.DeskLyrics, nil)
 		})
 		k.sub("竖排", "将桌面歌词竖着显示", s.DeskLyrics, func() {
 			vertical := s.DeskVertical

@@ -260,7 +260,7 @@ func (a *app) nowPlayingView(c *ui.Context) {
 }
 
 func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, accent ui.Color, w, h float32, pointerIn bool, calm float32) {
-	pl := a.pl
+	portrait := a.npPortraitView(w, h)
 	a.commentsFor(tr)
 	a.npSpot = flightSpot{radius: 14, track: white.Alpha(0.18), fill: white.Alpha(0.9), smoke: accent.Mix(white, 0.35)}
 	a.more.listening.quietSlot = ui.Rect{}
@@ -318,6 +318,11 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 		if a.npPane == paneWall {
 			// The wall takes the whole view too, under the song playing.
 			a.wallPane(c, tr, art, accent, w, h, pointerIn)
+			return
+		}
+
+		if portrait {
+			a.npPortraitBody(c, tr, art, accent, w, h, pointerIn, calm)
 			return
 		}
 
@@ -417,40 +422,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 					titleSize = lerp(19, 22, k)
 				}
 				var infoEl ui.Element
-				actions := func(size float32) {
-					if a.inTogether() {
-						a.togetherAvatars(c.Key("together"), size+4, white, a.pal.bg)
-					}
-					a.likeCountButton(c.Key("like"), tr, size, white.Alpha(0.7))
-					a.commentCountButton(c.Key("comment-count"), tr, size, white.Alpha(0.7))
-					a.dislikeButton(c, tr, size, white.Alpha(0.7))
-				}
-				info := func() {
-					if r := pl.Radio(); r != "" {
-						a.radioChip(c, r)
-					}
-					if tr.ProgramID == 0 {
-						// Use the existing cover-to-title gap, not a row in the
-						// information block that would shrink the cover. With a
-						// radio badge, leave it unobstructed in the same block.
-						slot := ui.Box(c.Key("listening-anchor")).Absolute().Left(0).Top(-24).Size(160, 20).PassThrough()
-						a.more.listening.quietSlot = slot.LayoutBounds()
-					}
-					_, title := a.marqueeLine(c, "np-title", tr.Name, titleSize, 700, -0.3)
-					a.npSpot.title = title.LayoutBounds()
-					title.Translate(-1e-4, 0)
-					if a.npTitleFlying() {
-						title.Opacity(0)
-					}
-					if tr.Explicit() {
-						ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-							explicitBadge(c, white.Alpha(0.6), ui.RGB(28, 28, 32), 14)
-							a.artistLinks(c, tr, white.Alpha(0.6), white.Alpha(0.85), true).FontSize(15).SingleLine().Shrink(1).MinWidth(0)
-						})
-					} else {
-						a.artistLinks(c, tr, white.Alpha(0.6), white.Alpha(0.85), true).FontSize(15).SingleLine()
-					}
-				}
+				info := func() { a.npInfo(c, tr, titleSize) }
 				switch {
 				case cardA:
 					// The card, and on the way to a cover over the title: the
@@ -493,7 +465,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 					// Calm, they fold up on the existing timeline.
 					a.npFold(c, "np-actions", calm, func() {
 						ui.Row(c.Key("np-actions")).Padding(gap, 0, npStackActionBottom, 0).Margin(0, -8, 0, -8).Gap(6).AlignItems(ui.Center).Children(func() {
-							actions(npStackActionSize)
+							a.npActions(c, tr, npStackActionSize)
 							ui.Spacer(c)
 							a.npSongMenu(c.Key("more"), tr, npStackActionSize, white.Alpha(0.7))
 						})
@@ -504,7 +476,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Margin(npTitleGap+8, 0, npInlineInfoBottom, 0).Children(func() {
 						infoEl = ui.Column(c.Key("np-info")).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(info)
 						npFade(ui.Row(c.Key("np-actions")).Gap(8).AlignItems(ui.Center).Shrink(0), npCalmFade(calm)).Children(func() {
-							actions(npInlineActionSize)
+							a.npActions(c, tr, npInlineActionSize)
 							a.npSongMenu(c.Key("more"), tr, npInlineActionSize, white.Alpha(0.7)).Margin(0, -8, 0, 0)
 						})
 					})
@@ -515,25 +487,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 				a.flown(scrub)
 				// As tall with the quality's badge as without it: the badge goes
 				// while the next song loads, and the column would move with it.
-				a.npFold(c, "np-times", calm, func() {
-					ui.Row(c).Height(16).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, clock(pl.Position())).FontSize(11).FontFeatures("tnum").TextColor(white.Alpha(0.5))
-						ui.Spacer(c)
-						if tr.ProgramID != 0 {
-							// An episode's speed, where a song shows its quality.
-							a.speedButton(c)
-						} else {
-							rate, bits := pl.SourceFormat()
-							qualityBadge(c, pl.Stream(), rate, bits)
-						}
-						ui.Spacer(c)
-						status := "-" + clock(pl.Duration()-pl.Position())
-						if pl.Loading() {
-							status = "正在缓冲…"
-						}
-						ui.Text(c, status).FontSize(11).FontFeatures("tnum").TextColor(white.Alpha(0.5))
-					})
-				})
+				a.npTimes(c, tr, calm)
 				// Calm, the controls fold up, play too: what plays is all
 				// there is to see.
 				a.npFold(c, "np-transport", calm, func() {
@@ -604,20 +558,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 				// Eased: going over to the card or back moves the cover's top,
 				// which the lyrics would follow in one jump.
 				ui.Box(c).Height(pane.AnimateTo("pane-top", a.npPaneTop, ui.Animation{Duration: 300 * time.Millisecond, Ease: motionEase}))
-				switch a.npPane {
-				case paneLyrics:
-					tools = a.lyricsPane(c, tr, h)
-				case paneComments:
-					a.commentsPane(c, tr)
-				case paneWiki:
-					a.wikiPane(c, tr)
-				case paneProgram:
-					a.programPane(c, tr)
-				case paneCaptions:
-					a.captionsPane(c, tr, h)
-				default:
-					a.queuePane(c)
-				}
+				tools = a.npPaneBody(c, tr, h)
 			})
 			// The lyrics' tools go under the volume, in the room the column
 			// leaves at its foot: out of its flow, which moves nothing in it.
@@ -963,4 +904,81 @@ func (a *app) queuePane(c *ui.Context) {
 		text: white, head: white.Alpha(0.5), artist: white.Alpha(0.55), time: white.Alpha(0.4),
 		on: white.Alpha(0.12), hover: white.Alpha(0.08), pill: white.Alpha(0.1), dark: a.nowPlaying,
 	}, 58, 42)
+}
+
+func (a *app) npPaneBody(c *ui.Context, tr *netease.Track, h float32) lyricToolSet {
+	switch a.npPane {
+	case paneLyrics:
+		return a.lyricsPane(c, tr, h)
+	case paneComments:
+		a.commentsPane(c, tr)
+	case paneWiki:
+		a.wikiPane(c, tr)
+	case paneProgram:
+		a.programPane(c, tr)
+	case paneCaptions:
+		a.captionsPane(c, tr, h)
+	default:
+		a.queuePane(c)
+	}
+	return lyricToolsNone
+}
+
+func (a *app) npActions(c *ui.Context, tr *netease.Track, size float32) {
+	if a.inTogether() {
+		a.togetherAvatars(c.Key("together"), size+4, white, a.pal.bg)
+	}
+	a.likeCountButton(c.Key("like"), tr, size, white.Alpha(0.7))
+	a.commentCountButton(c.Key("comment-count"), tr, size, white.Alpha(0.7))
+	a.dislikeButton(c, tr, size, white.Alpha(0.7))
+}
+
+func (a *app) npInfo(c *ui.Context, tr *netease.Track, titleSize float32) {
+	if r := a.pl.Radio(); r != "" {
+		a.radioChip(c, r)
+	}
+	if tr.ProgramID == 0 {
+		// Use the existing cover-to-title gap, not a row in the
+		// information block that would shrink the cover. With a
+		// radio badge, leave it unobstructed in the same block.
+		slot := ui.Box(c.Key("listening-anchor")).Absolute().Left(0).Top(-24).Size(160, 20).PassThrough()
+		a.more.listening.quietSlot = slot.LayoutBounds()
+	}
+	_, title := a.marqueeLine(c, "np-title", tr.Name, titleSize, 700, -0.3)
+	a.npSpot.title = title.LayoutBounds()
+	title.Translate(-1e-4, 0)
+	if a.npTitleFlying() {
+		title.Opacity(0)
+	}
+	if tr.Explicit() {
+		ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			explicitBadge(c, white.Alpha(0.6), ui.RGB(28, 28, 32), 14)
+			a.artistLinks(c, tr, white.Alpha(0.6), white.Alpha(0.85), true).FontSize(15).SingleLine().Shrink(1).MinWidth(0)
+		})
+	} else {
+		a.artistLinks(c, tr, white.Alpha(0.6), white.Alpha(0.85), true).FontSize(15).SingleLine()
+	}
+}
+
+func (a *app) npTimes(c *ui.Context, tr *netease.Track, calm float32) {
+	pl := a.pl
+	a.npFold(c, "np-times", calm, func() {
+		ui.Row(c).Height(16).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, clock(pl.Position())).FontSize(11).FontFeatures("tnum").TextColor(white.Alpha(0.5))
+			ui.Spacer(c)
+			if tr.ProgramID != 0 {
+				// An episode's speed, where a song shows its quality.
+				a.speedButton(c)
+			} else {
+				rate, bits := pl.SourceFormat()
+				qualityBadge(c, pl.Stream(), rate, bits)
+			}
+			ui.Spacer(c)
+			status := "-" + clock(pl.Duration()-pl.Position())
+			if pl.Loading() {
+				status = "正在缓冲…"
+			}
+			ui.Text(c, status).FontSize(11).FontFeatures("tnum").TextColor(white.Alpha(0.5))
+		})
+	})
 }

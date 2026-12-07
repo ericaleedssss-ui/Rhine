@@ -15,6 +15,8 @@ func (p *Player) SetAgain(on bool) {
 	}
 	p.again = 0
 	if on {
+		p.disarm()
+		p.endFade = 0
 		p.again = p.gen + 1 // 0 is none, whatever the load
 
 	}

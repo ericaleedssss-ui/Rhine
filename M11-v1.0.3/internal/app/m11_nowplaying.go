@@ -7,6 +7,7 @@ import (
 )
 
 type moreState struct {
+	npPortrait bool
 	rowActs    int64
 	miniMore   miniMore
 	intro      introState

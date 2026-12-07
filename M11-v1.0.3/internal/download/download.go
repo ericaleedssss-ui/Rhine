@@ -21,11 +21,13 @@ import (
 
 // Item is a song saved on disk, and what the app knew of it when it was.
 type Item struct {
-	Track netease.Track `json:"track"`
-	Path  string        `json:"path"`
-	Level string        `json:"level,omitempty"`
-	Size  int64         `json:"size,omitempty"`
-	At    time.Time     `json:"at"`
+	AlbumTagsRead bool          `json:"albumTagsRead,omitempty"`
+	ModTime       time.Time     `json:"modTime,omitempty"`
+	Track         netease.Track `json:"track"`
+	Path          string        `json:"path"`
+	Level         string        `json:"level,omitempty"`
+	Size          int64         `json:"size,omitempty"`
+	At            time.Time     `json:"at"`
 	// Tagged says its file carries its title, cover, lyrics and NetEase ID,
 	// which Cloudy wrote into it.
 	Tagged   bool `json:"tagged,omitempty"`

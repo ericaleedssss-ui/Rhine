@@ -138,6 +138,7 @@ func (a *app) view(c *ui.Context) {
 	a.downloadConfirmDialog(c)
 	a.cloudDeleteDialog(c)
 	a.settingsPanel(c)
+	a.automixDownloadDialog(c)
 	a.fontPickerDialog(c)
 	a.accentDialog(c)
 	a.updateDialog(c)

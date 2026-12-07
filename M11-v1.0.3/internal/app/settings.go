@@ -14,6 +14,12 @@ import (
 // settings are the listener's choices, kept in settings.json in the user
 // data directory.
 type settings struct {
+	Crossfade                bool `json:"crossfade,omitempty"`
+	CrossfadeSec             int  `json:"crossfadeSec,omitempty"`
+	SmartTransition          bool `json:"smartTransition,omitempty"`
+	BuildUp                  bool `json:"buildUp,omitempty"`
+	AutomixUse               bool `json:"automixUse,omitempty"`
+	pathErr                  error
 	ClipboardMusicLinks      bool              `json:"clipboardMusicLinks"`
 	SidebarPlaylistOrder     string            `json:"sidebarPlaylistOrder,omitempty"`
 	SidebarManualOrder       map[int64][]int64 `json:"sidebarManualOrder,omitempty"`
@@ -297,6 +303,8 @@ func loadSettings() settings {
 			s.migrate(b)
 		}
 		s.path = path
+	} else {
+		s.pathErr = err
 	}
 	return s
 }
@@ -306,7 +314,7 @@ func loadSettings() settings {
 func (s settings) save() error {
 	path := s.path
 	if path == "" {
-		return nil
+		return s.pathErr
 	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {

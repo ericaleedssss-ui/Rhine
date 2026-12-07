@@ -106,3 +106,14 @@ func (f *fader) fade(to float64, d time.Duration, done func()) {
 		}
 	}()
 }
+
+// detach leaves the current output at its gain for the transition tail.
+func (f *fader) detach() (level, gain float64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gen++
+	now := time.Now()
+	level, gain = f.level(now), f.gain
+	f.out, f.from, f.to, f.dur = nil, 1, 1, 0
+	return level, gain
+}

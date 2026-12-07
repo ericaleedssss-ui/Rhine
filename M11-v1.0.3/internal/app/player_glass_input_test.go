@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// The bar reuses the detail comment count and opens the same comments; its menu keeps the player material.
+// The bar opens and closes comments over the current page, and its menu keeps the player material.
 func TestPlayerGlassCommentsAndMenu(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
@@ -23,10 +23,15 @@ func TestPlayerGlassCommentsAndMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.nowPlaying || !a.npComments {
-		t.Fatal("bar comments did not open detail comments")
+	if a.nowPlaying || !a.collectionSocial.open || a.collectionSocial.thread != tr.Thread() {
+		t.Fatal("bar comments did not open over the current page")
 	}
-	a.nowPlaying = false
+	if err := tt.Click("评论"); err != nil {
+		t.Fatal(err)
+	}
+	if a.collectionSocial.open {
+		t.Fatal("second click did not close bar comments")
+	}
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()

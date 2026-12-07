@@ -467,6 +467,9 @@ func (a *app) togetherLeft(end togetherEnd) {
 	a.togetherStop()
 	t.busy = ""
 	t.in, t.room, t.open, t.unstable = false, together.Room{}, false, false
+	if a.pl != nil {
+		a.pl.RefreshTransitions()
+	}
 	t.told, t.them = togetherTold{}, togetherTold{}
 	t.invited = nil
 	t.gen++
@@ -486,6 +489,9 @@ func (a *app) togetherEnter(room together.Room, quiet bool) {
 	t := &a.together
 	a.togetherStop()
 	t.in, t.room, t.fresh, t.natural = true, room, true, false
+	if a.pl != nil {
+		a.pl.RefreshTransitions()
+	}
 	if t.invited == nil {
 		t.invited = map[int64]bool{}
 	}
@@ -851,3 +857,15 @@ func friendsOf(convs []netease.PrivateConversation) []netease.MessageUser {
 func officialAccount(id int64) bool {
 	return id == 1 || id == 9003 || id < 10000
 }
+
+// togetherSmart reports whether songs go into each other by how they end
+// and begin: not in a room, where skipping a song's silence would put the
+// two out of step.
+func (a *app) togetherCrossfade() time.Duration {
+	if a.together.in {
+		return 0
+	}
+	return a.crossfade()
+}
+
+func (a *app) togetherSmart() bool { return !a.together.in && a.smartTransition() }

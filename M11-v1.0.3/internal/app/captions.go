@@ -66,6 +66,7 @@ type captionState struct {
 type modelState struct {
 	checked, installed bool
 	downloading        bool
+	removing           bool
 	done, total        int64
 	err                string
 	cancel             context.CancelFunc
@@ -132,7 +133,7 @@ func (a *app) captionsOn() bool {
 // startModelDownload downloads the model, its progress shown as it goes.
 func (a *app) startModelDownload() {
 	m := &a.captions.model
-	if m.downloading || m.installed {
+	if m.installed || a.modelFilesBusy() {
 		return
 	}
 	dir, err := modelDir()
@@ -189,15 +190,16 @@ func (a *app) cancelModelDownload() {
 // deleteModel stops the transcription, lets the model go and removes it.
 func (a *app) deleteModel() {
 	m := &a.captions.model
-	if !m.installed {
+	if !m.installed || a.modelFilesBusy() {
 		return
 	}
-	a.stopCaptions()
-	m.installed = false
 	dir, err := modelDir()
 	if err != nil {
 		return
 	}
+	a.stopCaptions()
+	m.installed, m.removing = false, true
+	transitions := a.automixReady()
 	go func() {
 		recognizer.Lock()
 		if recognizer.t != nil {
@@ -205,7 +207,14 @@ func (a *app) deleteModel() {
 			recognizer.t = nil
 		}
 		removeModel(dir)
+		if !transitions {
+			// The ONNX Runtime stays while smart transitions use it.
+			removeRuntime(dir)
+		}
 		recognizer.Unlock()
+		a.post(func() {
+			m.removing = false
+		})
 	}()
 }
 

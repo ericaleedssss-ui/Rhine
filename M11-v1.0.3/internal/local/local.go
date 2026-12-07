@@ -21,6 +21,7 @@ import (
 // Song is a file of the listener's folder, as its tags describe it, or as
 // its name does when it has none.
 type Song struct {
+	AlbumArtist string
 	Path        string
 	Title       string
 	Artist      string
@@ -139,7 +140,8 @@ func Read(path string) (*Song, error) {
 // infer fills what the tags left empty from the file's name.
 func infer(s *Song) {
 	s.Title = strings.TrimSpace(s.Title)
-	s.Artist = strings.TrimSpace(s.Artist)
+	s.AlbumArtist = strings.TrimSpace(s.AlbumArtist)
+	s.Artist = first(strings.TrimSpace(s.Artist), s.AlbumArtist)
 	s.Album = strings.TrimSpace(s.Album)
 	base := strings.TrimSpace(strings.TrimSuffix(filepath.Base(s.Path), filepath.Ext(s.Path)))
 	if s.Title == "" {
@@ -265,7 +267,7 @@ func readID3v2(b []byte, s *Song) {
 		case "TALB", "TAL":
 			s.Album = first(s.Album, id3Text(body))
 		case "TPE2", "TP2":
-			s.Artist = first(s.Artist, id3Text(body))
+			s.AlbumArtist = first(s.AlbumArtist, id3Text(body))
 		case "TRCK", "TRK":
 			if s.Track == 0 {
 				s.Track = number(id3Text(body))
@@ -655,8 +657,8 @@ func readVorbisComment(b []byte, s *Song) {
 			if s.Lyrics == "" || !timed(s.Lyrics) && timed(value) {
 				s.Lyrics = value
 			}
-		case "ALBUMARTIST":
-			s.Artist = first(s.Artist, value)
+		case "ALBUMARTIST", "ALBUM ARTIST":
+			s.AlbumArtist = first(s.AlbumArtist, value)
 		case "NETEASE_ID":
 			s.NeteaseID, _ = strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 		}

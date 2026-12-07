@@ -68,7 +68,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolS
 		return lyricToolsPlain
 	}
 	shift := a.lyricShift(tr.ID)
-	pos := pl.Position() + shift
+	pos := a.lyricNow(c.Now(), pl)
 	cur := lyrics.Index(lines, pos)
 	// Redraw as the next line begins.
 	if pl.Playing() && cur+1 < len(lines) {
@@ -83,11 +83,11 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolS
 	// ones fade each line by where it is (linesStyle.edges), which costs
 	// nothing: redrawing the image each frame made resizing the window
 	// stutter.
-	if a.settings.LyricPerspective {
+	if a.settings.LyricPerspective && !a.more.npPortrait {
 		scroll.Effect(scrollEdgeFade{depth: 72, top: easeRange(v.scroll.Y, 0, 16), bottom: 1})
 	}
 	st := linesStyle{size: 30 * a.lyricScale() * npLyricGrow(a.more.npPaneW), weight: 800, lineHeight: 1.25, shift: shift,
-		edges: !a.settings.LyricPerspective, scrolled: v.scroll.Y - beforeY}
+		center: a.more.npPortrait, edges: !a.settings.LyricPerspective || a.more.npPortrait, scrolled: v.scroll.Y - beforeY}
 	if a.settings.LyricPerspective {
 		st.tilt = 2 * clamp01(float32(a.settings.LyricTilt))
 		if a.motion != motionOff {
@@ -95,12 +95,19 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolS
 		}
 	}
 	if box := scroll.LayoutBounds(); st.tilt > 0 && box.H > 0 {
-		// The sung line passes through the rightmost point of the arc.
-		st.focusY = max(1, min(box.H, h*0.53-box.Y))
-		st.arcY = box.Y + st.focusY + lag + v.scroll.Y - beforeY
-		st.arcInset, st.arcRadius = min(125, box.W*0.17), box.H*0.82
-		scroll.Padding(st.focusY, 8+st.arcInset*st.tilt, max(h*0.5, box.H-st.focusY), 0).
-			TransformOrigin(0, st.focusY/box.H).RotateY(-19 * st.tilt).Perspective(max(700, box.W*2.7))
+		if st.center {
+			st.focusY = box.H * npDrumFocus
+			st.arcY = box.Y + st.focusY + lag + v.scroll.Y - beforeY
+			st.arcRadius = npDrumRadius(st.size, st.tilt, max(st.focusY, box.H-st.focusY))
+			scroll.Padding(st.focusY, 0, box.H-st.focusY, 0)
+		} else {
+			// The sung line passes through the rightmost point of the arc.
+			st.focusY = max(1, min(box.H, h*0.53-box.Y))
+			st.arcY = box.Y + st.focusY + lag + v.scroll.Y - beforeY
+			st.arcInset, st.arcRadius = min(125, box.W*0.17), box.H*0.82
+			scroll.Padding(st.focusY, 8+st.arcInset*st.tilt, max(h*0.5, box.H-st.focusY), 0).
+				TransformOrigin(0, st.focusY/box.H).RotateY(-19 * st.tilt).Perspective(max(700, box.W*2.7))
+		}
 	}
 	// The perspective lyrics blur as they always did; the regular view
 	// as the listener chose. Never to save power.
@@ -120,6 +127,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolS
 // linesStyle is how timedLines sets its lines: the size, weight and
 // leading of their type; quiet nearly hides them, under a hot comment.
 type linesStyle struct {
+	center     bool
 	size       float32
 	weight     int
 	lineHeight float32
@@ -190,49 +198,54 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 				if on {
 					scale = 1
 				}
+				drum := npDrumPose{scale: 1, squash: 1, light: 1}
 				line.TransformOrigin(0, 0.5)
+				if st.center {
+					line.WidthPercent(100).AlignItems(ui.Center).TransformOrigin(0.5, 0.5)
+				}
 				if bounds := line.LayoutBounds(); st.arcRadius > 0 && bounds.H > 0 {
 					// The left end follows a circle; the line turns gently
 					// outward with its radius as the lyrics roll past.
 					r := st.arcRadius
 					dy := bounds.Y + bounds.H/2 - st.arcY
-					dy = max(-0.8*r, min(0.8*r, dy))
-					dx := float32(math.Sqrt(float64(r*r - dy*dy)))
-					angle := float32(math.Atan2(float64(dy), float64(dx))) * (0.45 * 180 / math.Pi)
-					line.Rotate(angle*st.tilt).Translate(max(0, st.arcInset-(r-dx))*st.tilt, 0)
+					if st.center {
+						drum = npDrumAt(dy, r)
+						line.Translate(0, drum.shift)
+						alpha *= drum.light
+					} else {
+						dy = max(-0.8*r, min(0.8*r, dy))
+						dx := float32(math.Sqrt(float64(r*r - dy*dy)))
+						angle := float32(math.Atan2(float64(dy), float64(dx))) * (0.45 * 180 / math.Pi)
+						line.Rotate(angle*st.tilt).Translate(max(0, st.arcInset-(r-dx))*st.tilt, 0)
+					}
 				}
-				line.AnimatePose(ui.Pose{Scale: scale}, ui.Animation{Spring: ui.SpringOptions{Duration: 600 * time.Millisecond, Bounce: 0.1}})
+				line.Scale(drum.scale, drum.scale*drum.squash).AnimatePose(ui.Pose{Scale: scale}, ui.Animation{Spring: ui.SpringOptions{Duration: 600 * time.Millisecond, Bounce: 0.1}})
 				glows := on && a.settings.NpLight && !st.quiet
 				line.Children(func() {
 					// The line fades as a pose, in frames that only paint, rather
 					// than building the view at the display's rate as it does.
 					text := ui.Column(c).AlignItems(ui.Start).Gap(6)
+					if st.center {
+						text.WidthPercent(100).AlignItems(ui.Center)
+					}
 					text.AnimatePose(ui.Pose{Fade: 1 - alpha}, ui.Animation{Duration: 380 * time.Millisecond})
 					if st.blur {
 						text.Blur(text.AnimateTo("depth", blur, ui.Animation{Duration: 300 * time.Millisecond}))
 					}
 					text.Children(func() {
 						ui.Box(c.Key("sung")).Children(func() {
-							if len(l.Words) > 0 {
-								// The line sung lights up word by word as it is sung.
-								ui.RichText(c.Key("words")).FontSize(st.size).FontWeight(st.weight).LineHeight(st.lineHeight).LetterSpacing(-0.4).Children(func() {
-									for wi, wd := range l.Words {
-										lit := float32(1)
-										if on {
-											lit = 0.38 + 0.62*wordLit(wd, pos)
-										}
-										ui.Text(c.Key(wi), wd.Text).TextColor(white.Alpha(lit))
-									}
+							base := ui.Text(c.Key("lyric-text"), l.Text).FontSize(st.size).FontWeight(st.weight).LineHeight(st.lineHeight).LetterSpacing(npLyricSpacing).TextColor(white)
+							if st.center {
+								base.TextAlign(ui.Center)
+							}
+							if on && len(l.Words) != 0 {
+								base.TextColor(white.Alpha(0))
+								ui.Box(c.Key("sweep")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
+									a.paintLineSung(p, r, l, st)
 								})
-								if on && pl.Playing() {
-									// Words brighten smoothly enough at 25 frames a second.
-									c.After(40 * time.Millisecond)
-								}
-							} else {
-								ui.Text(c, l.Text).FontSize(st.size).FontWeight(st.weight).LineHeight(st.lineHeight).LetterSpacing(-0.4).TextColor(white)
 							}
 							if glows {
-								a.lineGlow(c, l, pos, st)
+								a.lineGlow(c, l, st)
 							}
 						})
 						if l.Translation != "" && a.settings.LyricTrans {

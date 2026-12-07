@@ -32,10 +32,11 @@ type Artist struct {
 }
 
 type Album struct {
-	ID     int64  `json:"id"`
-	Name   string `json:"name"`
-	PicURL string `json:"picUrl"`
-	Mark   int64  `json:"mark,omitempty"`
+	TagArtist string `json:"tagArtist,omitempty"`
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	PicURL    string `json:"picUrl"`
+	Mark      int64  `json:"mark,omitempty"`
 }
 
 const markExplicit = 1 << 20

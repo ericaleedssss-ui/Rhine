@@ -308,7 +308,7 @@ func (a *app) deskMoreView(c *ui.Context) {
 				a.deskGroup(c, "显示", func(rule func()) {
 					a.deskToggle(c, "next", "下一句", "没有翻译时在下方预告下一句", !s.DeskHideNext, false, lamp, func(on bool) { s.DeskHideNext = !on })
 					rule()
-					a.deskToggle(c, "words", "逐字高亮", "唱到哪个字亮到哪个字", !s.DeskWholeLines, false, lamp, func(on bool) { s.DeskWholeLines = !on })
+					a.deskToggle(c, "words", "整行亮起", "关闭时随演唱连续亮起", s.DeskWholeLines, false, lamp, func(on bool) { s.DeskWholeLines = on })
 					rule()
 					a.deskToggle(c, "hide-unlock", "锁定后隐藏解锁按钮", "可从托盘菜单解锁", s.DeskHideUnlock, false, lamp, func(on bool) {
 						s.DeskHideUnlock = on
