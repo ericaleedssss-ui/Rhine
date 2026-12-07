@@ -285,6 +285,7 @@ type settings struct {
 	path string // where they were loaded from, and are saved to
 }
 
+// The island is opt-in. A saved Notch preference is loaded over this default.
 func defaultSettings() settings {
 	return settings{ClipboardMusicLinks: true, Scrobble: true, SidebarWeather: true, SidebarWeatherAutoIP: true, HomeGlass: true, SidebarFrost: .5, NpCalm: true, LyricBlur: true, LyricBlurLevel: .5, LyricTilt: .5, LyricBounce: .5, UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true}
 }
