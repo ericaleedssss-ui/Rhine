@@ -28,6 +28,11 @@
 - 点歌、调整歌单：`ui_playlist.go:playPicked/queueShown` 保留来源与行内搜索队列；`playlist_order.go` 接 MyGo 列表拖放，写入用 `internal/netease` 的账号快照。收藏与评论继续走 `ui_social.go` 及现有杂志式侧栏，未替换成上游抽屉。
 - Discord 动态：`presence.go` / `internal/discord`，默认关闭；需 Rhine 自己的 Discord 应用 ID，不沿用上游标识。
 
+### Windows 刘海播放器
+
+- `ui_notch.go` 管窗口位置、悬停和收起，`ui_island.go` 管胶囊布局及宽度，`ui_island_lyrics.go` 用独立播放时钟在歌词区域内逐字高亮和跟随。宽度设置保存在 `NotchWidth`，桌面歌词通过 `toggleDeskLyricsFrom` 传入实际按钮的屏幕位置。
+- `notch_region_windows.go` 在支持逐像素透明时为抗锯齿边缘留余量。`TestIslandNativeRoundedEdges` 用 `RHINE_ISLAND_NATIVE=1` 在交互桌面验证两种形态的合成边缘，并检查主窗口隐藏时桌面歌词从胶囊按钮起飞。
+
 ### Cloudy 1.5.0-preview.2 适配入口
 
 - 歌曲过渡设置由 crossfade.go 持有，internal/player 的 gapless.go、transition.go 和 deck.go 分别负责预载、过渡计划和按采样帧执行。一起听入房时撤销过渡计划，退房后恢复设置。可选完全体模型走 automix.go 和 internal/automix 的子进程，并与播客字幕共享 ONNX Runtime。

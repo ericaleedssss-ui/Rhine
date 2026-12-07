@@ -1,0 +1,139 @@
+package app
+
+import (
+	"fmt"
+	"os"
+	"testing"
+	"time"
+	"unsafe"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"netease-music-mygo/internal/netease"
+)
+
+func TestMain(m *testing.M) {
+	if os.Getenv("RHINE_ISLAND_NATIVE") != "1" {
+		os.Exit(m.Run())
+	}
+	mygo.App.OnWindowAllClosed(func() {})
+	mygo.App.WhenReady(func() {
+		go func() { mygo.App.Exit(m.Run()) }()
+	})
+	if err := mygo.App.Run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	}
+	os.Exit(1)
+}
+
+// The composed capsule and expanded panel both blend their curved edge into the desktop.
+func TestIslandNativeRoundedEdges(t *testing.T) {
+	if os.Getenv("RHINE_ISLAND_NATIVE") != "1" {
+		t.Skip("requires an interactive Windows desktop")
+	}
+	result := make(chan error, 1)
+	mygo.RunOnMain(func() {
+		a := newTestApp()
+		var err error
+		a.tray, err = mygo.NewTray(mygo.TrayOptions{ToolTip: "Rhine island QA"})
+		if err != nil {
+			result <- err
+			return
+		}
+		a.settings.Notch, a.settings.NotchVirtual = true, true
+		d := mygo.Screen.PrimaryDisplay()
+		x, y := d.Bounds.X+(d.Bounds.Width-islandWindowW)/2, d.WorkArea.Y
+		background := mygo.NewWindow(mygo.WindowOptions{Hidden: true, Frameless: true, Panel: true, DisableShadow: true, X: x - 16, Y: y, Width: islandWindowW + 32, Height: 260, Content: ui.View(func(c *ui.Context) { c.Root().Background(ui.RGB(242, 227, 171)) })})
+		background.SetAlwaysOnTop(true)
+		background.ShowInactive()
+		pointer := cursorPoint
+		cursorPoint = func() mygo.Point { return mygo.Point{X: x + islandWindowW/2, Y: y + 100} }
+		n := newNotch(a)
+		a.notch = n
+		finish := func(err error) {
+			a.quitting = true
+			a.stopDeskWatch()
+			if a.deskFly.win != nil {
+				a.deskFly.win.Destroy()
+			}
+			if a.deskWin != nil {
+				a.deskWin.Destroy()
+			}
+			cursorPoint = pointer
+			n.win.Destroy()
+			background.Destroy()
+			a.tray.Destroy()
+			result <- err
+		}
+		if !n.edgeAlpha {
+			finish(fmt.Errorf("Windows flyout is missing per-pixel composition"))
+			return
+		}
+		sample := func(width, radius int) error {
+			var rect trayRect
+			procGetWindowRect.Call(n.win.NativeHandle(), uintptr(unsafe.Pointer(&rect)))
+			scale := float64(rect.right-rect.left) / islandWindowW
+			left := int(float64((islandWindowW-width)/2) * scale)
+			img := captureBehind(n.win.NativeHandle())
+			if img == nil {
+				return fmt.Errorf("no desktop pixels")
+			}
+			read := func(x, y int) int { r, _, _, _ := img.At(x, y).RGBA(); return int(r >> 8) }
+			corner := read(left, 0)
+			outer := read(left-5, 0)
+			inner := read(left+int(float64(radius+4)*scale), 4)
+			blended := 0
+			for dy := 0; dy < int(float64(radius)*scale); dy++ {
+				for dx := 0; dx < int(float64(radius)*scale); dx++ {
+					r := read(left+dx, dy)
+					if r > 90 && r < 215 {
+						blended++
+					}
+				}
+			}
+			t.Logf("width %d at %.2fx: corner %d, background %d, panel %d, intermediate pixels %d", width, scale, corner, outer, inner, blended)
+			if outer < 230 || corner != outer || inner > 80 || blended < 4 {
+				return fmt.Errorf("width %d: desktop edge did not blend", width)
+			}
+			return nil
+		}
+		frame := func(delay time.Duration, fn func()) { time.AfterFunc(delay, func() { mygo.RunOnMain(fn) }) }
+		frame(650*time.Millisecond, func() {
+			if err := sample(islandMiniW, islandMiniR); err != nil {
+				finish(err)
+				return
+			}
+			n.open = true
+			n.lastInside = time.Now()
+			n.win.Invalidate()
+			frame(700*time.Millisecond, func() {
+				if err := sample(islandOpenW, islandOpenR); err != nil {
+					finish(err)
+					return
+				}
+				a.win = background
+				background.Hide()
+				a.motion = motionFull
+				a.pl.Cue([]netease.Track{{ID: 1, Name: "桌面歌词动画"}})
+				button := ui.Rect{X: 391, Y: 88, W: 40, H: 40}
+				origin := n.win.ContentBounds()
+				n.toggleIslandDeskLyrics(button)
+				f := &a.deskFly
+				if f.win == nil {
+					finish(fmt.Errorf("the island did not launch a flight with the main window hidden"))
+					return
+				}
+				flying := f.win.ContentBounds()
+				if dx, dy := float32(flying.X-origin.X)+f.from.X-button.X, float32(flying.Y-origin.Y)+f.from.Y-button.Y; dx < -2 || dx > 2 || dy < -2 || dy > 2 {
+					finish(fmt.Errorf("the flight started %v, %v DIPs off the button", dx, dy))
+					return
+				}
+				finish(nil)
+			})
+		})
+	})
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+}

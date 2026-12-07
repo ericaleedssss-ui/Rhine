@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/lyrics"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -17,11 +18,18 @@ func TestIslandClickAndSeek(t *testing.T) {
 	a := newTestApp()
 	a.settings.Notch, a.settings.NotchVirtual = true, true
 	a.pl.Cue([]netease.Track{{ID: 7, Name: "成れの果て", Artists: []netease.Artist{{Name: "Trooper Salute"}}, Duration: 395000}})
-	n := &notch{a: a, edge: true, winW: 480, winH: 240}
-	tt := ui.NewTester(n.view, 480, 240)
+	n := &notch{a: a, edge: true, winW: islandWindowW, winH: 240}
+	a.pl.SetLyrics([]lyrics.Line{{Text: "自由を知って", Translation: "终于懂得自由", Words: []lyrics.Word{
+		{Text: "自由", Start: 0, End: time.Second}, {Text: "を知って", Start: time.Second, End: 3 * time.Second},
+	}}})
+	a.pl.Seek(time.Second)
+	tt := ui.NewTester(n.view, islandWindowW, 240)
 	tt.Frame()
+	if n.island.lyrics.current.translation == nil {
+		t.Fatal("the translated line did not reach the capsule painter")
+	}
 	saveIslandFrame(t, tt, "island-compact")
-	tt.ClickAt(240, 19)
+	tt.ClickAt(islandWindowW/2, islandMiniH/2)
 	tt.Advance(islandMorph + 20*time.Millisecond)
 	tt.Frame()
 	if !n.open {
@@ -35,6 +43,12 @@ func TestIslandClickAndSeek(t *testing.T) {
 	tt.ClickAt(r.X+r.W*.5, r.Y+r.H*.5)
 	if pos := a.pl.Position(); pos < 190*time.Second || pos > 205*time.Second {
 		t.Fatalf("click at halfway sought to %v", pos)
+	}
+	if err := tt.Click("桌面歌词"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.settings.DeskLyrics {
+		t.Fatal("the island button did not enable desktop lyrics")
 	}
 }
 
@@ -63,6 +77,17 @@ func TestIslandMarquee(t *testing.T) {
 		shift, next := islandMarquee(trial.at, 28)
 		if shift < trial.want-.01 || shift > trial.want+.01 || next <= 0 {
 			t.Errorf("at %v: shift %v, next frame %v, want %v", trial.at, shift, next, trial.want)
+		}
+	}
+}
+
+// A long lyric follows the sung position and keeps its last words visible.
+func TestIslandLyricFollowsSungPosition(t *testing.T) {
+	for _, trial := range []struct{ text, view, sung, want float32 }{
+		{100, 180, 0, 40}, {300, 180, 60, 0}, {300, 180, 140, -50}, {300, 180, 280, -120},
+	} {
+		if got := islandLyricX(trial.text, trial.view, trial.sung); got != trial.want {
+			t.Errorf("%+v produced %v", trial, got)
 		}
 	}
 }

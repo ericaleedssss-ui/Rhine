@@ -25,6 +25,8 @@ type notch struct {
 	winW, winH float32
 	screenX    float32 // the window's left on the screen
 	screenY    float32
+	edgeAlpha  bool    // the Windows compositor preserves per-pixel alpha
+	edgeWidth  float32 // room for the capsule on the current display
 	edge       bool    // Windows opens a standalone panel from the top edge
 	triggerY   float32 // physical edge, above the work area with a top taskbar
 	hideAt     time.Time
@@ -59,29 +61,35 @@ func newNotch(a *app) *notch {
 	n.measure()
 	n.winW, n.winH = notchOpenW+60, 240
 	if n.edge {
-		n.winW = 480
+		n.winW = islandWindowW
 	}
 	n.place()
 	background := ""
 	if n.edge {
 		background = notchEdgeBackground
 	}
-	n.win = mygo.NewWindow(mygo.WindowOptions{
-		Title:           mygo.App.Name() + "迷你播放器",
-		Panel:           true,
-		Hidden:          true,
-		Frameless:       true,
-		Transparent:     !n.edge,
-		BackgroundColor: background,
-		DisableShadow:   true,
-		DisableResize:   true,
-		X:               int(n.screenX),
-		Y:               int(n.screenY),
-		Width:           int(n.winW),
-		Height:          int(n.winH),
-		Content:         ui.View(n.view),
-	})
+	if n.edge && a.tray != nil {
+		n.win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: int(n.winW), Height: int(n.winH), Content: ui.View(n.view)})
+		n.edgeAlpha = notchUsesAlpha(n.win.NativeHandle())
+	} else {
+		n.win = mygo.NewWindow(mygo.WindowOptions{
+			Title:           mygo.App.Name() + "迷你播放器",
+			Panel:           true,
+			Hidden:          true,
+			Frameless:       true,
+			Transparent:     !n.edge,
+			BackgroundColor: background,
+			DisableShadow:   true,
+			DisableResize:   true,
+			X:               int(n.screenX),
+			Y:               int(n.screenY),
+			Width:           int(n.winW),
+			Height:          int(n.winH),
+			Content:         ui.View(n.view),
+		})
+	}
 	if n.edge {
+		n.place()
 		disableNotchWindowFrame(n.win.NativeHandle())
 		n.win.SetAlwaysOnTop(true)
 	}
@@ -92,11 +100,14 @@ func newNotch(a *app) *notch {
 		}
 	})
 	raiseAboveMenuBar(n.win.NativeHandle())
-	n.win.SetIgnoreMouseEvents(true)
+	n.ignorePointer(true)
 	n.passing = true
 	if a.settings.Notch && (!n.edge || a.settings.NotchVirtual) {
 		n.clipEdgeTarget()
 		n.win.ShowInactive()
+		if n.edge {
+			n.place()
+		}
 		pinToTop(n.win.NativeHandle(), float64(n.winW), float64(n.winH))
 	}
 	mygo.Screen.OnDisplaysChanged(func() {
@@ -153,6 +164,7 @@ func (n *notch) place() {
 	n.screenY = float32(d.Bounds.Y)
 	n.triggerY = n.screenY
 	if n.edge {
+		n.edgeWidth = float32(max(1, d.WorkArea.Width-24))
 		n.screenY = max(n.screenY, float32(d.WorkArea.Y)) + islandGap
 		if n.win != nil {
 			(floatSpot{x: int(n.screenX), y: int(n.screenY), display: d}).apply(n.win)
@@ -172,7 +184,7 @@ func (n *notch) setEnabled(on bool) {
 		} else {
 			n.open, n.passing = false, true
 			n.lastInside, n.hideAt = time.Time{}, time.Time{}
-			n.win.SetIgnoreMouseEvents(true)
+			n.ignorePointer(true)
 			n.win.Hide()
 		}
 		return
@@ -240,7 +252,7 @@ func (n *notch) bye() {
 	}
 	n.open = false
 	n.passing = true
-	n.win.SetIgnoreMouseEvents(true)
+	n.ignorePointer(true)
 	time.AfterFunc(time.Second, func() {
 		mygo.RunOnMain(func() {
 			if !n.hello && !n.a.settings.Notch {
@@ -266,7 +278,7 @@ func (n *notch) target() (w, h float32) {
 			return islandOpenW, islandOpenH
 		}
 		if n.a.settings.NotchVirtual || !n.hideAt.IsZero() {
-			return islandMiniW, islandMiniH
+			return n.islandWidth(), islandMiniH
 		}
 		return 0, 0
 	}
@@ -310,7 +322,7 @@ func (n *notch) poll() {
 	}
 	if pass != n.passing {
 		n.passing = pass
-		n.win.SetIgnoreMouseEvents(pass)
+		n.ignorePointer(pass)
 	}
 	if n.edge {
 		if changed && !n.open {
@@ -320,6 +332,7 @@ func (n *notch) poll() {
 		if visible && !n.win.IsVisible() {
 			n.clipEdgeTarget()
 			n.win.ShowInactive()
+			n.place()
 		} else if !visible && n.win.IsVisible() {
 			n.win.Hide()
 		}
@@ -331,6 +344,14 @@ func (n *notch) poll() {
 		n.win.Invalidate()
 	}
 	n.pollAgain(inside)
+}
+
+// The composed window's native region already passes the pointer around it.
+// Toggling WS_EX_LAYERED would replace the transparent composition path.
+func (n *notch) ignorePointer(pass bool) {
+	if !n.edgeAlpha {
+		n.win.SetIgnoreMouseEvents(pass)
+	}
 }
 
 func (n *notch) clipEdgeTarget() {

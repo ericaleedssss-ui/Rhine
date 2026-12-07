@@ -84,7 +84,8 @@ type settings struct {
 	NotchActivity bool `json:"notchActivity"`
 	// NotchVirtual keeps a notch of the app's own showing at the top of a
 	// display without one; else it shows only while the pointer asks.
-	NotchVirtual bool `json:"notchVirtual"`
+	NotchVirtual bool   `json:"notchVirtual"`
+	NotchWidth   string `json:"notchWidth,omitempty"`
 	// NotchGreeted says the notch showed itself, once, as the first song
 	// played (greet).
 	NotchGreeted bool `json:"notchGreeted"`

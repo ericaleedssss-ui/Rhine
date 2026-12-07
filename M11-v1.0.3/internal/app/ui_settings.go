@@ -1166,7 +1166,7 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 			pinLabel, pinHint := "在没有刘海的屏幕上常驻", "关闭时，将鼠标移到屏幕顶部中央可展开播放器"
 			if a.notch.edge {
 				hint = "鼠标在主屏幕顶部中央停留片刻即可展开，移开后自动收起"
-				activityHint = "在常驻的收起状态下显示封面和音频波形"
+				activityLabel, activityHint = "收起时显示波形", "在歌词右侧显示音频波形"
 				pinLabel, pinHint = "收起时常驻", "关闭时只在鼠标移到屏幕顶部后出现"
 			}
 			k.row("显示刘海播放器", hint, func() {
@@ -1178,6 +1178,18 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 			k.sub(pinLabel, pinHint, s.Notch, func() {
 				k.toggle("notch-virtual", pinLabel, &s.NotchVirtual, false, nil)
 			})
+			if a.notch.edge {
+				k.sub("收起宽度", "歌词区域随宽度调整，窄屏上自动收窄", s.Notch, func() {
+					selected := s.NotchWidth
+					if selected == "" {
+						selected = islandWidths[1]
+					}
+					if a.paneSelect(k.c.Key("island-width"), "收起宽度", &selected, islandWidths[:]) {
+						s.NotchWidth = selected
+						a.changed()
+					}
+				})
+			}
 		})
 	}
 	k.group("系统媒体", func() {

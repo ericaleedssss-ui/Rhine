@@ -299,6 +299,12 @@ func (a *app) dropFloat(slot **mygo.Window) {
 
 // toggleDeskLyrics turns them on or off, from wherever that is offered.
 func (a *app) toggleDeskLyrics() {
+	a.toggleDeskLyricsFrom(ui.Rect{})
+}
+
+// toggleDeskLyricsFrom accepts the triggering button's screen rectangle.
+// With no explicit origin the regular main-window button is used.
+func (a *app) toggleDeskLyricsFrom(origin ui.Rect) {
 	s := &a.settings
 	s.DeskLyrics = !s.DeskLyrics
 	switch {
@@ -310,13 +316,13 @@ func (a *app) toggleDeskLyrics() {
 		a.deskFly.coming = true
 		a.applyDeskLyrics()
 		a.deskFly.coming = false
-		if a.deskWin != nil && !a.startDeskFly(true, mygo.Rectangle{X: x, Y: y, Width: w, Height: h}) {
+		if a.deskWin != nil && !a.startDeskFly(true, mygo.Rectangle{X: x, Y: y, Width: w, Height: h}, origin) {
 			a.deskWin.SetOpacity(1)
 		}
 		if s.DeskHideStopped && !a.pl.Playing() {
 			a.say("desk-stopped", "桌面歌词会在开始播放后显示")
 		}
-	case a.deskWin != nil && a.startDeskFly(false, a.deskWin.Bounds()):
+	case a.deskWin != nil && a.startDeskFly(false, a.deskWin.Bounds(), origin):
 		// It goes back into the button first, and its window after.
 		a.deskWin.SetIgnoreMouseEvents(true)
 	default:

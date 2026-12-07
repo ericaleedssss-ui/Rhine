@@ -6,6 +6,7 @@ import (
 )
 
 var (
+	notchGetExStyle         = user32.NewProc("GetWindowLongW")
 	notchCreateRectRgn      = gdi32.NewProc("CreateRectRgn")
 	notchCreateRoundRectRgn = gdi32.NewProc("CreateRoundRectRgn")
 	notchSetWindowRgn       = user32.NewProc("SetWindowRgn")
@@ -32,6 +33,13 @@ func disableNotchWindowFrame(hwnd uintptr) {
 	}
 }
 
+func notchUsesAlpha(hwnd uintptr) bool {
+	const exStyle = ^uintptr(19) // GWL_EXSTYLE (-20)
+	const noRedirectionBitmap = 0x00200000
+	style, _, _ := notchGetExStyle.Call(hwnd, exStyle)
+	return style&noRedirectionBitmap != 0
+}
+
 // clipEdge gives the HWND the same bounds as the visible Windows player.
 // The window can be layered for mouse pass-through, and transparent pixels
 // in a native surface can otherwise appear black across the entire HWND.
@@ -47,6 +55,13 @@ func (n *notch) clipEdge(w, h, radius float32) {
 		}
 	}
 	outline := notchRegionPixels(n.winW, w, h, radius, scale)
+	if n.edgeAlpha && outline.bottom > 0 {
+		// Leave device pixels for the painter’s antialiased edge. GDI
+		// clips input just outside that edge, not the edge pixels themselves.
+		outline.left -= 2
+		outline.right += 2
+		outline.bottom += 2
+	}
 	if outline == n.region {
 		return
 	}

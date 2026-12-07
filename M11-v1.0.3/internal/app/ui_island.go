@@ -9,13 +9,13 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/lyrics"
 	"netease-music-mygo/internal/netease"
 )
 
 const (
 	islandGap                             = 10
-	islandMiniW, islandMiniH, islandMiniR = 360, 38, 19
+	islandWindowW                         = 520
+	islandMiniW, islandMiniH, islandMiniR = 380, 40, 20
 	islandOpenW, islandOpenH, islandOpenR = 420, 176, 30
 	islandMorph                           = 560 * time.Millisecond
 	islandLineChange                      = 320 * time.Millisecond
@@ -24,20 +24,24 @@ const (
 var islandEase = ui.CubicBezier(.34, 1.36, .5, 1)
 
 type islandState struct {
-	hideLyrics                           bool
 	track                                int64
 	angle                                float32
 	lastSpin                             time.Time
 	title, artist, fullTitle, fullArtist islandText
-	line, outgoing                       islandText
 	glow                                 *ui.Bitmap
 	glowTint                             ui.Color
+	lyrics                               islandLyrics
 }
 
 func (n *notch) islandView(c *ui.Context) {
 	a := n.a
 	base := ui.Hex(notchEdgeBackground)
-	c.Root().Background(base).Font(a.fontFamily()).TextColor(white)
+	c.Root().Font(a.fontFamily()).TextColor(white)
+	if n.edgeAlpha {
+		c.Root().Background(ui.Transparent)
+	} else {
+		c.Root().Background(base)
+	}
 	stage := ui.Box(c).Fill()
 	morph := ui.Animation{Duration: islandMorph, Ease: islandEase}
 	tw, th := n.target()
@@ -67,8 +71,7 @@ func (n *notch) islandView(c *ui.Context) {
 			tint = art.tint
 		}
 		if n.island.track != tr.ID {
-			hideLyrics := n.island.hideLyrics
-			n.island = islandState{track: tr.ID, hideLyrics: hideLyrics}
+			n.island = islandState{track: tr.ID}
 		}
 	}
 	stage.Children(func() {
@@ -84,9 +87,10 @@ func (n *notch) islandView(c *ui.Context) {
 				})
 			}
 			if mini > .001 {
-				layer := ui.Box(c).Absolute().Top(0).Left((w-islandMiniW)/2).Size(islandMiniW, islandMiniH).
+				miniW := n.islandWidth()
+				layer := ui.Box(c).Absolute().Top(0).Left((w-miniW)/2).Size(miniW, islandMiniH).
 					Opacity(mini).Blur(8*(1-mini)).Scale(1+.04*(1-mini), 1+.04*(1-mini))
-				layer.Children(func() { n.islandMini(c, tr, cover, tint) })
+				layer.Children(func() { n.islandMini(c, tr, cover, tint, miniW) })
 			}
 			if full > .001 {
 				layer := ui.Box(c).Absolute().Top(0).Left((w-islandOpenW)/2).Size(islandOpenW, islandOpenH).
@@ -142,33 +146,39 @@ func (n *notch) islandCover(c *ui.Context, size float32, cover *ui.Bitmap) {
 	})
 }
 
-func (n *notch) islandMini(c *ui.Context, tr *netease.Track, cover *ui.Bitmap, tint ui.Color) {
-	title, artist, line := n.islandMetadata(c, tr)
+var islandWidths = [...]string{"紧凑", "标准", "宽阔"}
+
+func (n *notch) islandWidth() float32 {
+	width := float32(islandMiniW)
+	switch n.a.settings.NotchWidth {
+	case islandWidths[0]:
+		width = 340
+	case islandWidths[2]:
+		width = 450
+	}
+	if n.edgeWidth > 0 {
+		width = min(width, n.edgeWidth)
+	}
+	return width
+}
+
+func (n *notch) islandMini(c *ui.Context, tr *netease.Track, cover *ui.Bitmap, tint ui.Color, width float32) {
 	state := &n.island
-	if state.line.value != line {
-		state.outgoing = state.line
-		state.line = islandText{value: line, since: c.Now()}
+	title, artist := "Rhine", "未在播放"
+	if tr != nil {
+		title, artist = tr.Name, tr.ArtistNames()
 	}
 	button := ui.ButtonBase(c.Key("island-mini")).Fill().FocusRing(false).Label("展开迷你播放器").Disabled(n.open)
 	button.Children(func() {
-		ui.Row(c).Fill().Padding(0, 14, 0, 6).Gap(8).AlignItems(ui.Center).Children(func() {
-			n.islandCover(c, 26, cover)
-			ui.Column(c).Width(112).Children(func() {
-				n.islandLabel(c, &state.title, title, 12, 600, 14, white, false, true)
-				n.islandLabel(c, &state.artist, artist, 10, 400, 12, white.Alpha(.6), false, true)
+		ui.Row(c).Fill().Padding(0, 12, 0, 7).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				n.islandCover(c, 26, cover)
+				ui.Column(c).Width(min(100, width*.25)).Children(func() {
+					n.islandLabel(c, &state.title, title, 12, 600, 14, white, false, true)
+					n.islandLabel(c, &state.artist, artist, 10, 400, 12, white.Alpha(.6), false, true)
+				})
 			})
-			ui.Box(c).Grow(1).MinWidth(0).Height(18).Draw(func(p *ui.Painter, r ui.Rect) {
-				progress := min(1, max(0, float32(p.Now().Sub(state.line.since))/float32(islandLineChange)))
-				if state.outgoing.value != "" && progress < 1 {
-					state.outgoing.paint(p, r, n.a.fontFamily(), 12, 400, white.Alpha(.86*(1-progress)), true, true, -8*progress)
-					p.After(time.Second / 60)
-				}
-				shift, opacity := float32(0), float32(.86)
-				if state.outgoing.value != "" && progress < 1 {
-					shift, opacity = 8*(1-progress), .86*progress
-				}
-				state.line.paint(p, r, n.a.fontFamily(), 12, 400, white.Alpha(opacity), true, true, shift)
-			})
+			n.islandLyricView(c, tr)
 			if tr != nil && n.a.settings.NotchActivity {
 				ui.Box(c).Size(18, 14).Draw(func(p *ui.Painter, r ui.Rect) {
 					levels, live := n.a.pl.Levels()
@@ -188,37 +198,6 @@ func (n *notch) islandMini(c *ui.Context, tr *netease.Track, cover *ui.Bitmap, t
 			n.win.Invalidate()
 		}
 	}
-}
-
-func (n *notch) islandMetadata(c *ui.Context, tr *netease.Track) (title, artist, line string) {
-	if tr == nil {
-		return "Rhine", "未在播放", ""
-	}
-	title, artist = tr.Name, tr.ArtistNames()
-	if !n.island.hideLyrics {
-		lines, _ := n.a.shownLyrics()
-		if !lyrics.IsPlain(lines) {
-			pos := n.a.lyricPos()
-			i := lyrics.Index(lines, pos)
-			if i >= 0 {
-				line = strings.TrimSpace(lines[i].Text)
-			}
-			pl := n.a.pl
-			if pl.Playing() && pl.Ready() && i+1 < len(lines) {
-				c.After(max(15*time.Millisecond, time.Duration(float64(lines[i+1].At-pos)/pl.Speed())))
-			}
-			if line == "" && len(lines) > 0 {
-				line = "♪"
-			}
-		}
-	}
-	if line == "" {
-		line = title
-		if artist != "" {
-			line += " - " + artist
-		}
-	}
-	return
 }
 
 func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
@@ -294,10 +273,10 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
 			if next.Clicked() {
 				pl.Next()
 			}
-			lyric := islandButton(c.Key("island-lyrics"), "切换收起时的歌词", false, n.open)
-			lyric.Children(func() { ui.Text(c, "词").FontSize(17).FontWeight(600).Opacity(1 - .55*b2f(state.hideLyrics)) })
+			lyric := islandButton(c.Key("island-lyrics"), "桌面歌词", false, n.open)
+			lyric.Children(func() { ui.Text(c, "词").FontSize(17).FontWeight(600).Opacity(1 - .55*b2f(!a.settings.DeskLyrics)) })
 			if lyric.Clicked() {
-				state.hideLyrics = !state.hideLyrics
+				n.toggleIslandDeskLyrics(lyric.Bounds())
 			}
 		})
 		ui.Row(c).Margin(12, 0, 0, 0).Height(18).Gap(12).AlignItems(ui.Center).Children(func() {
@@ -313,6 +292,15 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
 			ui.Text(c, islandClock(pl.Duration())).FontSize(12).FontFeatures("tnum").TextColor(white.Alpha(.55))
 		})
 	})
+}
+
+func (n *notch) toggleIslandDeskLyrics(origin ui.Rect) {
+	if n.win != nil {
+		bounds := n.win.ContentBounds()
+		origin.X += float32(bounds.X)
+		origin.Y += float32(bounds.Y)
+	}
+	n.a.toggleDeskLyricsFrom(origin)
 }
 
 func islandButton(c *ui.Context, label string, filled, enabled bool) ui.Element {
