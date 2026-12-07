@@ -25,6 +25,7 @@ type notch struct {
 	winW, winH    float32
 	screenX       float32 // the window's left on the screen
 	screenY       float32
+	nativeReady   bool // the app loop can create the window on demand
 	edgeAlpha     bool // the Windows compositor preserves per-pixel alpha
 	currentPos    *islandPosition
 	returnMove    *islandReturnMove
@@ -73,13 +74,37 @@ func (a *app) initNotch() {
 }
 
 func newNotch(a *app) *notch {
-	n := &notch{a: a, edge: runtime.GOOS == "windows"}
+	n := &notch{a: a, edge: runtime.GOOS == "windows", nativeReady: true}
 	n.measure()
 	n.winW, n.winH = notchOpenW+60, 240
 	if n.edge {
 		n.winW = islandWindowW
 		n.winH = 260
 	}
+	mygo.Screen.OnDisplaysChanged(func() {
+		if n.win == nil {
+			return
+		}
+		n.measure()
+		n.place()
+		if n.edge {
+			n.poll()
+		}
+		pinToTop(n.win.NativeHandle(), float64(n.winW), float64(n.winH))
+	})
+	// The pointer's moves wake the notch: it polls only while one may
+	// soon open or close it, and costs nothing at rest.
+	n.active = true
+	mygo.App.OnDidBecomeActive(func() { n.active = true; n.poll() })
+	mygo.App.OnDidResignActive(func() { n.active = false })
+	if !n.edge || a.settings.Notch {
+		n.createWindow()
+	}
+	return n
+}
+
+func (n *notch) createWindow() {
+	a := n.a
 	n.place()
 	background := ""
 	if n.edge {
@@ -127,22 +152,8 @@ func newNotch(a *app) *notch {
 		}
 		pinToTop(n.win.NativeHandle(), float64(n.winW), float64(n.winH))
 	}
-	mygo.Screen.OnDisplaysChanged(func() {
-		n.measure()
-		n.place()
-		if n.edge {
-			n.poll()
-		}
-		pinToTop(n.win.NativeHandle(), float64(n.winW), float64(n.winH))
-	})
-	// The pointer's moves wake the notch: it polls only while one may
-	// soon open or close it, and costs nothing at rest.
-	n.active = true
-	mygo.App.OnDidBecomeActive(func() { n.active = true; n.poll() })
-	mygo.App.OnDidResignActive(func() { n.active = false })
 	n.watch()
 	n.poll()
-	return n
 }
 
 // watch follows the pointer's moves while the notch shows, turned on or
@@ -196,23 +207,43 @@ func (n *notch) place() {
 	}
 }
 
-// setEnabled shows the notch player, or hides it for good, as the
-// settings say.
-func (n *notch) setEnabled(on bool) {
-	if n.win == nil {
-		return // as in tests
+func (a *app) notchToggleLabel() string {
+	if a.settings.Notch {
+		return "关闭灵动岛"
 	}
+	return "开启灵动岛"
+}
+
+func (a *app) toggleNotch() { a.setNotchEnabled(!a.settings.Notch) }
+
+func (a *app) setNotchEnabled(on bool) {
+	a.settings.Notch = on
+	a.changed()
+}
+
+// setEnabled applies the setting. On Windows, turning it off releases the flyout renderer.
+func (n *notch) setEnabled(on bool) {
 	if n.edge {
 		if on {
-			n.poll()
-		} else {
+			if n.win != nil {
+				n.poll()
+			} else if n.nativeReady {
+				n.createWindow()
+			}
+		} else if n.win != nil {
 			n.closeIslandOutputs()
 			n.open, n.passing, n.dragStart, n.returnMove = false, true, nil, nil
-			n.lastInside, n.hideAt = time.Time{}, time.Time{}
-			n.ignorePointer(true)
-			n.win.Hide()
+			n.lastInside, n.hideAt, n.returnUntil = time.Time{}, time.Time{}, time.Time{}
+			n.watch()
+			n.win.Destroy()
+			n.win = nil
+			n.region = notchOutline{}
+			n.island = islandState{}
 		}
 		return
+	}
+	if n.win == nil {
+		return // as in tests
 	}
 	if on == n.win.IsVisible() {
 		n.win.Invalidate()
@@ -291,9 +322,7 @@ func (n *notch) bye() {
 // keep turns the notch player on, from its greeting.
 func (n *notch) keep() {
 	n.hello = false
-	n.a.settings.Notch = true
-	n.a.settings.save()
-	n.setEnabled(true)
+	n.a.setNotchEnabled(true)
 }
 
 // target returns the size the shape goes to.

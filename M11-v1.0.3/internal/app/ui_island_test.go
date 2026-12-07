@@ -115,7 +115,7 @@ func TestIslandDirectAdjust(t *testing.T) {
 			}
 		}
 	}
-	tt := ui.NewTester(func(c *ui.Context) { n.islandMenuView(c, true, nil) }, 316, 236)
+	tt := ui.NewTester(func(c *ui.Context) { n.islandMenuView(c, true, nil) }, 316, 275)
 	tt.Frame()
 	if err := tt.Click("放大灵动岛"); err != nil {
 		t.Fatal(err)
@@ -147,6 +147,12 @@ func TestIslandDirectAdjust(t *testing.T) {
 		t.Fatalf("default position must be centered at the top, got %v, %v", n.screenX, n.screenY)
 	}
 	saveIslandFrame(t, tt, "settings-menu")
+	if err := tt.Click("关闭灵动岛"); err != nil {
+		t.Fatal(err)
+	}
+	if a.settings.Notch {
+		t.Fatal("the island menu did not turn the island off")
+	}
 }
 
 func TestIslandOutputMenu(t *testing.T) {

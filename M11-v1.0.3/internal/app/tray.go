@@ -124,7 +124,7 @@ func (a *app) trayMenu() *mygo.Menu {
 		}
 	}
 	name := mygo.App.Name()
-	return mygo.NewMenu([]*mygo.MenuItem{
+	items := []*mygo.MenuItem{
 		{Label: "打开" + name, Click: run(a.showMain)},
 		mygo.Separator(),
 		{Label: "播放/暂停", Click: run(func() { a.pl.TogglePlay() })},
@@ -135,10 +135,15 @@ func (a *app) trayMenu() *mygo.Menu {
 		{Label: "桌面歌词 开/关", Click: run(a.toggleDeskLyrics)},
 		{Label: "桌面歌词 锁定/解锁", Click: run(a.toggleDeskLock)},
 		{Label: "迷你窗口", Click: run(a.showMini)},
+	}
+	if runtime.GOOS == "darwin" || a.notch != nil {
+		items = append(items, &mygo.MenuItem{Label: "灵动岛 开/关", Click: run(a.toggleNotch)})
+	}
+	return mygo.NewMenu(append(items,
 		mygo.Separator(),
-		{Label: "设置…", Click: run(front(a.openSettings))},
-		{Label: "检查更新…", Click: run(front(a.checkForUpdates))},
+		&mygo.MenuItem{Label: "设置…", Click: run(front(a.openSettings))},
+		&mygo.MenuItem{Label: "检查更新…", Click: run(front(a.checkForUpdates))},
 		mygo.Separator(),
-		{Label: "退出" + name, Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
-	})
+		&mygo.MenuItem{Label: "退出" + name, Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+	))
 }

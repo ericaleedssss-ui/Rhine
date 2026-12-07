@@ -24,6 +24,9 @@ func init() {
 		a.settings.path = ""
 		go func() {
 			shot := func(name string, w *mygo.Window) {
+				if w == nil {
+					return
+				}
 				png, err := w.CapturePage()
 				if err == nil {
 					os.WriteFile(filepath.Join(dir, name+".png"), png, 0o644)
@@ -216,6 +219,9 @@ func init() {
 			}
 			time.Sleep(5 * time.Second)
 			mygo.RunOnMain(func() {
+				if a.notch == nil || a.notch.win == nil {
+					return
+				}
 				x, y, w, h := windowFrame(a.notch.win.NativeHandle())
 				println("notch frame", int(x), int(y), int(w), int(h))
 			})

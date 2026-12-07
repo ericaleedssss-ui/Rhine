@@ -52,7 +52,7 @@ func (n *notch) showIslandMenu(anchor ui.Rect, settings bool, outputs []audio.Ou
 		height += 9
 	}
 	if settings {
-		height = 188
+		height = 227
 	}
 	height = max(1, min(height, 255, display.WorkArea.Height))
 	spot := islandOutputPosition(anchor, display.WorkArea, height)

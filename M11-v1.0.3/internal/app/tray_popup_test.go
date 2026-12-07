@@ -70,6 +70,7 @@ func TestTrayPopupQuitVisibleWithoutScrolling(t *testing.T) {
 		a := newTestApp()
 		a.settings = defaultSettings()
 		a.pl.Cue([]netease.Track{{ID: 7, Name: "宝船"}})
+		a.notch = &notch{a: a}
 		tt := ui.NewTester(a.trayPopupView, trayPopupWidth, height)
 		tt.Frame()
 		label := "退出" + mygo.App.Name()
@@ -171,6 +172,17 @@ func TestTrayPopupCommands(t *testing.T) {
 	click("解锁桌面歌词")
 	if a.settings.DeskLock {
 		t.Fatal("tray did not unlock desktop lyrics")
+	}
+
+	a.notch = &notch{a: a, edge: true}
+	a.settings.Notch = true
+	click("关闭灵动岛")
+	if a.settings.Notch {
+		t.Fatal("tray did not turn the island off")
+	}
+	click("开启灵动岛")
+	if !a.settings.Notch {
+		t.Fatal("tray did not turn the island back on")
 	}
 
 	// Missing local fixtures keep queue dispatch offline; the current track

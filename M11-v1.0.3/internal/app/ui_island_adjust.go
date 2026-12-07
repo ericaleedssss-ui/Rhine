@@ -140,6 +140,9 @@ func (n *notch) islandAdjustView(c *ui.Context, ink palette) {
 		if menuItemWithPalette(c, ink, iconHome, "恢复默认位置", "").Clicked() {
 			n.resetIslandPosition(time.Now())
 		}
+		if menuItemWithPalette(c, ink, iconX, "关闭灵动岛", "").Clicked() {
+			n.a.setNotchEnabled(false)
+		}
 		ui.Box(c).Height(.5).Background(ink.hairline)
 		ui.Text(c, "右键拖动 · 中键归位").FontSize(11).TextColor(ink.muted)
 		ui.Text(c, "Shift + 右键拖动可保存常驻位置").FontSize(11).TextColor(ink.muted)

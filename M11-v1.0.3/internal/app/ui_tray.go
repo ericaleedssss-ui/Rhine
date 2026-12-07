@@ -9,7 +9,7 @@ import (
 
 const (
 	trayPopupWidth  = 288 // 240 DIP menu, with room for its transparent shadow
-	trayPopupHeight = 444 // fits the transport and all command rows
+	trayPopupHeight = 481 // fits the transport and all command rows
 	trayPopupMargin = 24
 	// trayPopupGap is between the icon and the card, not the window: the
 	// window's transparent margin reaches over it.
@@ -237,7 +237,7 @@ func (a *app) trayCommands() [][]trayCommand {
 	front := func(fn func()) func() {
 		return func() { mygo.App.Focus(); fn() }
 	}
-	return [][]trayCommand{
+	groups := [][]trayCommand{
 		{{icon: iconHome, label: "打开" + name, run: a.showMain}},
 		{
 			{icon: heart, label: likeLabel, disabled: tr == nil || heartless(tr), run: a.likeCurrent},
@@ -253,6 +253,10 @@ func (a *app) trayCommands() [][]trayCommand {
 			{icon: iconSignOut, label: "退出" + name, run: mygo.App.Quit},
 		},
 	}
+	if a.notch != nil {
+		groups[2] = append(groups[2], trayCommand{icon: iconMiniWin, label: a.notchToggleLabel(), run: a.toggleNotch})
+	}
+	return groups
 }
 
 func trayCardColors(dark bool) (background, border ui.Color) {
