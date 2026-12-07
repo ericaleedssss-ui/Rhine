@@ -15,6 +15,51 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
+// The top edge opens the Windows panel after a dwell and leaving closes it.
+func TestNotchWindowsEdgeHover(t *testing.T) {
+	a := newTestApp()
+	a.settings.Notch = true
+	a.pl.Cue([]netease.Track{{ID: 7, Name: "Song", Duration: 200000}})
+	n := &notch{a: a, edge: true, w0: 200, h0: 32, winW: notchOpenW + 60, screenX: 600, screenY: 40}
+	now := time.Unix(100, 0)
+	for _, pt := range []mygo.Point{{X: 864, Y: 20}, {X: 864, Y: -1}, {X: 700, Y: 0}} {
+		if inside, _ := n.updatePointer(pt, now); inside || n.open {
+			t.Fatalf("point outside the activation edge was accepted: %+v", pt)
+		}
+	}
+	edge := mygo.Point{X: 864, Y: 0}
+	for i := range 10 {
+		n.updatePointer(edge, now.Add(time.Duration(i)*30*time.Millisecond))
+		if n.open {
+			t.Fatal("the panel opened before the hover delay")
+		}
+	}
+	if _, changed := n.updatePointer(edge, now.Add(300*time.Millisecond)); !changed || !n.open {
+		t.Fatal("hovering at the center did not open the panel")
+	}
+	if inside, _ := n.updatePointer(mygo.Point{X: 864, Y: 20}, now.Add(350*time.Millisecond)); !inside {
+		t.Fatal("a top taskbar broke the path into the panel")
+	}
+	n.updatePointer(mygo.Point{X: 900, Y: 160}, now.Add(430*time.Millisecond))
+	outside := mygo.Point{X: 300, Y: 500}
+	n.scrub.held = true
+	n.updatePointer(outside, now.Add(time.Second))
+	if !n.open {
+		t.Fatal("dragging the progress bar closed the panel")
+	}
+	n.scrub.held = false
+	n.updatePointer(outside, now.Add(1200*time.Millisecond))
+	if !n.open {
+		t.Fatal("the panel closed before the pointer leave delay")
+	}
+	if _, changed := n.updatePointer(outside, now.Add(1350*time.Millisecond)); !changed || n.open {
+		t.Fatal("the panel stayed open after the pointer left")
+	}
+	if w, h := n.target(); w != 0 || h != 0 {
+		t.Fatalf("the panel stayed visible with pinning disabled: %v × %v", w, h)
+	}
+}
+
 // The notch, turned off, shows itself as the first song plays, and only
 // then; its button keeps it on.
 func TestNotchGreetsOnce(t *testing.T) {

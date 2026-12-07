@@ -589,9 +589,7 @@ func Run() error {
 		a.boot()
 		a.applyGlobalKeys()
 		a.startAutomation()
-		// The notch player is macOS's, over its menu bar: elsewhere it would
-		// hang at the top of the screen as a black box.
-		if runtime.GOOS == "darwin" {
+		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 			a.notch = newNotch(a)
 		}
 		// From the menu bar alone, the Dock icon shows while the window

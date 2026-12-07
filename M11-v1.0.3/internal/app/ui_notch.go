@@ -25,6 +25,9 @@ type notch struct {
 	winW, winH float32
 	screenX    float32 // the window's left on the screen
 	screenY    float32
+	edge       bool    // Windows opens a standalone panel from the top edge
+	triggerY   float32 // physical edge, above the work area with a top taskbar
+	hideAt     time.Time
 
 	open       bool // the pointer is over it: it shows the player
 	hello      bool // it shows itself, turned off, with a way to keep it
@@ -47,7 +50,7 @@ const (
 )
 
 func newNotch(a *app) *notch {
-	n := &notch{a: a}
+	n := &notch{a: a, edge: runtime.GOOS == "windows"}
 	n.measure()
 	n.winW, n.winH = notchOpenW+60, 240
 	n.place()
@@ -74,13 +77,16 @@ func newNotch(a *app) *notch {
 	raiseAboveMenuBar(n.win.NativeHandle())
 	n.win.SetIgnoreMouseEvents(true)
 	n.passing = true
-	if a.settings.Notch {
+	if a.settings.Notch && (!n.edge || a.settings.NotchVirtual) {
 		n.win.ShowInactive()
 		pinToTop(n.win.NativeHandle(), float64(n.winW), float64(n.winH))
 	}
 	mygo.Screen.OnDisplaysChanged(func() {
 		n.measure()
 		n.place()
+		if n.edge {
+			n.poll()
+		}
 		pinToTop(n.win.NativeHandle(), float64(n.winW), float64(n.winH))
 	})
 	// The pointer's moves wake the notch: it polls only while one may
@@ -127,6 +133,13 @@ func (n *notch) place() {
 	d := mygo.Screen.PrimaryDisplay()
 	n.screenX = float32(d.Bounds.X) + (float32(d.Bounds.Width)-n.winW)/2
 	n.screenY = float32(d.Bounds.Y)
+	n.triggerY = n.screenY
+	if n.edge {
+		n.screenY = max(n.screenY, float32(d.WorkArea.Y))
+		if n.win != nil {
+			(floatSpot{x: int(n.screenX), y: int(n.screenY), display: d}).apply(n.win)
+		}
+	}
 }
 
 // setEnabled shows the notch player, or hides it for good, as the
@@ -134,6 +147,17 @@ func (n *notch) place() {
 func (n *notch) setEnabled(on bool) {
 	if n.win == nil {
 		return // as in tests
+	}
+	if n.edge {
+		if on {
+			n.poll()
+		} else {
+			n.open, n.passing = false, true
+			n.lastInside, n.hideAt = time.Time{}, time.Time{}
+			n.win.SetIgnoreMouseEvents(true)
+			n.win.Hide()
+		}
+		return
 	}
 	if on == n.win.IsVisible() {
 		n.win.Invalidate()
@@ -247,23 +271,61 @@ var cursorPoint = func() mygo.Point { return mygo.Screen.CursorScreenPoint() }
 // poll follows the pointer, which the window cannot always see: it lets
 // clicks through where it draws nothing, and opens while over it.
 func (n *notch) poll() {
-	if !n.a.settings.Notch && !n.hello {
+	if n.a.quitting || !n.a.settings.Notch && !n.hello {
 		return
 	}
-	pt := cursorPoint()
+	now := time.Now()
+	inside, changed := n.updatePointer(cursorPoint(), now)
+	pass := !inside || n.edge && !n.open && !n.a.settings.NotchVirtual
+	if n.win == nil {
+		n.passing = pass
+		return // as in tests
+	}
+	if pass != n.passing {
+		n.passing = pass
+		n.win.SetIgnoreMouseEvents(pass)
+	}
+	if n.edge {
+		if changed && !n.open {
+			n.hideAt = now.Add(550 * time.Millisecond)
+		}
+		visible := n.open || n.a.settings.NotchVirtual || now.Before(n.hideAt)
+		if visible && !n.win.IsVisible() {
+			n.win.ShowInactive()
+		} else if !visible && n.win.IsVisible() {
+			n.win.Hide()
+		}
+	}
+	if changed {
+		n.win.Invalidate()
+	}
+	n.pollAgain(inside)
+}
+
+func (n *notch) updatePointer(pt mygo.Point, now time.Time) (inside, changed bool) {
 	w, h := n.target()
 	x := n.screenX + (n.winW-w)/2
 	px, py := float32(pt.X), float32(pt.Y)
 	slack := float32(6)
-	inside := px >= x-slack && px <= x+w+slack && py >= n.screenY-slack && py <= n.screenY+h+slack
+	inside = px >= x-slack && px <= x+w+slack && py >= n.screenY-slack && py <= n.screenY+h+slack
 	if !n.real && !n.a.settings.NotchVirtual && !n.open && !n.hello {
 		// Without a notch, the pointer pressed against the top edge of
 		// the screen, about its middle, opens it.
 		cx := n.screenX + n.winW/2
 		inside = px >= cx-n.w0/2 && px <= cx+n.w0/2 && py <= n.screenY+1
 	}
-	now := time.Now()
-	changed := false
+	if n.edge {
+		cx := n.screenX + n.winW/2
+		center := px >= cx-n.w0/2 && px <= cx+n.w0/2
+		edge := center && py >= n.triggerY && py <= n.triggerY+3
+		if !n.open && !n.a.settings.NotchVirtual {
+			inside = edge
+		} else {
+			// Keep the panel open while the pointer crosses a top taskbar
+			// into the panel, or drags the progress bar beyond its bounds.
+			inside = inside || center && py >= n.triggerY && py <= n.screenY || n.open && n.scrub.held
+		}
+	}
 	if inside {
 		if n.lastInside.IsZero() || now.Sub(n.lastInside) > 100*time.Millisecond {
 			n.enteredAt = now
@@ -278,19 +340,7 @@ func (n *notch) poll() {
 	} else if n.open && now.Sub(n.lastInside) > 300*time.Millisecond {
 		n.open, changed = false, true
 	}
-	pass := !inside
-	if n.win == nil {
-		n.passing = pass
-		return // as in tests
-	}
-	if pass != n.passing {
-		n.passing = pass
-		n.win.SetIgnoreMouseEvents(pass)
-	}
-	if changed {
-		n.win.Invalidate()
-	}
-	n.pollAgain(inside)
+	return inside, changed
 }
 
 // pollAgain polls again soon while the pointer is over the notch or it is
@@ -368,7 +418,11 @@ func (n *notch) view(c *ui.Context) {
 		if open > 0.05 {
 			p.Shadow(ui.Rect{X: r.X + cx - w/2, Y: r.Y + h - 40, W: w, H: 40}, foot, 0, 14, 30, -6, ui.RGBA(0, 0, 0, 0.45*open))
 		}
-		p.FillPath(path, ui.RGB(0, 0, 0))
+		fill := ui.RGB(0, 0, 0)
+		if n.edge {
+			fill = ui.Hex("#16171c")
+		}
+		p.FillPath(path, fill)
 	})
 	stage.Children(func() {
 		body := ui.Box(c).Absolute().Top(0).Left(cx-w/2).Size(w, h).Radius(0, 0, foot, foot).Clip().TextColor(white)
