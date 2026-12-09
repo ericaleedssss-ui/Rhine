@@ -41,6 +41,10 @@ func islandTransportButton(i int) ui.Rect {
 		Y: islandControlY, W: islandControl, H: islandControl}
 }
 
+// Keep the familiar 词 mark, but center its drawn outline rather than a
+// font's line box. The hover circle and flight geometry stay on the button.
+var cinemaLyricsMark = strokeIcon(`<path d="m4 3.5 3.2 2.8 M2.5 9.5h4v11l3.2-2.6 M10 3.8h11.3v14.9q0 2-2 2H17 M10.5 8h7.8"/><rect x="11" y="11.4" width="6.1" height="5.4" rx=".5"/>`)
+
 type islandCinemaKey struct {
 	trackID     int64
 	cover       *ui.Bitmap
@@ -354,7 +358,9 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui
 		}
 	})
 	lyric := button(cinemaLyricButton, "island-lyrics", "桌面歌词", enabled)
-	lyric.Children(func() { ui.Text(c, "词").FontSize(17).FontWeight(600).Opacity(1 - .42*b2f(!a.settings.DeskLyrics)) })
+	lyric.Children(func() {
+		ui.Icon(c, cinemaLyricsMark).Size(20, 20).TextColor(ink.text.Alpha(1 - .42*b2f(!a.settings.DeskLyrics)))
+	})
 	if lyric.Clicked() {
 		n.toggleIslandDeskLyrics(lyric.Bounds())
 	}

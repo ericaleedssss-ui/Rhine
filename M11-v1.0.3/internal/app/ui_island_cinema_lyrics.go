@@ -17,16 +17,31 @@ type islandCinemaLyrics struct {
 	prev, next, title, artist cinemaText
 }
 
+// All anchors are relative to the lyric stage, not to the total height of
+// its contents. A translation coming or going must not move the sung line.
+const (
+	cinemaSungCenter = cinemaStageH/2 - 6
+	cinemaSungHeight = 28
+	cinemaCueHeight  = 18
+	cinemaSungTrack  = -.15
+	cinemaCueTrack   = .15
+)
+
 type cinemaText struct {
-	text   string
-	font   ui.Font
-	layout *ui.TextLayout
+	text    string
+	font    ui.Font
+	spacing float32
+	layout  *ui.TextLayout
 }
 
-func (s *cinemaText) shape(text string, font ui.Font) *ui.TextLayout {
-	if s.layout == nil || s.text != text || s.font.Family != font.Family || s.font.Size != font.Size || s.font.Weight != font.Weight {
-		s.layout = ui.ShapeText(strings.Join(strings.Fields(text), " "), font, 0)
-		s.text, s.font = text, font
+func shapeCinemaText(text string, font ui.Font, spacing float32) *ui.TextLayout {
+	return ui.ShapeRichText([]ui.Span{{Text: strings.Join(strings.Fields(text), " "), LetterSpacing: spacing}}, font, 0)
+}
+
+func (s *cinemaText) shape(text string, font ui.Font, spacing float32) *ui.TextLayout {
+	if s.layout == nil || s.text != text || s.font != font || s.spacing != spacing {
+		s.layout = shapeCinemaText(text, font, spacing)
+		s.text, s.font, s.spacing = text, font, spacing
 	}
 	return s.layout
 }
@@ -34,8 +49,12 @@ func (s *cinemaText) shape(text string, font ui.Font) *ui.TextLayout {
 func (n *notch) islandCinemaLyricView(c *ui.Context, title, artist string, ink palette) {
 	a, state := n.a, &n.island.cinemaLyrics
 	pl := a.pl
-	family := a.fontFamily()
-	font := func(size float32, weight int) ui.Font { return ui.Font{Family: family, Size: size, Weight: weight} }
+	// Keep Now Playing's font choice (including its optional lyrics override),
+	// but give the compact stage its own sizes and tracking.
+	family := a.lyricFamily()
+	mainFont := ui.Font{Family: family, Size: 17, Weight: 600, LineHeight: 1.25}
+	translationFont := ui.Font{Family: family, Size: 12.5, Weight: 400, LineHeight: 1.3}
+	cueFont := ui.Font{Family: family, Size: 11.5, Weight: 400, LineHeight: 1.3}
 	moving := pl.Playing() && pl.Ready()
 	pos := a.lyricNowOn(&state.clock, c.Now(), pl)
 	lines, _ := a.shownLyrics()
@@ -62,13 +81,18 @@ func (n *notch) islandCinemaLyricView(c *ui.Context, title, artist string, ink p
 			c.After(max(12*time.Millisecond, time.Duration(float64(lines[i+1].At-pos)/pl.Speed())))
 		}
 	}
-	const width = cinemaStageW
-	stage := ui.Column(c).Fill().Justify(ui.Center)
+	stage := ui.Box(c).Fill()
 	stage.Children(func() {
 		if strings.TrimSpace(line.Text) == "" {
-			cinemaLyricRow(c.Key("title"), width, 25, state.title.shape(title, font(16.5, 700)), ink.text.Alpha(.91), nil, nil)
+			center := float32(cinemaStageH / 2.)
 			if artist != "" {
-				cinemaLyricRow(c.Key("artist"), width, 18, state.artist.shape(artist, font(12, 400)), ink.text.Alpha(.68), nil, nil)
+				center -= 10
+			}
+			font := ui.Font{Family: a.fontFamily(), Size: 17, Weight: 600}
+			cinemaLyricRow(c.Key("title"), center, cinemaSungHeight, state.title.shape(title, font, cinemaSungTrack), ink.text.Alpha(.91), nil, nil)
+			if artist != "" {
+				font.Size, font.Weight = 12.5, 400
+				cinemaLyricRow(c.Key("artist"), center+24, cinemaCueHeight, state.artist.shape(artist, font, cinemaCueTrack), ink.text.Alpha(.68), nil, nil)
 			}
 			return
 		}
@@ -79,16 +103,14 @@ func (n *notch) islandCinemaLyricView(c *ui.Context, title, artist string, ink p
 			if len(words) == 0 {
 				words = []lyrics.Word{{Text: strings.Join(strings.Fields(line.Text), " ")}}
 			}
-			*curr = islandLyricLine{line: line, family: family, original: layoutSweep(words, font(16.5, 700), 0, 0, false)}
+			*curr = islandLyricLine{line: line, family: family, original: layoutSweep(words, mainFont, 0, cinemaSungTrack, false)}
 			if tr := strings.Join(strings.Fields(line.Translation), " "); tr != "" {
-				curr.translation = ui.ShapeText(tr, font(12, 400), 0)
+				curr.translation = shapeCinemaText(tr, translationFont, cinemaCueTrack)
 			}
 		}
 		main := *curr // immutable snapshot for paint-only VSync frames
 		if prev != "" {
-			cinemaLyricRow(c.Key("prev"), width, 18, state.prev.shape(prev, font(12, 500)), ink.text.Alpha(.34), nil, nil)
-		} else {
-			ui.Box(c.Key("prev-empty")).Height(18)
+			cinemaLyricRow(c.Key("prev"), cinemaSungCenter-26, cinemaCueHeight, state.prev.shape(prev, cueFont, cinemaCueTrack), ink.text.Alpha(.43), nil, nil)
 		}
 		var sample struct {
 			frame     time.Time
@@ -106,7 +128,7 @@ func (n *notch) islandCinemaLyricView(c *ui.Context, title, artist string, ink p
 			}
 			return sample.x
 		}
-		cinemaLyricRow(c.Key("current"), width, 24, main.original.layout, ink.text.Alpha(.95),
+		cinemaLyricRow(c.Key("current"), cinemaSungCenter, cinemaSungHeight, main.original.layout, ink.text.Alpha(.96),
 			sungX,
 			func(p *ui.Painter, pt ui.Point) {
 				words := main.line.Words
@@ -115,7 +137,7 @@ func (n *notch) islandCinemaLyricView(c *ui.Context, title, artist string, ink p
 					return
 				}
 				word, fraction := sample.word, sample.fraction
-				paintSweep(p, main.original, pt, sample.row, sample.x, sweepPaint{dim: ink.text.Alpha(.53), bright: ink.text, feather: 1.2})
+				paintSweep(p, main.original, pt, sample.row, sample.x, sweepPaint{dim: ink.text.Alpha(.59), bright: ink.text, feather: 1.2})
 				if moving {
 					if word >= 0 && fraction < 1 {
 						p.AnimationFrame()
@@ -124,27 +146,27 @@ func (n *notch) islandCinemaLyricView(c *ui.Context, title, artist string, ink p
 					}
 				}
 			})
+		nextCenter := float32(cinemaSungCenter + 26)
 		if main.translation != nil {
 			tw, _ := main.translation.Size()
-			cinemaLyricRow(c.Key("translation"), width, 17, main.translation, ink.text.Alpha(.72), func(p *ui.Painter) float32 {
+			cinemaLyricRow(c.Key("translation"), cinemaSungCenter+23, cinemaCueHeight, main.translation, ink.text.Alpha(.77), func(p *ui.Painter) float32 {
 				return tw * clamp01(sungX(p)/max(1, main.original.w))
 			}, nil)
+			nextCenter = cinemaSungCenter + 43
 		}
 		if next != "" {
-			cinemaLyricRow(c.Key("next"), width, 18, state.next.shape(next, font(12, 500)), ink.text.Alpha(.34), nil, nil)
-		} else {
-			ui.Box(c.Key("next-empty")).Height(18)
+			cinemaLyricRow(c.Key("next"), nextCenter, cinemaCueHeight, state.next.shape(next, cueFont, cinemaCueTrack), ink.text.Alpha(.43), nil, nil)
 		}
 	})
 }
 
 // The effect is only installed for a line that can overflow. Its direction is
 // evaluated in the same paint as glyph placement, including paint-only frames.
-func cinemaLyricRow(c *ui.Context, width, height float32, layout *ui.TextLayout, color ui.Color, sung func(*ui.Painter) float32, draw func(*ui.Painter, ui.Point)) {
+func cinemaLyricRow(c *ui.Context, center, height float32, layout *ui.TextLayout, color ui.Color, sung func(*ui.Painter) float32, draw func(*ui.Painter, ui.Point)) {
 	w, h := layout.Size()
-	box := ui.Box(c).Size(width, height)
+	box := ui.Box(c).Absolute().Left(0).Top(center-height/2).Size(cinemaStageW, height)
 	fade := new(islandEdgeFade)
-	if w > width+.5 {
+	if w > cinemaStageW+.5 {
 		box.Clip().Effect(fade)
 	}
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
