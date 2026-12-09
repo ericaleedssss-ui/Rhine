@@ -24,6 +24,7 @@ import (
 // derives from it: its color, and a blurred copy to fill a backdrop.
 type artwork struct {
 	bmp      *ui.Bitmap
+	source   []byte // same immutable encoded bytes as bmp; worker inputs for panorama
 	sticker  *stickerAnimation
 	backdrop *ui.Bitmap
 	light    float32  // mean cover luminance for light page backgrounds
@@ -262,11 +263,12 @@ func decodeFetchedArt(b []byte, url string, backdrop, sticker, animate bool) (*a
 	if _, n := netease.LocalSize(url); n > 0 {
 		b = thumbnail(b, n)
 	}
-	bmp, img, err := decodeArt(b)
+	source := stripPNGAlphaTransparency(stillCover(b))
+	bmp, img, err := ui.DecodeBitmapWithImage(source)
 	if err != nil {
 		return nil, err
 	}
-	a := &artwork{bmp: bmp, tint: dominantColor(img), size: len(b)}
+	a := &artwork{bmp: bmp, source: source, tint: dominantColor(img), size: len(source)}
 	if backdrop {
 		blurred := blurImage(img)
 		a.backdrop = ui.NewBitmap(blurred)

@@ -414,12 +414,7 @@ func (n *notch) deskReturnTarget() ui.Rect {
 	n.place()
 	n.poll()
 	n.win.Invalidate()
-	z := n.islandZoom()
-	// The rightmost 40-DIP control on the expanded island's transport row.
-	button := ui.Rect{
-		X: (n.winW/z+islandOpenW)/2 - islandPadX - islandTransportInset - islandControl,
-		Y: islandControlY,
-		W: islandControl, H: islandControl,
-	}
+	button := islandTransportButton(4)
+	button.X += (n.winW/n.islandZoom() - islandOpenW) / 2
 	return n.islandScreenRect(button, n.screenX, n.screenY)
 }

@@ -12,7 +12,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
 )
 
 // Repeatedly handing the HWND to Explorer must not shrink or clip the capsule or the expanded panel.
@@ -20,18 +19,20 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 	if os.Getenv("RHINE_ISLAND_NATIVE") != "1" {
 		t.Skip("requires an interactive Windows desktop")
 	}
+	art, photo := loadCinemaQA(t)
 	result := make(chan error, 1)
 	mygo.RunOnMain(func() {
 		a := newTestApp()
 		a.settings.Notch, a.settings.NotchVirtual = true, true
 		a.settings.NotchScale = 1.4
 		a.opaqueGlass = true // keep captured edge pixels independent of the wallpaper
-		a.pl.Cue([]netease.Track{{ID: 1, Name: "Rhine Taskbar Dock", Artists: []netease.Artist{{Name: "Native QA"}}}})
+		seedCinemaQA(a, art)
 		original := cursorPoint
 		point := mygo.Point{}
 		cursorPoint = func() mygo.Point { return point }
 		a.initNotch()
 		n := a.notch
+		presetCinemaQABitmap(n, art, photo, true)
 		finish := func(err error) {
 			a.quitting = true
 			cursorPoint = original
@@ -216,6 +217,17 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 								finish(err)
 								return
 							}
+							if i == 0 && os.Getenv("RHINE_ISLAND_FRAMES") != "" {
+								img, panel, err := nativeCinemaCapture(n, z)
+								if err == nil {
+									err = saveNativeCinemaFrame(img, panel, "native-cinema-taskbar-140")
+								}
+								if err != nil {
+									finish(err)
+									return
+								}
+							}
+
 							point = mygo.Point{X: -10000, Y: -10000}
 							// Skip the hover grace period but use the real close path.
 							n.lastInside = time.Now().Add(-time.Second)

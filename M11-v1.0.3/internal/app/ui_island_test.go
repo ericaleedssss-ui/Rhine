@@ -3,7 +3,6 @@ package app
 import (
 	"encoding/json"
 	"image"
-	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -50,6 +49,12 @@ func TestIslandClickAndSeek(t *testing.T) {
 	tt.ClickAt(r.X+r.W*.5, r.Y+r.H*.5)
 	if pos := a.pl.Position(); pos < 190*time.Second || pos > 205*time.Second {
 		t.Fatalf("click at halfway sought to %v", pos)
+	}
+	button, ok := tt.Find("桌面歌词")
+	want := islandTransportButton(4)
+	want.X += (islandWindowW - islandOpenW) / 2
+	if !ok || button != want {
+		t.Fatalf("actual lyrics control is %v; return-flight geometry is %v", button, want)
 	}
 	if err := tt.Click("桌面歌词"); err != nil {
 		t.Fatal(err)
@@ -218,13 +223,8 @@ func TestIslandVisualGallery(t *testing.T) {
 	a.settings = defaultSettings()
 	a.settings.Notch, a.settings.NotchVirtual, a.settings.NotchActivity = true, true, true
 	a.settings.GlassClear, a.settings.GlassBend = .62, .55
-	a.pl.Cue([]netease.Track{{ID: 9, Name: "阁楼上的广广", Artists: []netease.Artist{{Name: "张醒婵"}}, Album: netease.Album{PicURL: "https://rhine.local/cover.jpg"}, Duration: 213000}})
-	a.pl.SetLyrics([]lyrics.Line{{Text: "黄昏停在屋檐与云层相交的地方", Translation: "Dusk pauses where the eaves meet the clouds", Words: []lyrics.Word{
-		{Text: "黄昏停在", Start: 0, End: 80 * time.Second},
-		{Text: "屋檐与云层", Start: 80 * time.Second, End: 140 * time.Second},
-		{Text: "相交的地方", Start: 140 * time.Second, End: 213 * time.Second},
-	}}})
-	a.pl.Seek(118 * time.Second)
+	art, photo := loadCinemaQA(t)
+	seedCinemaQA(a, art)
 	n := &notch{a: a, edge: true, edgeAlpha: true, winW: islandWindowW, winH: islandWindowH}
 	n.outputDevices = []audio.Output{{ID: "hp", Name: "AirPods Max (立体声)"}, {ID: "dac", Name: "Topping DX3 Pro+"}}
 	// Paint a vivid desktop backdrop behind the composed glass card to verify true translucency.
@@ -260,15 +260,6 @@ func TestIslandVisualGallery(t *testing.T) {
 		tt.Frame()
 		saveIslandFrame(t, tt, name)
 	}
-	// Seed a warm cover gradient in art cache for realistic album tint & cover.
-	img := image.NewNRGBA(image.Rect(0, 0, 64, 64))
-	for y := range 64 {
-		for x := range 64 {
-			img.SetNRGBA(x, y, color.NRGBA{R: uint8(190 + x), G: uint8(110 + y), B: uint8(95 + (x+y)/2), A: 255})
-		}
-	}
-	a.art.art[netease.Sized("https://rhine.local/cover.jpg", 200)] = &artwork{bmp: ui.NewBitmap(img), tint: ui.RGB(232, 134, 96)}
-
 	// Compact dark & light glass.
 	a.settings.NotchLightGlass = false
 	n.open, n.sheet = false, islandNoSheet
@@ -279,9 +270,11 @@ func TestIslandVisualGallery(t *testing.T) {
 	// Expanded dark & light glass at 55% progress.
 	n.open = true
 	a.settings.NotchLightGlass = false
-	render("gallery-expanded-dark", islandWindowW, 250, false)
+	presetCinemaQABitmap(n, art, photo, true)
+	render("gallery-expanded-dark", islandWindowW, 262, false)
 	a.settings.NotchLightGlass = true
-	render("gallery-expanded-light", islandWindowW, 250, true)
+	presetCinemaQABitmap(n, art, photo, false)
+	render("gallery-expanded-light", islandWindowW, 262, true)
 
 	// Settings dark & light glass.
 	n.sheet = islandSettingsSheet

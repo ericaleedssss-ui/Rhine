@@ -1,0 +1,308 @@
+package app
+
+import (
+	"image"
+	"image/color"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	xdraw "golang.org/x/image/draw"
+
+	"netease-music-mygo/internal/netease"
+)
+
+const (
+	cinemaPadX         = 18
+	cinemaPadTop       = 12
+	cinemaPadBottom    = 11
+	cinemaTopH         = 34
+	cinemaLyricInset   = 174
+	cinemaStaveH       = 26
+	cinemaStaveY       = islandControlY - 2 - cinemaStaveH
+	cinemaControlPitch = 76
+	islandControlY     = islandOpenH - cinemaPadBottom - islandControl
+	cinemaCoverSize    = 800
+	cinemaRasterW      = 768
+	cinemaRasterH      = 319
+)
+
+// Card-relative geometry, shared by the actual controls and the lyrics return flight.
+func islandTransportButton(i int) ui.Rect {
+	return ui.Rect{X: (islandOpenW-islandControl)/2 + float32(i-2)*cinemaControlPitch,
+		Y: islandControlY, W: islandControl, H: islandControl}
+}
+
+type islandCinemaKey struct {
+	trackID int64
+	cover   *ui.Bitmap
+	dark    bool
+}
+
+type islandCinemaCache struct {
+	want, ready islandCinemaKey
+	bitmap      *ui.Bitmap
+	busy        bool
+}
+
+func (n *notch) islandPanorama(tr *netease.Track, dark, prepare bool) *ui.Bitmap {
+	s := &n.island.cinema
+	key := islandCinemaKey{dark: dark}
+	if tr != nil {
+		key.trackID = tr.ID
+		url := netease.Sized(tr.Album.PicURL, cinemaCoverSize)
+		var art *artwork
+		if prepare {
+			art = n.a.art.get(url, false)
+		} else {
+			art = n.a.art.peek(url)
+		}
+		if art != nil {
+			key.cover = art.bmp
+			s.want = key
+			if s.ready == key {
+				return s.bitmap
+			}
+			if prepare && key.cover != nil && len(art.source) > 0 && !s.busy {
+				source := art.source
+				s.busy = true
+				go func() {
+					var frame *ui.Bitmap
+					if img, err := decodeImage(source); err == nil {
+						frame = ui.NewBitmap(composeIslandPanorama(img, dark))
+					}
+					n.a.post(func() {
+						s.busy = false
+						if s.want == key {
+							s.ready, s.bitmap = key, frame
+						}
+					})
+				}()
+			}
+			return nil
+		}
+	}
+	s.want = key
+	return nil
+}
+
+// Cover crop with the prototype's 24% / 46% focus. Build the frost at a
+// quarter linear resolution, then blend it once into the sharp panorama.
+func composeIslandPanorama(img image.Image, dark bool) *image.RGBA {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w*cinemaRasterH > h*cinemaRasterW {
+		crop := max(1, h*cinemaRasterW/cinemaRasterH)
+		b.Min.X += int(math.Round(float64(w-crop) * .24))
+		b.Max.X = b.Min.X + crop
+	} else {
+		crop := max(1, w*cinemaRasterH/cinemaRasterW)
+		b.Min.Y += int(math.Round(float64(h-crop) * .46))
+		b.Max.Y = b.Min.Y + crop
+	}
+	sharp := image.NewRGBA(image.Rect(0, 0, cinemaRasterW, cinemaRasterH))
+	// Underlay makes transparent album artwork read as glass, not black holes.
+	base, bottom := color.RGBA{10, 12, 16, 255}, color.RGBA{8, 10, 14, 255}
+	if !dark {
+		base, bottom = color.RGBA{248, 249, 253, 255}, color.RGBA{248, 250, 253, 255}
+	}
+	xdraw.Draw(sharp, sharp.Bounds(), image.NewUniform(base), image.Point{}, xdraw.Src)
+	xdraw.BiLinear.Scale(sharp, sharp.Bounds(), img, b, xdraw.Over, nil)
+	frost := image.NewRGBA(image.Rect(0, 0, cinemaRasterW/4, cinemaRasterH/4))
+	xdraw.BiLinear.Scale(frost, frost.Bounds(), sharp, sharp.Bounds(), xdraw.Src, nil)
+	scratch := image.NewRGBA(frost.Bounds())
+	for range 3 {
+		cinemaBlurPass(scratch, frost, 8, true)
+		cinemaBlurPass(frost, scratch, 8, false)
+	}
+	soft := image.NewRGBA(sharp.Bounds())
+	xdraw.BiLinear.Scale(soft, soft.Bounds(), frost, frost.Bounds(), xdraw.Src, nil)
+	var mask, tone [cinemaRasterW]float32
+	for x := range cinemaRasterW {
+		u := float32(x) / (cinemaRasterW - 1)
+		mask[x] = islandDockSmooth((u - .30) / .27)
+		if dark {
+			tone[x] = lerp(.76, .84, clamp01((u-.56)/.44))
+		} else {
+			tone[x] = lerp(.90, .94, clamp01((u-.54)/.46))
+		}
+	}
+	shade, foot := [3]uint8{base.R, base.G, base.B}, [3]uint8{bottom.R, bottom.G, bottom.B}
+	for y := range cinemaRasterH {
+		v := float32(y) / (cinemaRasterH - 1)
+		scrim := lerp(.14, .08, clamp01(v/.48)) + .66*islandDockSmooth((v-.48)/.52)
+		if !dark {
+			scrim = lerp(.06, .12, clamp01(v/.48)) + .76*islandDockSmooth((v-.48)/.52)
+		}
+		for x := range cinemaRasterW {
+			i := y*sharp.Stride + x*4
+			r, g, b := float32(soft.Pix[i]), float32(soft.Pix[i+1]), float32(soft.Pix[i+2])
+			luma := .2126*r + .7152*g + .0722*b
+			haze := [3]float32{r, g, b}
+			for c := range 3 {
+				saturated := min(255, max(0, luma+1.45*(haze[c]-luma)))
+				glass := lerp(saturated, float32(shade[c]), tone[x])
+				sharp.Pix[i+c] = uint8(lerp(lerp(float32(sharp.Pix[i+c]), glass, mask[x]), float32(foot[c]), scrim) + .5)
+			}
+		}
+	}
+	return sharp
+}
+
+func cinemaBlurPass(dst, src *image.RGBA, radius int, horizontal bool) {
+	count, lines, step, pitch := src.Rect.Dy(), src.Rect.Dx(), src.Stride, 4
+	if horizontal {
+		count, lines, step, pitch = lines, count, pitch, step
+	}
+	span := 2*radius + 1
+	for line := range lines {
+		start := line * pitch
+		at := func(i int) []byte { return src.Pix[start+min(count-1, max(0, i))*step:] }
+		var sums [3]int
+		for k := -radius; k <= radius; k++ {
+			p := at(k)
+			for c := range sums {
+				sums[c] += int(p[c])
+			}
+		}
+		for i := range count {
+			p := dst.Pix[start+i*step:]
+			in, out := at(i+radius+1), at(i-radius)
+			for c := range sums {
+				p[c] = uint8((sums[c] + radius) / span)
+				sums[c] += int(in[c]) - int(out[c])
+			}
+			p[3] = 255
+		}
+	}
+}
+
+func paintIslandPanorama(p *ui.Painter, r ui.Rect, pano *ui.Bitmap, dark bool, bend, photoAlpha float32) {
+	if pano == nil || photoAlpha < 1 {
+		base := ui.Hex("#101217")
+		if !dark {
+			base = ui.Hex("#f4f6fb")
+		}
+		p.Fill(r, base, 0)
+	}
+	if pano != nil && photoAlpha > 0 {
+		p.ImageRegion(pano, ui.Rect{}, r, ui.ImageOptions{Tint: white.Alpha(photoAlpha)})
+	}
+	inset := .65 / p.Scale()
+	rim := islandGlassPath(p, ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}, islandOpenR-inset)
+	top, bottom := white.Alpha(.52), white.Alpha(.16+.14*bend)
+	if !dark {
+		top, bottom = white.Alpha(.9), ui.RGBA(20, 24, 36, .2)
+	}
+	p.StrokePathGradient(&rim, barGlassRimWide*(.65+.25*bend), ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+		{At: 0, Color: top}, {At: .3, Color: white.Alpha(.05)}, {At: .68, Color: white.Alpha(.03)}, {At: 1, Color: bottom},
+	}})
+}
+
+func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui.Bitmap) {
+	a, ink := n.a, n.islandInk()
+	pl := a.pl
+	enabled := n.open && n.sheet == islandNoSheet
+	title, artist := "Rhine", "未在播放"
+	if tr != nil {
+		title, artist = tr.Name, tr.ArtistNames()
+	}
+	if pl.Loading() {
+		artist = "正在缓冲…"
+	}
+	_, bend := n.islandOptics()
+	background := ui.Box(c.Key("cinema-bg")).Absolute().Left(0).Top(0).Size(islandOpenW, islandOpenH).PassThrough()
+	// A late cover never pops onto an already-open card. This envelope is
+	// finite; at rest the backdrop is one GPU image and one rim, with no blur.
+	photoAlpha := background.AnimateTo("photo", b2f(panorama != nil), ui.Animation{Duration: 165 * time.Millisecond, Ease: ui.EaseOut})
+	background.Draw(func(p *ui.Painter, r ui.Rect) {
+		paintIslandPanorama(p, r, panorama, ink.dark, bend, photoAlpha)
+	})
+	ui.Row(c.Key("cinema-top")).Absolute().Left(cinemaPadX).Top(cinemaPadTop).Size(islandOpenW-2*cinemaPadX, cinemaTopH).
+		AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		id := ui.ButtonBase(c.Key("island-cover")).Height(30).MaxWidth(390).Radius(15).FocusRing(false).Label("打开正在播放").
+			AlignItems(ui.Center).Gap(9).Padding(3, 12, 3, 3).Disabled(!enabled || tr == nil)
+		shell := ui.RGBA(12, 14, 20, .48)
+		if id.Hovered() {
+			shell = shell.Alpha(.64)
+		}
+		id.Background(shell).InsetShadow(0, 1, 0, 0, white.Alpha(.16)).Children(func() {
+			ui.Box(c).Size(24, 24).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+				p.Fill(r, ui.Hex("#2a2b32"), 12)
+				if cover != nil {
+					p.Clip(r, 12, func() { p.Image(cover, r, ui.Cover) })
+				}
+			})
+			ui.Text(c, title).MaxWidth(206).MinWidth(0).Shrink(1).SingleLine().FontSize(12.5).FontWeight(600).TextColor(white)
+			if artist != "" {
+				ui.Text(c, artist).MaxWidth(125).MinWidth(0).Shrink(1).SingleLine().FontSize(11.5).TextColor(white.Alpha(.74))
+			}
+		})
+		if id.Clicked() {
+			a.nowPlaying = true
+			a.showMain()
+			a.redraw()
+		}
+		output := ui.ButtonBase(c.Key("island-output")).Size(34, 34).Radius(17).Center().FocusRing(false).
+			Label("输出设备").Disabled(!enabled).Background(ink.text.Alpha(.10)).InsetShadow(0, 1, 0, 0, white.Alpha(.19))
+		if output.Hovered() {
+			output.Background(ink.text.Alpha(.17))
+		}
+		output.Children(func() {
+			ui.Box(c).Size(20, 20).Draw(func(p *ui.Painter, r ui.Rect) { paintIslandSpeaker(p, r, ink.text.Alpha(.92)) })
+		})
+		if output.Clicked() {
+			n.toggleIslandOutputs()
+		}
+	})
+	n.islandCinemaLyricView(c.Key("cinema-stage"), title, artist, ink)
+	ui.Row(c.Key("cinema-stave")).Absolute().Top(cinemaStaveY).Left(cinemaPadX).Size(islandOpenW-2*cinemaPadX, cinemaStaveH).
+		Gap(9).AlignItems(ui.Center).Children(func() {
+		n.islandTime(c, ink, false)
+		n.islandProgress(c.Key("island-scrub"), ink, enabled).Grow(1)
+		n.islandTime(c, ink, true)
+	})
+	button := func(i int, key, label string, enabled bool) ui.Element {
+		r := islandTransportButton(i)
+		el := ui.ButtonBase(c.Key(key)).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(r.W / 2).Center().FocusRing(false).Label(label).Disabled(!enabled)
+		if i != 2 && el.Hovered() {
+			el.Background(ink.text.Alpha(.15))
+		}
+		return el
+	}
+	icon, col, label := iconHeart, ink.text, "喜欢"
+	if tr != nil && a.isLiked(tr) {
+		icon, col, label = iconHeartFill, islandAccent, "取消喜欢"
+	}
+	like := button(0, "island-like", label, enabled && tr != nil && !heartless(tr))
+	like.Children(func() { ui.Icon(c, icon).Size(20, 20).TextColor(col) })
+	if like.Clicked() && tr != nil {
+		a.toggleLike(tr)
+	}
+	prev := button(1, "island-prev", "上一首", enabled && !strings.HasPrefix(pl.Radio(), "fm:"))
+	prev.Children(func() { ui.Icon(c, iconPrev).Size(20, 20) })
+	if prev.Clicked() {
+		pl.Prev()
+	}
+	playLabel := "播放"
+	if pl.Playing() {
+		playLabel = "暂停"
+	}
+	play := button(2, "island-play", playLabel, enabled)
+	hover := play.Hovered()
+	play.Draw(func(p *ui.Painter, r ui.Rect) { n.paintIslandPlay(p, r, pl.Playing(), hover) })
+	if play.Clicked() {
+		pl.TogglePlay()
+	}
+	next := button(3, "island-next", "下一首", enabled)
+	next.Children(func() { ui.Icon(c, iconNext).Size(20, 20) })
+	if next.Clicked() {
+		pl.Next()
+	}
+	lyric := button(4, "island-lyrics", "桌面歌词", enabled)
+	lyric.Children(func() { ui.Text(c, "词").FontSize(15.5).FontWeight(600).Opacity(1 - .42*b2f(!a.settings.DeskLyrics)) })
+	if lyric.Clicked() {
+		n.toggleIslandDeskLyrics(lyric.Bounds())
+	}
+}

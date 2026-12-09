@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/draw"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"unsafe"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/netease"
@@ -35,6 +37,10 @@ func TestMain(m *testing.M) {
 func TestIslandNativeRoundedEdges(t *testing.T) {
 	if os.Getenv("RHINE_ISLAND_NATIVE") != "1" {
 		t.Skip("requires an interactive Windows desktop")
+	}
+	var art *artwork
+	if os.Getenv("RHINE_ISLAND_FRAMES") != "" {
+		art, _ = loadCinemaQA(t)
 	}
 	result := make(chan error, 1)
 	mygo.RunOnMain(func() {
@@ -135,7 +141,8 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 			background.Hide()
 			a.motion = motionFull
 			a.pl.Cue([]netease.Track{{ID: 1, Name: "桌面歌词动画"}})
-			button := ui.Rect{X: (islandWindowW+islandOpenW)/2 - islandPadX - islandTransportInset - islandControl, Y: islandControlY, W: islandControl, H: islandControl}
+			button := islandTransportButton(4)
+			button.X += (islandWindowW - islandOpenW) / 2
 			origin := n.win.ContentBounds()
 			n.toggleIslandDeskLyrics(button)
 			f := &a.deskFly
@@ -175,7 +182,7 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 					return
 				}
 				flying := f.win.ContentBounds()
-				left := n.screenX + (islandWindowW+islandOpenW*1.25)/2 - float32(islandPadX+islandTransportInset+islandControl)*1.25
+				left := n.screenX + islandWindowW/2 + (button.X-islandWindowW/2)*1.25
 				top := n.screenY + float32(islandControlY)*1.25
 				if dx, dy := float32(flying.X)+f.from.X-left, float32(flying.Y)+f.from.Y-top; dx < -2 || dx > 2 || dy < -2 || dy > 2 || f.from.W != islandControl*1.25 || f.from.H != islandControl*1.25 {
 					finish(fmt.Errorf("the flight missed the moved and scaled button by %v, %v DIPs (bounds %v)", dx, dy, f.from))
@@ -185,6 +192,109 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 			}
 			checkReturn(60)
 		}
+		showCinema := func() {
+			if art == nil {
+				startFlight()
+				return
+			}
+			// Enable the real app.post handoff for asynchronous panorama assembly.
+			a.win = background
+			seedCinemaQA(a, art)
+			z := n.islandZoom()
+			show := func(light bool) error {
+				name := "dark"
+				if light {
+					name = "light"
+				}
+				if cached := n.island.cinema; cached.bitmap == nil || cached.ready != (islandCinemaKey{trackID: 9, cover: art.bmp, dark: !light}) {
+					return fmt.Errorf("%s panorama was not built from the current cover", name)
+				}
+				img, panel, err := nativeCinemaCapture(n, z)
+				if err != nil {
+					return err
+				}
+				outside := img.At(panel.Min.X-4, panel.Min.Y+2)
+				for _, x := range []int{panel.Min.X + 2, panel.Max.X - 3} {
+					if img.At(x, panel.Min.Y+2) != outside {
+						return fmt.Errorf("%s panorama clipped a corner", name)
+					}
+				}
+				return saveNativeCinemaFrame(img, panel, "native-cinema-"+name)
+			}
+			playback := func() {
+				// Also sample the lyric painter's actual frame clock on this HWND,
+				// without requesting any frames from the sampling code.
+				last := n.island.cinemaLyrics.clock.at
+				frame(280*time.Millisecond, func() {
+					if last.IsZero() || !n.island.cinemaLyrics.clock.at.Equal(last) {
+						finish(fmt.Errorf("settled Cinema repainted while idle"))
+						return
+					}
+					out := audio.NewPlayer(&silence{}).SetVolume(0)
+					out.Seek(25 * time.Second)
+					out.Play()
+					a.pl.Attach(out)
+					n.win.Invalidate()
+					started := time.Now()
+					count := 0
+					var sampledAt time.Time
+					var largestGap time.Duration
+					var samplePlayback func()
+					samplePlayback = func() {
+						at := n.island.cinemaLyrics.clock.at
+						if at.After(sampledAt) && at.After(started) {
+							if !sampledAt.IsZero() {
+								largestGap = max(largestGap, at.Sub(sampledAt))
+							}
+							count++
+							sampledAt = at
+						}
+						elapsed := time.Since(started)
+						if elapsed < 850*time.Millisecond {
+							frame(6*time.Millisecond, samplePlayback)
+							return
+						}
+						a.pl.TogglePlay()
+						out.Close()
+						n.win.Invalidate()
+						t.Logf("Cinema HWND lyric painter: %d distinct sampled frames in %s (largest observed gap %s)", count, elapsed.Round(time.Millisecond), largestGap.Round(time.Millisecond))
+						if count < 20 {
+							finish(fmt.Errorf("playing Cinema did not keep drawing"))
+							return
+						}
+						frame(100*time.Millisecond, func() {
+							paused := n.island.cinemaLyrics.clock.at
+							frame(280*time.Millisecond, func() {
+								if !n.island.cinemaLyrics.clock.at.Equal(paused) {
+									finish(fmt.Errorf("settled Cinema kept drawing after pause"))
+									return
+								}
+								t.Log("Cinema HWND: no lyric repaint over 280 ms while idle or paused")
+								startFlight()
+							})
+						})
+					}
+					frame(6*time.Millisecond, samplePlayback)
+				})
+			}
+			n.win.Invalidate()
+			frame(490*time.Millisecond, func() {
+				if err := show(false); err != nil {
+					finish(err)
+					return
+				}
+				a.settings.NotchLightGlass = true
+				n.win.Invalidate()
+				frame(490*time.Millisecond, func() {
+					if err := show(true); err != nil {
+						finish(err)
+						return
+					}
+					playback()
+				})
+			})
+		}
+
 		continueQA := func() {
 			point = mygo.Point{X: int(n.screenX + n.winW/2), Y: int(n.screenY + 20)}
 			n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerDown, Button: 1, Time: time.Now()})
@@ -211,7 +321,7 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 				n.lastInside = time.Now()
 				n.win.Invalidate()
 				frame(700*time.Millisecond, func() {
-					if err := sample(550, 38); err != nil {
+					if err := sample(islandOpenW*5/4, islandOpenR*5/4); err != nil {
 						finish(err)
 						return
 					}
@@ -239,7 +349,7 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 							finish(err)
 							return
 						}
-						startFlight()
+						showCinema()
 					})
 				})
 			})
@@ -376,4 +486,35 @@ func TestVolumeNativeContour(t *testing.T) {
 	if err := <-result; err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Coordinates here deliberately distinguish the monitor-clamped HWND from
+// the logical origin of the island inside it.
+func nativeCinemaCapture(n *notch, z float32) (image.Image, image.Rectangle, error) {
+	hwnd := n.win.NativeHandle()
+	bounds := islandBarRect(hwnd)
+	img := captureBehind(hwnd)
+	if img == nil {
+		return nil, image.Rectangle{}, fmt.Errorf("no native Cinema pixels")
+	}
+	scale := max(1, float32(n.islandDisplay.ScaleFactor))
+	px := func(x float32) int { return int(math.Round(float64(x * scale))) }
+	x, y := n.screenX+(n.winW-islandOpenW*z)/2, n.screenY
+	panel := image.Rect(px(x), px(y), px(x+islandOpenW*z), px(y+islandOpenH*z)).Sub(bounds.Min)
+	if !panel.In(img.Bounds()) {
+		return nil, panel, fmt.Errorf("Cinema panel %v is clipped by native image %v", panel, img.Bounds())
+	}
+	return img, panel, nil
+}
+
+func saveNativeCinemaFrame(img image.Image, panel image.Rectangle, name string) error {
+	crop := panel.Inset(-8).Intersect(img.Bounds())
+	shot := image.NewRGBA(image.Rect(0, 0, crop.Dx(), crop.Dy()))
+	draw.Draw(shot, shot.Bounds(), img, crop.Min, draw.Src)
+	file, err := os.Create(filepath.Join(os.Getenv("RHINE_ISLAND_FRAMES"), name+".png"))
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	return png.Encode(file, shot)
 }

@@ -105,7 +105,7 @@ func (n *notch) islandTime(c *ui.Context, ink palette, end bool) {
 		} else if pl.Playing() && pl.Ready() {
 			p.After(max(16*time.Millisecond, time.Duration(float64(time.Second-t%time.Second)/pl.Speed())))
 		}
-		layout := ui.ShapeText(islandClock(t), ui.Font{Family: n.a.fontFamily(), Size: 11.5}, 0)
+		layout := ui.ShapeText(islandClock(t), ui.Font{Family: "Cascadia Mono, Consolas, monospace", Size: 11}, 0)
 		w, h := layout.Size()
 		p.TextLayout(layout, r.X+(r.W-w)*dir, r.Y+(r.H-h)/2, ink.text.Alpha(.66))
 	})
@@ -117,7 +117,7 @@ func (n *notch) islandProgress(c *ui.Context, ink palette, enabled bool) ui.Elem
 	if !st.active && !st.held {
 		st.v = pl.Position().Seconds()
 	}
-	s := ui.SliderBase(c, &st.v, 0, max(dur, 1)).Height(34).FocusRing(false).Label("播放进度").Cursor(ui.CursorPointer).Disabled(!enabled || dur <= 0)
+	s := ui.SliderBase(c, &st.v, 0, max(dur, 1)).Height(cinemaStaveH).FocusRing(false).Label("播放进度").Cursor(ui.CursorPointer).Disabled(!enabled || dur <= 0)
 	s.HandleInput(func(ev ui.InputEvent) bool {
 		if n.islandDragInput(ev) {
 			return true

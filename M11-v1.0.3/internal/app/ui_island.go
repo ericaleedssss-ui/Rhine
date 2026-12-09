@@ -15,32 +15,31 @@ import (
 
 const (
 	islandGap                             = 10
-	islandWindowW, islandWindowH          = 660, 448 // fits 140% settings + bottom-taskbar bloom
+	islandWindowW, islandWindowH          = 780, 448 // fits 140% Cinema Panorama + bottom-taskbar bloom
 	islandMiniW, islandMiniH, islandMiniR = 404, 44, 22
 	islandDockH                           = 38
-	islandOpenW, islandOpenH, islandOpenR = 440, 198, 30
+	islandOpenW, islandOpenH, islandOpenR = 544, 226, 28
 	islandSettingsW, islandSettingsH      = 424, 268
 	islandOutputW, islandOutputH          = 344, 212
 	islandMorph                           = 290 * time.Millisecond
 	islandDockCollapseMorph               = 230 * time.Millisecond
 	islandDwell                           = 850 * time.Millisecond
-	islandPadX, islandPadTop              = 20, 18
-	islandHeaderH, islandControl          = 57, 38
-	islandTransportInset                  = 6
-	islandControlY                        = 139 // centered in the 44-DIP transport row at y=136
+	islandControl                         = 38
 	islandLineChange                      = 300 * time.Millisecond
 )
 
 var islandAccent = ui.Hex("#ff5d35")
 
 type islandState struct {
-	track                                           int64
-	angle                                           float32
-	lastSpin                                        time.Time
-	title, artist, fullTitle, fullArtist, dockTitle islandText
-	glow                                            *ui.Bitmap
-	glowTint                                        ui.Color
-	lyrics                                          islandLyrics
+	track                    int64
+	angle                    float32
+	lastSpin                 time.Time
+	title, artist, dockTitle islandText
+	glow                     *ui.Bitmap
+	glowTint                 ui.Color
+	lyrics                   islandLyrics
+	cinema                   islandCinemaCache
+	cinemaLyrics             islandCinemaLyrics
 }
 
 func (n *notch) islandRadius(h float32) float32 {
@@ -195,7 +194,9 @@ func (n *notch) islandView(c *ui.Context) {
 			tint = art.tint
 		}
 		if n.island.track != tr.ID {
-			n.island = islandState{track: tr.ID}
+			// Preserve the one in-flight panorama slot across songs. Its result
+			// is accepted only if the new view still wants the same key.
+			n.island = islandState{track: tr.ID, cinema: n.island.cinema}
 		}
 	}
 	active := "mini"
@@ -212,6 +213,7 @@ func (n *notch) islandView(c *ui.Context) {
 	if tw == 0 {
 		active = ""
 	}
+	panorama := n.islandPanorama(tr, ink.dark, active == "full" || waking)
 	fromBottom := n.dockFromBottom(n.dock.slot)
 	clear, bend := n.islandOptics()
 	panelLeft := (n.winW/z-w)/2 + offX
@@ -228,9 +230,12 @@ func (n *notch) islandView(c *ui.Context) {
 				InsetShadow(0, 1.5/z, 4/z, 0, ui.RGBA(0, 0, 0, .44*depth)).
 				InsetShadow(0, -1/z, 1.8/z, 0, white.Alpha(.42*depth))
 		}
+		cinemaSolid := false // set by the full layer before paint, after its entrance settles
 		panel := ui.Box(c.Key("island-panel")).Absolute().Top(panelTop).Left(panelLeft).Size(w, h).Radius(radius).
 			TransformOrigin(.5, transformY).Scale(scaleX, scaleY).Draw(func(p *ui.Painter, r ui.Rect) {
-			n.paintIslandGlass(p, r, panelLeft-backingX, panelTop-backingY, radius, z, ink, clear, bend, tint, wake, waking, immerse)
+			if !cinemaSolid {
+				n.paintIslandGlass(p, r, panelLeft-backingX, panelTop-backingY, radius, z, ink, clear, bend, tint, wake, waking, immerse)
+			}
 		})
 		panel.HandleInput(n.islandDragInput)
 		panel.Children(func() {
@@ -252,6 +257,9 @@ func (n *notch) islandView(c *ui.Context) {
 						}
 					}
 					alpha := x.AnimateTo("alpha", b2f(current), timing)
+					if key == "full" {
+						cinemaSolid = current && alpha == 1 && w == islandOpenW && h == islandOpenH && radius == islandOpenR
+					}
 					if alpha < .002 {
 						x.PassThrough().Opacity(0)
 						return
@@ -289,7 +297,7 @@ func (n *notch) islandView(c *ui.Context) {
 				layer("mini", n.islandWidth(), islandMiniH, 1, func(c *ui.Context) { n.islandMini(c, tr, cover) })
 				dockW, dockH := n.dockVisualSize()
 				layer("dock", dockW, dockH, 1/z, func(c *ui.Context) { n.islandDockCapsule(c, tr, cover, dockW, dockH) })
-				layer("full", islandOpenW, islandOpenH, 1, func(c *ui.Context) { n.islandFull(c, tr, cover) })
+				layer("full", islandOpenW, islandOpenH, 1, func(c *ui.Context) { n.islandFull(c, tr, cover, panorama) })
 				layer("settings", islandSettingsW, islandSettingsH, 1, n.islandAdjustView)
 				layer("outputs", islandOutputW, islandOutputH, 1, n.islandOutputView)
 			})
@@ -408,108 +416,12 @@ func (n *notch) islandMini(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
 	}
 }
 
-func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
-	a, state, ink := n.a, &n.island, n.islandInk()
-	pl := a.pl
-	enabled := n.open && n.sheet == islandNoSheet
-	title, artist := "Rhine", "未在播放"
-	if tr != nil {
-		title, artist = tr.Name, tr.ArtistNames()
-	}
-	if pl.Loading() {
-		artist = "正在缓冲…"
-	}
-	ui.Column(c).Fill().Padding(islandPadTop, islandPadX, 16, islandPadX).Children(func() {
-		ui.Row(c).Height(islandHeaderH).Gap(13).AlignItems(ui.Center).Children(func() {
-			coverButton := ui.ButtonBase(c.Key("island-cover")).Size(56, 56).Radius(28).FocusRing(false).Label("打开正在播放").Disabled(!enabled || tr == nil)
-			coverButton.Children(func() { n.islandCover(c, 56, cover) })
-			if coverButton.Clicked() {
-				a.nowPlaying = true
-				a.showMain()
-				a.redraw()
-			}
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				n.islandLabel(c, &state.fullTitle, title, 16.5, 650, 21, ink.text, true, true)
-				n.islandLabel(c, &state.fullArtist, artist, 12.5, 400, 16, ink.text.Alpha(.64), true, false)
-				if tr != nil {
-					n.islandLyricView(c.Key("hint"), tr, true)
-				}
-			})
-			output := n.islandButton(c.Key("island-output"), "输出设备", true, enabled)
-			output.Children(func() {
-				ui.Box(c).Size(20, 20).Draw(func(p *ui.Painter, r ui.Rect) {
-					paintIslandSpeaker(p, r, ink.text.Alpha(.92))
-				})
-			})
-			if output.Clicked() {
-				n.toggleIslandOutputs()
-			}
-		})
-		ui.Row(c).Margin(16, 0, 0, 0).Height(34).Gap(10).AlignItems(ui.Center).Children(func() {
-			n.islandTime(c, ink, false)
-			n.islandProgress(c.Key("island-scrub"), ink, enabled).Grow(1)
-			n.islandTime(c, ink, true)
-		})
-		ui.Row(c).Margin(10, islandTransportInset, 0, islandTransportInset).Height(44).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-			icon, col, label := iconHeart, ink.text, "喜欢"
-			if tr != nil && a.isLiked(tr) {
-				icon, col, label = iconHeartFill, islandAccent, "取消喜欢"
-			}
-			like := n.islandButton(c.Key("island-like"), label, false, enabled && tr != nil && !heartless(tr))
-			like.Children(func() { ui.Icon(c, icon).Size(20, 20).TextColor(col) })
-			if like.Clicked() && tr != nil {
-				a.toggleLike(tr)
-			}
-			prev := n.islandButton(c.Key("island-prev"), "上一首", false, enabled && !strings.HasPrefix(pl.Radio(), "fm:"))
-			prev.Children(func() { ui.Icon(c, iconPrev).Size(20, 20) })
-			if prev.Clicked() {
-				pl.Prev()
-			}
-			playLabel := "播放"
-			if pl.Playing() {
-				playLabel = "暂停"
-			}
-			play := ui.ButtonBase(c.Key("island-play")).Size(44, 44).Radius(22).Center().FocusRing(false).Label(playLabel).Disabled(!enabled)
-			hovered := play.Hovered()
-			play.Draw(func(p *ui.Painter, r ui.Rect) { n.paintIslandPlay(p, r, pl.Playing(), hovered) })
-			if play.Clicked() {
-				pl.TogglePlay()
-			}
-			next := n.islandButton(c.Key("island-next"), "下一首", false, enabled)
-			next.Children(func() { ui.Icon(c, iconNext).Size(20, 20) })
-			if next.Clicked() {
-				pl.Next()
-			}
-			lyric := n.islandButton(c.Key("island-lyrics"), "桌面歌词", false, enabled)
-			lyric.Children(func() { ui.Text(c, "词").FontSize(15.5).FontWeight(600).Opacity(1 - .42*b2f(!a.settings.DeskLyrics)) })
-			if lyric.Clicked() {
-				n.toggleIslandDeskLyrics(lyric.Bounds())
-			}
-		})
-	})
-}
-
 func (n *notch) toggleIslandDeskLyrics(origin ui.Rect) {
 	if n.win != nil {
 		bounds := n.win.ContentBounds()
 		origin = n.islandScreenRect(origin, float32(bounds.X), float32(bounds.Y))
 	}
 	n.a.toggleDeskLyricsFrom(origin, true)
-}
-
-func (n *notch) islandButton(c *ui.Context, label string, filled, enabled bool) ui.Element {
-	ink := n.islandInk()
-	button := ui.ButtonBase(c).Size(islandControl, islandControl).Radius(islandControl / 2).Center().FocusRing(false).Label(label).Disabled(!enabled)
-	if button.Hovered() {
-		button.Background(ink.text.Alpha(.15))
-	} else if filled {
-		bg := ink.text.Alpha(.10)
-		if !ink.dark {
-			bg = ink.text.Alpha(.07)
-		}
-		button.Background(bg)
-	}
-	return button
 }
 
 func islandClock(pos time.Duration) string {

@@ -87,7 +87,7 @@ func TestIslandNativeRightDrag(t *testing.T) {
 	time.Sleep(350 * time.Millisecond)
 	main(func() {
 		r := islandBarRect(hwnd)
-		start = image.Pt(r.Min.X+r.Dx()/2, r.Min.Y+int(islandMiniH*s.scale()/2))
+		start = image.Pt(r.Min.X+int((n.backingX+n.winW/2)*s.scale()), r.Min.Y+int((n.backingY+islandMiniH/2)*s.scale()))
 	})
 	at := func(x, y int) {
 		move.Call(uintptr(x), uintptr(y))
@@ -125,8 +125,13 @@ func TestIslandNativeRightDrag(t *testing.T) {
 	approach := taskbarFrame()
 	at(x, edge+int(7*z))
 	time.Sleep(180 * time.Millisecond)
+	var previewBox image.Rectangle
+	main(func() { previewBox = n.dock.preview.box })
+	if previewBox.Empty() || !previewBox.In(bar) {
+		t.Fatalf("the held drag did not verify a taskbar recess: %v", previewBox)
+	}
 	marked := taskbarFrame()
-	local := s.box.Sub(bar.Min)
+	local := previewBox.Sub(bar.Min)
 	delta := func(a, b uint32) int { return int(max(a, b) - min(a, b)) }
 	changed := func(before, after image.Image, box image.Rectangle) int {
 		pixels := 0
@@ -224,9 +229,12 @@ func TestIslandNativeRightDrag(t *testing.T) {
 	if !moving || attached < goal-2 || attached > goal+2 || attached == 0 || backing != inFlight || backing != seated {
 		t.Fatal("did not animate and then attach the same HWND to Explorer")
 	}
-	// Use the actual hover and leave timing once before dragging out.
-	at(x, bar.Min.Y-int(120*z))
-	at(x, goal+int(12*z))
+	// UIA pre-probes again during a real drag. Test hover over the verified
+	// slot where it actually seated, not the initial estimate's center.
+	var seatCenter image.Point
+	main(func() { seatCenter = n.dock.slot.box.Min.Add(n.dock.slot.box.Size().Div(2)) })
+	at(seatCenter.X, bar.Min.Y-int(120*z))
+	at(seatCenter.X, seatCenter.Y)
 	var opened, closed bool
 	frameSize := backing.Size()
 	checkSize := func() {
@@ -240,14 +248,17 @@ func TestIslandNativeRightDrag(t *testing.T) {
 			t.Error("hover opened before dwell")
 		}
 	})
-	for range 22 {
+	for deadline := time.Now().Add(islandDwell + 550*time.Millisecond); time.Now().Before(deadline); {
 		time.Sleep(55 * time.Millisecond)
-		main(checkSize)
+		main(func() {
+			checkSize()
+			p, _, _ := islandGetParent.Call(hwnd)
+			opened = p != parent && n.open
+		})
+		if opened {
+			break
+		}
 	}
-	main(func() {
-		p, _, _ := islandGetParent.Call(hwnd)
-		opened = p != parent && n.open
-	})
 	at(x, bar.Min.Y-int(350*z))
 	for range 17 {
 		time.Sleep(55 * time.Millisecond)
@@ -260,7 +271,7 @@ func TestIslandNativeRightDrag(t *testing.T) {
 	if !opened || !closed {
 		t.Fatalf("actual hover/leave did not open and reseat the capsule: open %v, close %v", opened, closed)
 	}
-	at(x, goal+int(12*z))
+	at(seatCenter.X, seatCenter.Y)
 	button.Call(rightDown, 0, 0, 0, 0)
 	held = true
 	time.Sleep(30 * time.Millisecond)
