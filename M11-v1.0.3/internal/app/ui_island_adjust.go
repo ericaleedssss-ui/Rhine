@@ -24,11 +24,14 @@ type islandPosition struct {
 }
 
 type islandDrag struct {
-	pointer      mygo.Point
-	grabX, grabY float32
-	moved        bool
-	button       int
-	save         bool
+	pointer       mygo.Point
+	grabX, grabY  float32
+	width, height float32 // floating hit geometry, fixed for this gesture
+	bar           islandDockSlot
+	barChecked    time.Time
+	moved         bool
+	button        int
+	save          bool
 }
 
 func (n *notch) islandScale() float64 {
@@ -249,54 +252,63 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 			}
 			return true
 		}
+		firstMove := !drag.moved
 		drag.moved = true
 		if drag.button != 1 {
 			return true
 		}
-		n.closeIslandOutputs()
-		if n.dock.slot.parent != 0 {
-			if !n.clearDock() {
+		if firstMove {
+			compact := n.compactDock()
+			if n.dock.slot.parent != 0 && !n.clearDock() {
+				drag.moved = false
 				return true
 			}
-			if !n.open {
-				drag.grabX, drag.grabY = n.islandWidth()/2, islandMiniH/2
+			n.closeIslandOutputs()
+			if compact.parent != 0 {
+				// Keep the grab aligned to the existing capsule as it detaches.
+				// Its unscaled floating footprint is then stable for the gesture.
+				w, _ := compact.size()
+				drag.grabX *= n.islandWidth() * n.islandZoom() / w
 				n.hideAt = time.Now().Add(islandMorph)
+				n.dock.preview = compact
 			}
-			if n.win != nil {
-				n.win.Invalidate()
-			}
+			drag.width, drag.height = n.floatingDragSize()
 		}
 		display := n.islandDisplay
 		if n.win != nil {
-			monitor := islandCursorMonitor()
-			for _, candidate := range mygo.Screen.Displays() {
-				if candidate.ID == monitor {
-					display = candidate
-					break
+			if monitor := islandCursorMonitor(); monitor != display.ID && monitor != -1 {
+				for _, candidate := range mygo.Screen.Displays() {
+					if candidate.ID == monitor {
+						display = candidate
+						break
+					}
 				}
 			}
 		}
+		displayChanged := display != n.islandDisplay
 		n.islandDisplay = display
+		n.edgeWidth = float32(max(1, display.WorkArea.Width-2*islandGap))
+		n.triggerY = float32(display.Bounds.Y)
 		z := n.islandZoom()
-		x := int(math.Round(float64(float32(pt.X) - drag.grabX*z)))
-		y := int(math.Round(float64(float32(pt.Y) - drag.grabY*z)))
-		w, h := n.target()
-		if w == 0 {
-			w, h = n.islandWidth(), islandMiniH
-		}
+		x := float32(pt.X) - drag.grabX*z
+		y := float32(pt.Y) - drag.grabY*z
 		drop := event.Kind == ui.InputPointerUp
-		if !drag.save && event.Mods&ui.Shift == 0 && n.previewIslandDock(display, pt, float32(x), float32(y), w*z, h*z, drop) {
+		if !drag.save && event.Mods&ui.Shift == 0 && n.previewIslandDock(drag, display, pt, x, y, drag.width*z, drag.height*z, drop) {
 			return true
 		}
-		if n.dock.preview.parent != 0 {
-			n.dock.preview = islandDockSlot{}
-			if n.win != nil {
-				n.win.Invalidate()
-			}
+		n.setDockPreview(islandDockSlot{})
+		w, h := n.floatingDragSize()
+		w, h = w*z, h*z
+		sx, sy, dx, dy := islandTravel(display.WorkArea, int(math.Ceil(float64(w))), int(math.Ceil(float64(h))))
+		if drop {
+			n.currentPos = &islandPosition{Display: display.Label, X: islandSnap(int(math.Round(float64(x))), sx, dx), Y: islandSnap(int(math.Round(float64(y))), sy, dy)}
+			n.placeIsland(display)
+		} else {
+			// Apply edge snapping only on release. During capture a move should
+			// not rewrite the stored position or redraw a stationary capsule.
+			n.moveIslandDrag(min(float32(sx+dx), max(float32(sx), x))-(n.winW-w)/2,
+				min(float32(sy+dy), max(float32(sy), y)), displayChanged)
 		}
-		sx, sy, dx, dy := islandTravel(display.WorkArea, int(math.Ceil(float64(w*z))), int(math.Ceil(float64(h*z))))
-		n.currentPos = &islandPosition{Display: display.Label, X: islandSnap(x, sx, dx), Y: islandSnap(y, sy, dy)}
-		n.placeIsland(display)
 		if event.Kind == ui.InputPointerUp {
 			n.enteredAt, n.lastInside = event.Time, event.Time
 			if drag.save || event.Mods&ui.Shift != 0 {
@@ -308,6 +320,22 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 		return true
 	}
 	return false
+}
+
+// The window can be briefly unpinned while a drag is in progress.
+func (n *notch) floatingDragSize() (float32, float32) {
+	if n.open {
+		return islandOpenW, islandOpenH
+	}
+	return n.islandWidth(), islandMiniH
+}
+
+func (n *notch) moveIslandDrag(x, y float32, displayChanged bool) {
+	changed := displayChanged || x != n.screenX || y != n.screenY
+	n.screenX, n.screenY = x, y
+	if changed {
+		n.applyIslandPosition()
+	}
 }
 
 func (n *notch) islandScreenRect(r ui.Rect, x, y float32) ui.Rect {

@@ -87,8 +87,9 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 				}
 				point = mygo.Point{X: int(float32(s.box.Min.X+s.box.Dx()/2) / s.scale()), Y: int(float32(s.box.Min.Y+s.box.Dy()/2) / s.scale())}
 				// Drive the drop on this display without moving the real mouse.
+				drag := &islandDrag{}
 				preview := func(drop bool) bool {
-					return n.previewIslandDock(d, point, float32(point.X)-100, float32(point.Y)-20, 200, 40, drop)
+					return n.previewIslandDock(drag, d, point, float32(point.X)-100, float32(point.Y)-20, 200, 40, drop)
 				}
 				if !preview(false) || n.dock.preview.parent != parent || n.dock.parent != 0 {
 					finish(fmt.Errorf("right drag did not preview without attaching"))

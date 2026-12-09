@@ -88,6 +88,10 @@ func newNotch(a *app) *notch {
 			return
 		}
 		n.measure()
+		if n.dragStart != nil {
+			n.dragStart.barChecked = time.Time{}
+			n.setDockPreview(islandDockSlot{})
+		}
 		if n.dock.slot.parent != 0 {
 			if !n.clearDock() {
 				return
@@ -379,7 +383,7 @@ func (n *notch) target() (w, h float32) {
 		if n.open {
 			return islandOpenW, islandOpenH
 		}
-		if n.islandPinned() || !n.wakeAt.IsZero() || !n.hideAt.IsZero() {
+		if n.islandPinned() || n.dragStart != nil || !n.wakeAt.IsZero() || !n.hideAt.IsZero() {
 			return n.islandWidth(), islandMiniH
 		}
 		return 0, 0
@@ -442,7 +446,7 @@ func (n *notch) poll() {
 		if wasOpen && !n.open && n.dock.slot.parent == 0 {
 			n.hideAt = now.Add(islandMorph)
 		}
-		visible := n.open || n.islandPinned() || n.returnMove != nil || n.sheet != islandNoSheet || !n.wakeAt.IsZero() || now.Before(n.hideAt)
+		visible := n.open || n.islandPinned() || n.dragStart != nil || n.returnMove != nil || n.sheet != islandNoSheet || !n.wakeAt.IsZero() || now.Before(n.hideAt)
 		if n.dock.slot.parent != 0 {
 			visible = !n.dock.hidden || n.open || n.dock.move != nil
 		}
@@ -458,7 +462,7 @@ func (n *notch) poll() {
 		}
 	}
 	if changed {
-		if n.edge && n.islandPosition() != nil && n.dock.slot.parent == 0 {
+		if n.edge && n.dragStart == nil && n.islandPosition() != nil && n.dock.slot.parent == 0 {
 			n.placeIsland(n.islandDisplay)
 		}
 		n.win.Invalidate()

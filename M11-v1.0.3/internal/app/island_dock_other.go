@@ -4,7 +4,7 @@ package app
 
 import "github.com/egoist/mygo"
 
-func (n *notch) previewIslandDock(mygo.Display, mygo.Point, float32, float32, float32, float32, bool) bool {
+func (n *notch) previewIslandDock(*islandDrag, mygo.Display, mygo.Point, float32, float32, float32, float32, bool) bool {
 	return false
 }
 func (n *notch) finishDock()            {}

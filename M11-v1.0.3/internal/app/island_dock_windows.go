@@ -108,56 +108,73 @@ func (n *notch) dockSlot(parent uintptr, bar image.Rectangle, display mygo.Displ
 	return s
 }
 
-func (n *notch) previewIslandDock(display mygo.Display, pt mygo.Point, x, y, w, h float32, drop bool) bool {
-	old := n.dock.preview
-	n.dock.preview = islandDockSlot{}
+// Resolve Explorer's horizontal taskbar once per monitor in this gesture.
+// Refresh the rect (auto-hide can move it) on a bounded cadence and on drop.
+func (n *notch) dragTaskbar(drag *islandDrag, display mygo.Display, drop bool) islandDockSlot {
+	if drag.barChecked.IsZero() || drag.bar.display.ID != display.ID {
+		drag.bar = islandDockSlot{display: display}
+		for _, parent := range taskbars() {
+			if monitor, _, _ := floatMonitorFromWindow.Call(parent, 0); int64(monitor) == display.ID && islandSameDPI(n.win.NativeHandle(), parent) {
+				drag.bar.parent = parent
+				break
+			}
+		}
+		drag.barChecked = time.Time{}
+	}
+	if drop || time.Since(drag.barChecked) >= 180*time.Millisecond {
+		if drag.bar.parent != 0 {
+			drag.bar.bar = islandVisibleBar(drag.bar.parent, display)
+		}
+		drag.barChecked = time.Now()
+	}
+	return drag.bar
+}
+
+func (n *notch) previewIslandDock(drag *islandDrag, display mygo.Display, pt mygo.Point, x, y, w, h float32, drop bool) bool {
 	if n.win == nil || !n.edgeAlpha {
 		return false
 	}
-	z := max(1, float32(display.ScaleFactor))
+	target := n.dragTaskbar(drag, display, drop)
+	bar := target.bar
+	if bar.Empty() {
+		return false
+	}
+	z := target.scale()
 	px := func(d float32) int { return int(math.Round(float64(d * z))) }
 	body := image.Rect(px(x), px(y), px(x+w), px(y+h))
-	for _, parent := range taskbars() {
-		if monitor, _, _ := floatMonitorFromWindow.Call(parent, 0); int64(monitor) != display.ID {
-			continue
-		}
-		bar := islandVisibleBar(parent, display)
-		if bar.Empty() || !body.Overlaps(bar.Inset(-px(104))) || !islandSameDPI(n.win.NativeHandle(), parent) {
-			continue
-		}
-		l := n.dock.layout
-		if l.parent != parent || l.bar != bar || time.Since(l.at) >= islandDockRefresh {
-			n.probeDock(parent, bar)
-		}
-		if !body.Overlaps(bar.Inset(-px(5))) {
-			continue
-		}
-		s := n.dockSlot(parent, bar, display, px(float32(pt.X)))
-		if s.parent == 0 {
-			break
-		}
-		if drop {
-			n.landIslandDock(s)
-		} else {
-			n.dock.preview = s
-			// Keep the center vertically with the mouse-driven edge until drop.
-			n.screenX = float32(s.box.Min.X+s.box.Dx()/2)/z - n.winW/2
-			_, compactH := s.size()
-			barY := float32(s.box.Min.Y) / z
-			if y < barY {
-				n.screenY = min(barY, y+h-compactH)
-			} else {
-				n.screenY = max(barY, y)
-			}
-			n.applyIslandPosition()
-			n.win.Invalidate()
-		}
-		return true
+	if !body.Overlaps(bar.Inset(-px(104))) {
+		return false
 	}
-	if old.parent != 0 {
-		n.win.Invalidate()
+	l := n.dock.layout
+	if l.parent != target.parent || l.bar != bar || time.Since(l.at) >= islandDockRefresh {
+		n.probeDock(target.parent, bar)
 	}
-	return false
+	// Hysteresis applies only to proximity; the pointer still needs a
+	// verified gap on every move and the bar must still be valid on drop.
+	margin := float32(5)
+	if old := n.dock.preview; old.parent == target.parent && old.bar == bar {
+		margin = 17
+	}
+	if !body.Overlaps(bar.Inset(-px(margin))) {
+		return false
+	}
+	s := n.dockSlot(target.parent, bar, display, px(float32(pt.X)))
+	if s.parent == 0 {
+		return false
+	}
+	_, compactH := s.size()
+	previewY := max(float32(bar.Max.Y)/z+4, y)
+	if n.dockFromBottom(s) {
+		previewY = min(float32(bar.Min.Y)/z-compactH-4, y+h-compactH)
+	}
+	previewX := float32(s.box.Min.X+s.box.Dx()/2)/z - n.winW/2
+	n.moveIslandDrag(previewX, previewY, n.dock.preview.display.ID != display.ID)
+	if drop {
+		n.landIslandDock(s)
+	} else {
+		n.setDockPreview(s)
+	}
+	return true
 }
 
 // The same composed HWND is handed to Explorer after the morph. Only a
@@ -192,7 +209,10 @@ func (n *notch) finishDock() {
 		return
 	}
 	n.dock.parent = s.parent
-	n.dock.landed = time.Now()
+	if n.dock.landing {
+		n.dock.landed = time.Now()
+		n.dock.landing = false
+	}
 	n.positionDockWindow(true)
 	n.clipEdgeTarget()
 	n.win.Invalidate()
@@ -346,7 +366,8 @@ func (n *notch) finishIslandDockRequest() {
 }
 
 func (n *notch) landIslandDock(s islandDockSlot) {
-	n.dock.slot = s
+	n.dock.slot, n.dock.preview = s, islandDockSlot{}
+	n.dock.landing = true
 	n.dock.noGap = false
 	n.open = false
 	n.sheet = islandNoSheet

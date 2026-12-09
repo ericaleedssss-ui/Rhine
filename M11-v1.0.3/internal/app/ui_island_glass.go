@@ -50,25 +50,33 @@ func (n *notch) paintIslandGlass(p *ui.Painter, r ui.Rect, radius float32, ink p
 		})
 	}
 	recess := float32(0)
-	if n.dock.preview.parent != 0 || n.dock.parent != 0 {
+	if n.compactDock().parent != 0 {
 		recess = .12
-	}
-	landing := n.dock.landed
-	glint := float32(0)
-	if !landing.IsZero() && n.dock.parent != 0 {
-		k := clamp01(float32(p.Now().Sub(landing)) / float32(340*time.Millisecond))
-		glint = (1 - k) * .38
-		if k < 1 {
-			p.After(islandReturnFrame)
-		}
 	}
 	// One directional bevel hugs the silhouette; no background stripe or blur.
 	inset := .6 / p.Scale()
 	rim := islandGlassPath(p, ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}, max(0, radius-inset))
 	p.StrokePathGradient(&rim, min(1.4, barGlassRimWide*(.62+bend*.6)), ui.LinearGradient{Angle: 124, Stops: []ui.GradientStop{
 		{At: 0, Color: white.Alpha(.56 + .18*wake + recess)}, {At: .35, Color: white.Alpha(.13)},
-		{At: .72, Color: ui.Hex("#888c9a").Alpha(.11)}, {At: 1, Color: white.Alpha(.35 + .18*bend + glint)},
+		{At: .72, Color: ui.Hex("#888c9a").Alpha(.11)}, {At: 1, Color: white.Alpha(.35 + .18*bend)},
 	}})
+	// A single specular pulse spreads along the lip after the same HWND
+	// has seated. Keep it local to the capsule, never over Explorer's icons.
+	if landing := n.dock.landed; !landing.IsZero() && n.dock.parent != 0 && r.W > 2*radius+4 {
+		k := clamp01(float32(p.Now().Sub(landing)) / float32(islandDockDuration))
+		if k < 1 {
+			w := (r.W - 2*radius) * lerp(.25, 1, k)
+			h := 1 / p.Scale()
+			edge := r.Y + h
+			if !n.dockFromBottom(n.dock.slot) {
+				edge = r.Y + r.H - 2*h
+			}
+			p.FillGradient(ui.Rect{X: r.X + (r.W-w)/2, Y: edge, W: w, H: h}, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
+				{At: 0, Color: white.Alpha(0)}, {At: .5, Color: white.Alpha(.88 * (1 - k))}, {At: 1, Color: white.Alpha(0)},
+			}}, h/2)
+			p.After(islandReturnFrame)
+		}
+	}
 	charge := float32(0)
 	if waking {
 		charge = clamp01(float32(p.Now().Sub(n.wakeAt)) / float32(islandDwell))

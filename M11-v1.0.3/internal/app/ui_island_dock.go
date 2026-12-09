@@ -28,6 +28,7 @@ type islandDockState struct {
 	probing               bool
 	preview, slot, visual islandDockSlot
 	landed                time.Time
+	landing               bool
 	request               uintptr
 	noGap                 bool
 	parent                uintptr
@@ -77,6 +78,14 @@ func islandTaskbarGap(bar image.Rectangle, occupied []image.Rectangle, x, prefer
 func (s islandDockSlot) scale() float32 { return max(1, float32(s.display.ScaleFactor)) }
 func (s islandDockSlot) size() (float32, float32) {
 	return float32(s.box.Dx()) / s.scale(), float32(s.box.Dy()) / s.scale()
+}
+
+func (n *notch) setDockPreview(s islandDockSlot) {
+	old := n.dock.preview
+	n.dock.preview = s
+	if n.win != nil && (old.parent != s.parent || old.box.Size() != s.box.Size() || old.scale() != s.scale()) {
+		n.win.Invalidate()
+	}
 }
 
 func (n *notch) compactDock() islandDockSlot {
@@ -165,7 +174,7 @@ func (n *notch) clearDock() bool {
 		return false
 	}
 	n.dock.slot, n.dock.preview, n.dock.move = islandDockSlot{}, islandDockSlot{}, nil
-	n.dock.hidden = false
+	n.dock.hidden, n.dock.landing = false, false
 	n.dock.landed = time.Time{}
 	return true
 }

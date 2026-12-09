@@ -68,6 +68,10 @@ func (n *notch) islandView(c *ui.Context) {
 	stage := ui.Box(c).Fill()
 	morph := ui.Animation{Duration: islandMorph, Ease: ui.CubicBezier(.22, .94, .36, 1)}
 	dock := n.compactDock()
+	moving := n.dragStart != nil && n.dragStart.moved && n.dragStart.button == 1 || n.dock.landing
+	if moving {
+		morph.Duration = 140 * time.Millisecond
+	}
 	tw, th := n.target()
 	w := stage.AnimateTo("width", tw, morph)
 	h := stage.AnimateTo("height", th, morph)
@@ -77,7 +81,7 @@ func (n *notch) islandView(c *ui.Context) {
 
 	// A docked child must stay within its safe slot, including while charging.
 	grow := 1 + .032*wake
-	if n.dock.parent != 0 {
+	if n.dock.parent != 0 || moving {
 		grow = 1
 	}
 	if n.dock.parent != 0 && dock.parent != 0 {
@@ -131,7 +135,9 @@ func (n *notch) islandView(c *ui.Context) {
 					x := ui.Box(k).Absolute().Top(0).Left((w-lw)/2).Size(lw, lh)
 					timing := ui.Animation{Duration: 115 * time.Millisecond, Ease: ui.EaseOut}
 					current := active == key
-					if current {
+					if moving {
+						timing.Duration = morph.Duration
+					} else if current {
 						timing.Duration, timing.Delay = 200*time.Millisecond, 160*time.Millisecond
 					}
 					alpha := x.AnimateTo("alpha", b2f(current), timing)
@@ -151,7 +157,11 @@ func (n *notch) islandView(c *ui.Context) {
 					if !current {
 						x.Disabled(true)
 					}
-					x.Opacity(alpha).Blur(8*(1-alpha)).TransformOrigin(.5, anchor).Scale(zoom, zoom).
+					x.Opacity(alpha)
+					if !moving && key != "dock" && key != "mini" {
+						x.Blur(8 * (1 - alpha))
+					}
+					x.TransformOrigin(.5, anchor).Scale(zoom, zoom).
 						Children(func() { view(k) })
 				}
 				layer("mini", n.islandWidth(), islandMiniH, 1, func(c *ui.Context) { n.islandMini(c, tr, cover) })
