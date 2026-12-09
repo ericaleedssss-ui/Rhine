@@ -246,9 +246,8 @@ func TestIslandCinemaVolumeTransport(t *testing.T) {
 		tt.Frame()
 		z := float32(zoom)
 		left, bottom := (islandWindowW-islandOpenW*z)/2, islandOpenH*z
-		var speaker ui.Rect
 		last := left
-		for _, label := range []string{"热评", "喜欢", "上一首", "播放", "下一首", "桌面歌词", "音量"} {
+		for _, label := range []string{"热评", "喜欢", "上一首", "播放", "下一首", "音量", "桌面歌词"} {
 			r, ok := tt.Find(label)
 			if !ok || r.X < last || r.X+r.W > islandWindowW-left || r.Y+r.H > bottom ||
 				math.Abs(float64(r.Y-islandControlY*z)) > .1 {
@@ -257,9 +256,10 @@ func TestIslandCinemaVolumeTransport(t *testing.T) {
 			if label == "播放" && math.Abs(float64(r.X+r.W/2-islandWindowW/2)) > .1 {
 				t.Fatalf("play is not centered: %v", r)
 			}
-			last, speaker = r.X+r.W, r
+			last = r.X + r.W
 		}
 		saveIslandFrame(t, tt, fmt.Sprintf("cinema-transport-%d", int(100*zoom)))
+		speaker, _ := tt.Find("音量")
 		tt.Scroll(speaker.X+speaker.W/2, speaker.Y+speaker.H/2, 0, -100*z)
 		if math.Abs(a.volume-.51) > .001 || a.settings.Volume != a.volume {
 			t.Fatalf("scroll did not increase playback volume: %f, %f", a.volume, a.settings.Volume)
@@ -282,6 +282,13 @@ func TestIslandCinemaVolumeTransport(t *testing.T) {
 		tt.Key(0, ui.KeyEscape)
 		if _, shown := tt.Find("调节音量"); shown || n.island.volumeOpen || !n.open || tt.FramePending() {
 			t.Fatal("closing the volume slider should leave the paused player expanded and idle")
+		}
+		if os.Getenv("RHINE_ISLAND_FRAMES") != "" {
+			a.liked = map[int64]bool{a.pl.Current().ID: true}
+			a.volume = 0
+			tt.Move(0, islandWindowH-1)
+			saveIslandFrame(t, tt, fmt.Sprintf("cinema-transport-liked-muted-%d", int(100*zoom)))
+			a.liked = nil
 		}
 	}
 }

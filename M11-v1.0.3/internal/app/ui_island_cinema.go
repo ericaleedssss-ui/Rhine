@@ -30,11 +30,12 @@ const (
 
 const (
 	cinemaCommentButton = -1
-	cinemaVolumeButton  = 5
+	cinemaVolumeButton  = 4
+	cinemaLyricButton   = 5
 )
 
 // Card-relative geometry, shared by the controls and the lyrics return flight.
-// The two outer controls keep the middle five (and their flight anchors) fixed.
+// Indices are measured from the original play/previous/next positions.
 func islandTransportButton(i int) ui.Rect {
 	return ui.Rect{X: (islandOpenW-islandControl)/2 + float32(i-2)*cinemaControlPitch,
 		Y: islandControlY, W: islandControl, H: islandControl}
@@ -311,18 +312,20 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui
 	if n.island.tools.comments {
 		commentInk = islandAccent
 	}
-	hot.Children(func() { ui.Icon(c, iconComment).Size(17, 17).TextColor(commentInk) })
-	icon, col, label := iconHeart, ink.text, "喜欢"
+	hot.Children(func() { ui.Icon(c, iconComment).Size(18, 18).TextColor(commentInk) })
+	// Match the visible silhouettes, not the nominal 24-unit SVG boxes.
+	// A filled heart reads heavier, while the skip marks are wider than tall.
+	icon, col, label, heartSize := iconHeart, ink.text, "喜欢", float32(18)
 	if tr != nil && a.isLiked(tr) {
-		icon, col, label = iconHeartFill, islandAccent, "取消喜欢"
+		icon, col, label, heartSize = iconHeartFill, islandAccent, "取消喜欢", 19
 	}
 	like := button(0, "island-like", label, enabled && tr != nil && !heartless(tr))
-	like.Children(func() { ui.Icon(c, icon).Size(20, 20).TextColor(col) })
+	like.Children(func() { ui.Icon(c, icon).Size(heartSize, heartSize).TextColor(col) })
 	if like.Clicked() && tr != nil {
 		a.toggleLike(tr)
 	}
 	prev := button(1, "island-prev", "上一首", enabled && !strings.HasPrefix(pl.Radio(), "fm:"))
-	prev.Children(func() { ui.Icon(c, iconPrev).Size(20, 20) })
+	prev.Children(func() { ui.Icon(c, iconPrev).Size(18.5, 18.5).Scale(1, 1.16) })
 	if prev.Clicked() {
 		pl.Prev()
 	}
@@ -337,18 +340,25 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui
 		pl.TogglePlay()
 	}
 	next := button(3, "island-next", "下一首", enabled)
-	next.Children(func() { ui.Icon(c, iconNext).Size(20, 20) })
+	next.Children(func() { ui.Icon(c, iconNext).Size(18.5, 18.5).Scale(1, 1.16) })
 	if next.Clicked() {
 		pl.Next()
 	}
-	lyric := button(4, "island-lyrics", "桌面歌词", enabled)
-	lyric.Children(func() { ui.Text(c, "词").FontSize(15.5).FontWeight(600).Opacity(1 - .42*b2f(!a.settings.DeskLyrics)) })
+	volume := button(cinemaVolumeButton, "cinema-volume", "音量", enabled).Cursor(ui.CursorPointer)
+	volume.Children(func() {
+		glyph := volumeIcon(a.volume)
+		mark := ui.Icon(c, glyph).Size(17.5, 17.5).Scale(1, 1.12)
+		if glyph == iconVolumeLow {
+			// Without the outer wave, the ink sits left of the viewbox center.
+			mark.Translate(1.6, 0)
+		}
+	})
+	lyric := button(cinemaLyricButton, "island-lyrics", "桌面歌词", enabled)
+	lyric.Children(func() { ui.Text(c, "词").FontSize(17).FontWeight(600).Opacity(1 - .42*b2f(!a.settings.DeskLyrics)) })
 	if lyric.Clicked() {
 		n.toggleIslandDeskLyrics(lyric.Bounds())
 	}
 	n.cinemaStage(c.Key("cinema-stage"), tr, title, artist, ink, enabled)
-	volume := button(cinemaVolumeButton, "cinema-volume", "音量", enabled).Cursor(ui.CursorPointer)
-	volume.Children(func() { ui.Icon(c, volumeIcon(a.volume)).Size(21, 21) })
 	if enabled {
 		n.cinemaVolume(c.Key("cinema-volume-panel"), volume, ink)
 	}

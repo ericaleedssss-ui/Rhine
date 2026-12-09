@@ -35,11 +35,21 @@ func TestMain(m *testing.M) {
 
 // The composed capsule and expanded panel both blend their curved edge into the desktop.
 func TestIslandNativeRoundedEdges(t *testing.T) {
+	testIslandNativeFlyout(t, false)
+}
+
+// The lyrics flight starts at the transport button and returns after repositioning and scaling.
+func TestIslandNativeLyricsFlight(t *testing.T) {
+	testIslandNativeFlyout(t, true)
+}
+
+func testIslandNativeFlyout(t *testing.T, flightOnly bool) {
+	t.Helper()
 	if os.Getenv("RHINE_ISLAND_NATIVE") != "1" {
 		t.Skip("requires an interactive Windows desktop")
 	}
 	var art *artwork
-	if os.Getenv("RHINE_ISLAND_FRAMES") != "" {
+	if !flightOnly && os.Getenv("RHINE_ISLAND_FRAMES") != "" {
 		art, _ = loadCinemaQA(t)
 	}
 	result := make(chan error, 1)
@@ -141,7 +151,7 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 			background.Hide()
 			a.motion = motionFull
 			a.pl.Cue([]netease.Track{{ID: 1, Name: "桌面歌词动画"}})
-			button := islandTransportButton(4)
+			button := islandTransportButton(cinemaLyricButton)
 			button.X += (islandWindowW - islandOpenW) / 2
 			origin := n.win.ContentBounds()
 			n.toggleIslandDeskLyrics(button)
@@ -191,6 +201,14 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 				finish(nil)
 			}
 			checkReturn(60)
+		}
+		if flightOnly {
+			n.open = true
+			n.lastInside = time.Now()
+			n.place()
+			n.win.Invalidate()
+			frame(islandMorph+100*time.Millisecond, startFlight)
+			return
 		}
 		showCinema := func() {
 			if art == nil {

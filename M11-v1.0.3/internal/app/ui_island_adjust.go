@@ -415,7 +415,7 @@ func (n *notch) deskReturnTarget() ui.Rect {
 	n.place()
 	n.poll()
 	n.win.Invalidate()
-	button := islandTransportButton(4)
+	button := islandTransportButton(cinemaLyricButton)
 	button.X += (n.winW/n.islandZoom() - islandOpenW) / 2
 	return n.islandScreenRect(button, n.screenX, n.screenY)
 }

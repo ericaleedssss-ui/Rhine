@@ -51,7 +51,7 @@ func TestIslandClickAndSeek(t *testing.T) {
 		t.Fatalf("click at halfway sought to %v", pos)
 	}
 	button, ok := tt.Find("桌面歌词")
-	want := islandTransportButton(4)
+	want := islandTransportButton(cinemaLyricButton)
 	want.X += (islandWindowW - islandOpenW) / 2
 	if !ok || button != want {
 		t.Fatalf("actual lyrics control is %v; return-flight geometry is %v", button, want)
