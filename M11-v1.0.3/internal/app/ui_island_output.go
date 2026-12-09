@@ -18,6 +18,14 @@ const (
 	islandOutputSheet
 )
 
+func (n *notch) setIslandPinOpen(on bool) {
+	n.a.settings.NotchPinOpen = on
+	if on {
+		n.open = true
+	}
+	n.a.changed()
+}
+
 func (n *notch) showIslandSheet(sheet islandSheet) {
 	if n.a.quitting || n.sheet == sheet {
 		return
@@ -226,17 +234,14 @@ func (n *notch) islandAdjustView(c *ui.Context) {
 					n.islandSheetSegments(c, ink, islandWidths[:], 36, n.islandWidthPreset(), func(i int) { n.setIslandWidth(islandWidths[i]) })
 				})
 				n.islandSheetRow(c.Key("hold"), "固定展开", "移开不自动收起", ink, func() {
-					on := &a.settings.NotchPinOpen
-					b := ui.SwitchBase(c.Key("pin"), on).Label("切换固定展开").Size(34, 18).Radius(9).FocusRing(false)
-					pos := b.AnimateTo("thumb", b2f(*on), ui.Animation{Duration: 130 * time.Millisecond})
+					on := a.settings.NotchPinOpen
+					b := ui.SwitchBase(c.Key("pin"), &on).Label("切换固定展开").Size(34, 18).Radius(9).FocusRing(false)
+					pos := b.AnimateTo("thumb", b2f(on), ui.Animation{Duration: 130 * time.Millisecond})
 					b.Background(ink.text.Alpha(.18).Mix(islandAccent, pos)).Draw(func(p *ui.Painter, r ui.Rect) {
 						p.Fill(ui.Rect{X: r.X + 2 + pos*(r.W-r.H), Y: r.Y + 2, W: r.H - 4, H: r.H - 4}, white, (r.H-4)/2)
 					})
 					if b.Changed() {
-						if *on {
-							n.open = true
-						}
-						a.changed()
+						n.setIslandPinOpen(on)
 					}
 				})
 			})

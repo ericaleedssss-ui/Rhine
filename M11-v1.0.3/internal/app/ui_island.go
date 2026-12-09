@@ -41,6 +41,7 @@ type islandState struct {
 	cinema                   islandCinemaCache
 	cinemaLyrics             islandCinemaLyrics
 	tools                    cinemaToolState
+	volumeOpen               bool
 }
 
 func (n *notch) islandRadius(h float32) float32 {
@@ -193,7 +194,7 @@ func (n *notch) islandView(c *ui.Context) {
 		if n.island.track != tr.ID {
 			// Preserve the one in-flight panorama slot across songs. Its result
 			// is accepted only if the new view still wants the same key.
-			n.island = islandState{track: tr.ID, cinema: n.island.cinema}
+			n.island = islandState{track: tr.ID, cinema: n.island.cinema, volumeOpen: n.island.volumeOpen}
 		}
 	}
 	active := "mini"
@@ -209,6 +210,9 @@ func (n *notch) islandView(c *ui.Context) {
 	}
 	if tw == 0 {
 		active = ""
+	}
+	if active != "full" {
+		n.island.volumeOpen = false
 	}
 	if tr == nil {
 		n.island.tools = cinemaToolState{}

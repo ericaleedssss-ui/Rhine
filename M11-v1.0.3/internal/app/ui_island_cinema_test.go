@@ -2,16 +2,20 @@ package app
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/lyrics"
@@ -132,13 +136,13 @@ func TestIslandCinemaCopyLink(t *testing.T) {
 		}
 		row, ok := tt.Find("复制链接")
 		id, idOK := tt.Find("打开正在播放")
-		hot, hotOK := tt.Find("热评")
-		out, outOK := tt.Find("输出设备")
+		lock, lockOK := tt.Find("锁定展开")
 		z := float32(zoom)
 		left := (islandWindowW - islandOpenW*z) / 2
-		if !ok || !idOK || !hotOK || !outOK || id.X+id.W > hot.X || hot.X+hot.W > row.X || row.X+row.W > out.X ||
-			out.X+out.W > left+islandOpenW*z || row.Y < 0 || row.Y+row.H > cinemaStaveY*z {
-			t.Fatalf("top bar must fit without overlap at scale %v: %v %v %v %v", zoom, id, hot, row, out)
+		// 456,13 was the chain's card-relative origin before comments moved.
+		if !ok || !idOK || !lockOK || id.X+id.W > row.X || row.X+row.W > lock.X ||
+			math.Abs(float64(row.X-left-456*z)) > .1 || math.Abs(float64(row.Y-13*z)) > .1 {
+			t.Fatalf("chain moved or overlaps a header control at scale %v: %v %v %v", zoom, id, row, lock)
 		}
 		accentPixels := func() int {
 			image := tt.Image()
@@ -180,11 +184,6 @@ func TestIslandCinemaCopyLink(t *testing.T) {
 			t.Fatalf("failed copy showed success color: %d → %d", base, got)
 		}
 		clipErr = nil
-		click("输出设备")
-		if n.sheet != islandOutputSheet {
-			t.Fatal("the speaker did not open the island's existing output sheet")
-		}
-		n.closeIslandOutputs()
 	}
 }
 
@@ -226,5 +225,112 @@ func TestIslandCinemaHotCommentAction(t *testing.T) {
 	click("热评")
 	if n.island.tools.comments || tt.HasText("第一条热评") || !n.open || n.sheet != islandNoSheet {
 		t.Fatal("closing hot comments did not return to the expanded lyrics")
+	}
+}
+
+// The two outer controls fit around the existing transport, and the speaker
+// controls playback volume in place without switching to the device sheet.
+func TestIslandCinemaVolumeTransport(t *testing.T) {
+	a := newTestApp()
+	a.settings.Notch, a.settings.NotchVirtual = true, true
+	art, photo := loadCinemaQA(t)
+	seedCinemaQA(a, art)
+	n := &notch{a: a, edge: true, open: true, winW: islandWindowW, winH: islandWindowH}
+	a.notch = n
+	for _, zoom := range []float64{1, 1.4} {
+		a.settings.NotchScale, a.settings.NotchLightGlass = zoom, zoom > 1
+		presetCinemaQABitmap(n, art, photo, zoom == 1)
+		a.volume = .50
+		a.applyUserVolume()
+		tt := ui.NewTester(n.view, islandWindowW, islandWindowH)
+		tt.Frame()
+		z := float32(zoom)
+		left, bottom := (islandWindowW-islandOpenW*z)/2, islandOpenH*z
+		var speaker ui.Rect
+		last := left
+		for _, label := range []string{"热评", "喜欢", "上一首", "播放", "下一首", "桌面歌词", "音量"} {
+			r, ok := tt.Find(label)
+			if !ok || r.X < last || r.X+r.W > islandWindowW-left || r.Y+r.H > bottom ||
+				math.Abs(float64(r.Y-islandControlY*z)) > .1 {
+				t.Fatalf("%.0f%%: %q overlaps or left the transport row: %v", 100*zoom, label, r)
+			}
+			if label == "播放" && math.Abs(float64(r.X+r.W/2-islandWindowW/2)) > .1 {
+				t.Fatalf("play is not centered: %v", r)
+			}
+			last, speaker = r.X+r.W, r
+		}
+		saveIslandFrame(t, tt, fmt.Sprintf("cinema-transport-%d", int(100*zoom)))
+		tt.Scroll(speaker.X+speaker.W/2, speaker.Y+speaker.H/2, 0, -100*z)
+		if math.Abs(a.volume-.51) > .001 || a.settings.Volume != a.volume {
+			t.Fatalf("scroll did not increase playback volume: %f, %f", a.volume, a.settings.Volume)
+		}
+		if err := tt.Click("音量"); err != nil {
+			t.Fatal(err)
+		}
+		bar, ok := tt.Find("调节音量")
+		if !ok || n.sheet != islandNoSheet || bar.X < left || bar.X+bar.W > islandWindowW-left || bar.Y+bar.H > cinemaStaveY*z {
+			t.Fatalf("volume must open as a slider inside the card, above seek: %v, sheet %v", bar, n.sheet)
+		}
+		y := bar.Y + bar.H/2
+		tt.Press(bar.X+.25*bar.W, y)
+		tt.Move(bar.X+.80*bar.W, y)
+		tt.Release(bar.X+.80*bar.W, y)
+		if a.volume < .78 || a.volume > .85 || a.settings.Volume != a.volume {
+			t.Fatalf("drag did not set the shared playback volume: %f, %f", a.volume, a.settings.Volume)
+		}
+		saveIslandFrame(t, tt, fmt.Sprintf("cinema-volume-%d", int(100*zoom)))
+		tt.Key(0, ui.KeyEscape)
+		if _, shown := tt.Find("调节音量"); shown || n.island.volumeOpen || !n.open || tt.FramePending() {
+			t.Fatal("closing the volume slider should leave the paused player expanded and idle")
+		}
+	}
+}
+
+// The lock and settings act on the same persisted pin instead of MiniLocked.
+func TestIslandCinemaPinOpen(t *testing.T) {
+	a := newTestApp()
+	a.settings.Notch, a.settings.NotchVirtual, a.settings.MiniLocked = true, true, true
+	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
+	n := &notch{a: a, edge: true, open: true, winW: islandWindowW, winH: islandWindowH}
+	a.notch = n
+	tt := ui.NewTester(n.view, islandWindowW, islandWindowH)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkSaved := func(on bool) {
+		t.Helper()
+		data, err := os.ReadFile(a.settings.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var saved settings
+		if err := json.Unmarshal(data, &saved); err != nil || saved.NotchPinOpen != on || !saved.MiniLocked || !a.settings.MiniLocked {
+			t.Fatalf("did not persist pin=%v independently of mini lock: %v, %v", on, saved.NotchPinOpen, err)
+		}
+	}
+	tt.Frame()
+	click("锁定展开")
+	checkSaved(true)
+	outside := mygo.Point{X: -1000, Y: -1000}
+	n.updateIslandPointer(outside, n.lastInside.Add(time.Second))
+	if !n.open || !a.settings.NotchPinOpen {
+		t.Fatal("the top lock did not hold the island open when leaving the card")
+	}
+	n.beginIslandAdjust()
+	tt.Frame()
+	tt.Advance(islandMorph)
+	click("切换固定展开")
+	checkSaved(false)
+	click("完成")
+	tt.Advance(islandMorph)
+	click("锁定展开")
+	click("解锁展开")
+	checkSaved(false)
+	n.updateIslandPointer(outside, n.lastInside.Add(time.Second))
+	if n.open {
+		t.Fatal("unlocking did not restore automatic collapse")
 	}
 }

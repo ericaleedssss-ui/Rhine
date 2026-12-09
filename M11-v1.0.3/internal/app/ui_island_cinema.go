@@ -28,7 +28,13 @@ const (
 	cinemaRasterH      = 319
 )
 
-// Card-relative geometry, shared by the actual controls and the lyrics return flight.
+const (
+	cinemaCommentButton = -1
+	cinemaVolumeButton  = 5
+)
+
+// Card-relative geometry, shared by the controls and the lyrics return flight.
+// The two outer controls keep the middle five (and their flight anchors) fixed.
 func islandTransportButton(i int) ui.Rect {
 	return ui.Rect{X: (islandOpenW-islandControl)/2 + float32(i-2)*cinemaControlPitch,
 		Y: islandControlY, W: islandControl, H: islandControl}
@@ -252,12 +258,12 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui
 		if ink.dark {
 			shade = ui.Hex("#101217").Alpha(.64)
 		}
-		ui.Box(c.Key("cinema-clear-tools")).Absolute().Right(cinemaPadX-3).Top(cinemaPadTop).Size(114, cinemaTopH).Radius(14).Background(shade).PassThrough()
+		ui.Box(c.Key("cinema-clear-tools")).Absolute().Right(cinemaPadX-3).Top(cinemaPadTop).Size(cinemaToolsW+6, cinemaTopH).Radius(14).Background(shade).PassThrough()
 		ui.Box(c.Key("cinema-clear-words")).Absolute().Left(cinemaPadX+cinemaLyricInset-5).Top(cinemaStageY).Size(cinemaStageW+10, cinemaStageH).Radius(14).Background(shade).PassThrough()
 		ui.Box(c.Key("cinema-clear-transport")).Absolute().Left(cinemaPadX-5).Top(cinemaStaveY).Size(islandOpenW-2*cinemaPadX+10, islandOpenH-cinemaStaveY-7).Radius(16).Background(shade).PassThrough()
 	}
 	ui.Row(c.Key("cinema-top")).Absolute().Left(cinemaPadX).Top(cinemaPadTop).Size(islandOpenW-2*cinemaPadX, cinemaTopH).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		AlignItems(ui.Center).Children(func() {
 		id := ui.ButtonBase(c.Key("island-cover")).Height(30).MaxWidth(390).Radius(15).FocusRing(false).Label("打开正在播放").
 			AlignItems(ui.Center).Gap(9).Padding(3, 12, 3, 3).Disabled(!enabled || tr == nil)
 		shell := ui.RGBA(12, 14, 20, .48)
@@ -281,9 +287,8 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui
 			a.showMain()
 			a.redraw()
 		}
-		n.cinemaActions(c.Key("cinema-actions"), tr, ink, enabled)
 	})
-	n.cinemaStage(c.Key("cinema-stage"), tr, title, artist, ink, enabled)
+	n.cinemaActions(c.Key("cinema-actions"), tr, ink, enabled)
 	ui.Row(c.Key("cinema-stave")).Absolute().Top(cinemaStaveY).Left(cinemaPadX).Size(islandOpenW-2*cinemaPadX, cinemaStaveH).
 		Gap(9).AlignItems(ui.Center).Children(func() {
 		n.islandTime(c, ink, false)
@@ -298,6 +303,15 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui
 		}
 		return el
 	}
+	hot := button(cinemaCommentButton, "cinema-hot", "热评", enabled && tr != nil)
+	if hot.Clicked() {
+		n.island.tools.comments = !n.island.tools.comments
+	}
+	commentInk := ink.text.Alpha(.86)
+	if n.island.tools.comments {
+		commentInk = islandAccent
+	}
+	hot.Children(func() { ui.Icon(c, iconComment).Size(17, 17).TextColor(commentInk) })
 	icon, col, label := iconHeart, ink.text, "喜欢"
 	if tr != nil && a.isLiked(tr) {
 		icon, col, label = iconHeartFill, islandAccent, "取消喜欢"
@@ -331,5 +345,11 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui
 	lyric.Children(func() { ui.Text(c, "词").FontSize(15.5).FontWeight(600).Opacity(1 - .42*b2f(!a.settings.DeskLyrics)) })
 	if lyric.Clicked() {
 		n.toggleIslandDeskLyrics(lyric.Bounds())
+	}
+	n.cinemaStage(c.Key("cinema-stage"), tr, title, artist, ink, enabled)
+	volume := button(cinemaVolumeButton, "cinema-volume", "音量", enabled).Cursor(ui.CursorPointer)
+	volume.Children(func() { ui.Icon(c, volumeIcon(a.volume)).Size(21, 21) })
+	if enabled {
+		n.cinemaVolume(c.Key("cinema-volume-panel"), volume, ink)
 	}
 }

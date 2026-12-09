@@ -25,31 +25,18 @@ type cinemaToolState struct {
 	commentIndex int
 }
 
+const (
+	cinemaToolSize = 32
+	cinemaToolGap  = 6
+	cinemaToolsW   = 2*cinemaToolSize + cinemaToolGap
+)
+
 func (n *notch) cinemaActions(c *ui.Context, tr *netease.Track, ink palette, enabled bool) {
 	s := &n.island.tools
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		// A generous hit target with no visible disc, outline, or hover fill.
-		action := func(key, label string, enabled, active bool) (ui.Element, ui.Color) {
-			b := ui.ButtonBase(c.Key(key)).Size(32, 32).Center().FocusRing(false).Label(label).Disabled(!enabled).Cursor(ui.CursorPointer)
-			col := ink.text.Alpha(.86)
-			switch {
-			case !enabled:
-				col = ink.text.Alpha(.32)
-			case active:
-				col = islandAccent
-			case b.Pressed():
-				col = ink.text.Alpha(.66)
-			case b.Hovered() || b.FocusVisible():
-				col = ink.text
-			}
-			return b, col
-		}
-		comment, col := action("hot", "热评", enabled && tr != nil, s.comments)
-		comment.Children(func() { ui.Icon(c, iconComment).Size(17, 17).TextColor(col) })
-		if comment.Clicked() {
-			s.comments = !s.comments
-		}
-
+	// Anchor both tools to the right edge so moving comments to the transport
+	// row doesn't shift the copy link or the trailing control.
+	ui.Row(c).Absolute().Right(cinemaPadX).Top(cinemaPadTop).Size(cinemaToolsW, cinemaTopH).
+		Gap(cinemaToolGap).AlignItems(ui.Center).Children(func() {
 		link := songLinkAction(tr, func(err error) {
 			if err != nil {
 				c.Announce("复制链接失败")
@@ -60,7 +47,17 @@ func (n *notch) cinemaActions(c *ui.Context, tr *netease.Track, ink palette, ena
 			}
 		})
 		canCopy := enabled && tr != nil
-		copyButton, col := action("copy-link", link.label, canCopy, false)
+		copyButton := ui.ButtonBase(c.Key("copy-link")).Size(cinemaToolSize, cinemaToolSize).Center().
+			FocusRing(false).Label(link.label).Disabled(!canCopy).Cursor(ui.CursorPointer)
+		col := ink.text.Alpha(.86)
+		switch {
+		case !canCopy:
+			col = ink.text.Alpha(.32)
+		case copyButton.Pressed():
+			col = ink.text.Alpha(.66)
+		case copyButton.Hovered() || copyButton.FocusVisible():
+			col = ink.text
+		}
 		if canCopy && copyButton.Clicked() {
 			link.do()
 		}
@@ -71,13 +68,51 @@ func (n *notch) cinemaActions(c *ui.Context, tr *netease.Track, ink palette, ena
 		col = copyButton.AnimateColor("copy-ink", col, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut})
 		copyButton.Children(func() { ui.Icon(c, link.icon).Size(17, 17).TextColor(col) })
 
-		output, col := action("output", "输出设备", enabled, false)
-		output.Children(func() {
-			ui.Box(c).Size(22, 22).Draw(func(p *ui.Painter, r ui.Rect) { paintIslandSpeaker(p, r, col) })
-		})
-		if output.Clicked() {
-			n.toggleIslandOutputs()
+		locked := n.a.settings.NotchPinOpen
+		icon, label := iconUnlock, "锁定展开"
+		if locked {
+			icon, label = iconLock, "解锁展开"
 		}
+		ui.Box(c.Key("lock-slot")).Size(cinemaToolSize, cinemaToolSize).Center().Children(func() {
+			lock := iconButton(c.Key("lock"), icon, 14, ink.text.Alpha(.86), label).
+				Size(26, 26).FocusRing(false).Disabled(!enabled).Cursor(ui.CursorPointer)
+			if lock.Clicked() {
+				n.setIslandPinOpen(!locked)
+			}
+		})
+	})
+}
+
+func (n *notch) cinemaVolume(c *ui.Context, speaker ui.Element, ink palette) {
+	a := n.a
+	open := &n.island.volumeOpen
+	if speaker.Clicked() {
+		*open = !*open
+	}
+	speaker.HandleInput(a.scrollVolume)
+	ui.PopoverBase(c.Key("volume-panel"), speaker, open, func(panel ui.Element) {
+		pop := popoverColors(ink.dark)
+		// Keep the panel above the stave, inside the existing rounded HWND.
+		panel.AttachTo(speaker, ui.AnchorTopEnd, ui.AnchorBottomEnd).Margin(0, 0, cinemaStaveH+8, 0).
+			Row().Size(160, 36).Padding(0, 10).Gap(6).AlignItems(ui.Center).
+			Radius(12).Background(pop.fill).Border(.75, pop.edge).HandleInput(a.scrollVolume)
+		const knob = 10
+		bar := ui.SliderBase(c.Key("volume-slider"), &a.volume, 0, 1).Grow(1).Height(30).PaddingX(knob / 2).
+			Step(.01).Label("调节音量").Cursor(ui.CursorPointer)
+		if bar.Changed() {
+			a.applyUserVolume()
+		}
+		v := float32(a.volume)
+		bar.Draw(func(p *ui.Painter, r ui.Rect) {
+			x, cy, w := r.X+knob/2, r.Y+r.H/2, r.W-knob
+			p.Fill(ui.Rect{X: x, Y: cy - 2, W: w, H: 4}, pop.track, 2)
+			if v > 0 {
+				p.Fill(ui.Rect{X: x, Y: cy - 2, W: w * v, H: 4}, islandAccent, 2)
+			}
+			p.Fill(ui.Rect{X: x + w*v - knob/2, Y: cy - knob/2, W: knob, H: knob}, pop.knob, knob/2)
+		})
+		ui.Textf(c.Key("volume-percent"), "%d%%", int(a.volume*100+.5)).Width(34).
+			FontSize(11).FontFeatures("tnum").TextAlign(ui.End).TextColor(ink.text.Alpha(.78))
 	})
 }
 
