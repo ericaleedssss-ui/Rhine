@@ -32,9 +32,6 @@ func (s *cinemaText) shape(text string, font ui.Font) *ui.TextLayout {
 }
 
 func (n *notch) islandCinemaLyricView(c *ui.Context, title, artist string, ink palette) {
-	const width = islandOpenW - 2*cinemaPadX - cinemaLyricInset
-	const stageY = cinemaPadTop + cinemaTopH
-	const stageH = cinemaStaveY - stageY
 	a, state := n.a, &n.island.cinemaLyrics
 	pl := a.pl
 	family := a.fontFamily()
@@ -65,8 +62,8 @@ func (n *notch) islandCinemaLyricView(c *ui.Context, title, artist string, ink p
 			c.After(max(12*time.Millisecond, time.Duration(float64(lines[i+1].At-pos)/pl.Speed())))
 		}
 	}
-	stage := ui.Column(c).Absolute().Left(cinemaPadX+cinemaLyricInset).Top(stageY).
-		Size(width, stageH).Justify(ui.Center)
+	const width = cinemaStageW
+	stage := ui.Column(c).Fill().Justify(ui.Center)
 	stage.Children(func() {
 		if strings.TrimSpace(line.Text) == "" {
 			cinemaLyricRow(c.Key("title"), width, 25, state.title.shape(title, font(16.5, 700)), ink.text.Alpha(.91), nil, nil)

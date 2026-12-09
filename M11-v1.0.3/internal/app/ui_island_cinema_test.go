@@ -2,10 +2,12 @@ package app
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,5 +96,103 @@ func TestIslandCinemaBackdrop(t *testing.T) {
 		if dark && (c.R > 54 || foot.R > 85) || !dark && (c.R < 230 || foot.R < 228) {
 			t.Fatalf("dark=%v: insufficient contrast for controls: right %v, foot %v", dark, c, foot)
 		}
+	}
+}
+
+// The toolbar icon copies the URL in one click without opening a share popup.
+func TestIslandCinemaCopyLink(t *testing.T) {
+	a := newTestApp()
+	a.settings.Notch, a.settings.NotchVirtual = true, true
+	art, photo := loadCinemaQA(t)
+	seedCinemaQA(a, art)
+	longTitle := strings.Repeat("很长的歌名", 18)
+	a.pl.Cue([]netease.Track{{ID: 17, Name: longTitle, Artists: []netease.Artist{{Name: "歌手"}}, Album: netease.Album{PicURL: cinemaQACoverURL}, Duration: 174000}})
+	n := &notch{a: a, edge: true, open: true, winW: islandWindowW, winH: islandWindowH}
+	a.notch = n
+	presetCinemaQABitmap(n, art, photo, true)
+	var copied []string
+	old := copyText
+	copyText = func(text string) error { copied = append(copied, text); return nil }
+	t.Cleanup(func() { copyText = old })
+	for _, zoom := range []float64{1, 1.4} {
+		a.settings.NotchScale = zoom
+		if zoom == 1.4 {
+			a.settings.NotchLightGlass = true
+			presetCinemaQABitmap(n, art, photo, false)
+		}
+		tt := ui.NewTester(n.view, islandWindowW, islandWindowH)
+		tt.Frame()
+		click := func(label string) {
+			t.Helper()
+			if err := tt.Click(label); err != nil {
+				t.Fatalf("at %.0f%%: %v", zoom*100, err)
+			}
+		}
+		row, ok := tt.Find("复制链接")
+		id, idOK := tt.Find("打开正在播放")
+		hot, hotOK := tt.Find("热评")
+		out, outOK := tt.Find("输出设备")
+		z := float32(zoom)
+		left := (islandWindowW - islandOpenW*z) / 2
+		if !ok || !idOK || !hotOK || !outOK || id.X+id.W > hot.X || hot.X+hot.W > row.X || row.X+row.W > out.X ||
+			out.X+out.W > left+islandOpenW*z || row.Y < 0 || row.Y+row.H > cinemaStaveY*z {
+			t.Fatalf("top bar must fit without overlap at scale %v: %v %v %v %v", zoom, id, hot, row, out)
+		}
+		saveIslandFrame(t, tt, fmt.Sprintf("cinema-link-icon-%d", int(100*zoom)))
+		before := len(copied)
+		click("复制链接")
+		if len(copied) != before+1 || copied[before] != a.pl.Current().URL() || a.nowPlaying || a.menu.open || n.sheet != islandNoSheet {
+			t.Fatalf("one click must directly copy the track URL without opening another view: %v", copied)
+		}
+		tt.Frame()
+		if _, ok := tt.Find("分享菜单"); ok {
+			t.Fatal("copying must not open a share menu")
+		}
+		click("输出设备")
+		if n.sheet != islandOutputSheet {
+			t.Fatal("the speaker did not open the island's existing output sheet")
+		}
+		n.closeIslandOutputs()
+	}
+}
+
+// The borderless comment action swaps in the current song's card, cycles
+// usable hot comments, and returns to lyrics without changing the HWND.
+func TestIslandCinemaHotCommentAction(t *testing.T) {
+	a := newTestApp()
+	a.settings.Notch, a.settings.NotchVirtual = true, true
+	a.pl.Cue([]netease.Track{{ID: 18, Name: "一首歌"}})
+	a.comments = commentState{track: 18, loaded: true, hot: []netease.Comment{
+		{ID: 1, Content: "\n "}, {ID: 2, Content: strings.Repeat("长", quietRunes+1)},
+		{ID: 3, Content: "第一条热评"}, {ID: 4, Content: "第二条热评"},
+	}}
+	n := &notch{a: a, edge: true, open: true, winW: islandWindowW, winH: islandWindowH}
+	a.notch = n
+	tt := ui.NewTester(n.view, islandWindowW, islandWindowH)
+	tt.Frame()
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(360 * time.Millisecond)
+		tt.Frame()
+	}
+	click("热评")
+	if !tt.HasText("第一条热评") {
+		t.Fatal("hot comments did not skip unusable items")
+	}
+	click("下一条热评")
+	if !tt.HasText("第二条热评") {
+		t.Fatal("clicking the card did not select the next comment")
+	}
+	click("下一条热评")
+	if !tt.HasText("第一条热评") {
+		t.Fatal("hot comments did not wrap to the first item")
+	}
+	saveIslandFrame(t, tt, "cinema-hot-comment")
+	click("热评")
+	if n.island.tools.comments || tt.HasText("第一条热评") || !n.open || n.sheet != islandNoSheet {
+		t.Fatal("closing hot comments did not return to the expanded lyrics")
 	}
 }

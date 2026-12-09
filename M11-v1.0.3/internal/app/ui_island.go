@@ -40,6 +40,7 @@ type islandState struct {
 	lyrics                   islandLyrics
 	cinema                   islandCinemaCache
 	cinemaLyrics             islandCinemaLyrics
+	tools                    cinemaToolState
 }
 
 func (n *notch) islandRadius(h float32) float32 {
@@ -212,6 +213,9 @@ func (n *notch) islandView(c *ui.Context) {
 	}
 	if tw == 0 {
 		active = ""
+	}
+	if tr == nil {
+		n.island.tools = cinemaToolState{}
 	}
 	panorama := n.islandPanorama(tr, ink.dark, active == "full" || waking)
 	fromBottom := n.dockFromBottom(n.dock.slot)

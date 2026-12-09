@@ -24,6 +24,16 @@ var copyText = func(text string) error {
 	return nil
 }
 
+// songLinkAction is shared by the full song menu and the island toolbar.
+func songLinkAction(tr *netease.Track, done func(error)) menuAction {
+	return menuAction{label: "复制链接", icon: iconLink, do: func() {
+		err := copyText(tr.URL())
+		if done != nil {
+			done(err)
+		}
+	}}
+}
+
 // songActions lists what can be done with tr, in groups: copying its title,
 // its title with its artists, or the link to its page, opening its artists'
 // or album's, and, signed in, adding it to a playlist or taking it out of
@@ -78,7 +88,7 @@ func (a *app) trackMenuActions(tr *netease.Track, pid int64, detail bool) [][]me
 		{
 			{label: "复制歌名", icon: iconCopy, do: func() { copyText(tr.Name) }},
 			{label: "复制歌名和歌手", icon: iconCopy, do: func() { copyText(tr.Name + " - " + tr.ArtistNames()) }},
-			{label: "复制链接", icon: iconLink, do: func() { copyText(tr.URL()) }},
+			songLinkAction(tr, nil),
 		},
 	}
 	if tr.LocalPath != "" {
@@ -164,7 +174,7 @@ func (a *app) programActions(tr *netease.Track) [][]menuAction {
 	return [][]menuAction{
 		{
 			{label: "复制节目名", icon: iconCopy, do: func() { copyText(tr.Name) }},
-			{label: "复制链接", icon: iconLink, do: func() { copyText(tr.URL()) }},
+			songLinkAction(tr, nil),
 		},
 		{{label: "查看播客", icon: iconPodcast, do: func() { a.openPage(route{page: pagePodcast, id: tr.PodcastID}) }}},
 	}

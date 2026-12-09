@@ -244,19 +244,9 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui
 			a.showMain()
 			a.redraw()
 		}
-		output := ui.ButtonBase(c.Key("island-output")).Size(34, 34).Radius(17).Center().FocusRing(false).
-			Label("输出设备").Disabled(!enabled).Background(ink.text.Alpha(.10)).InsetShadow(0, 1, 0, 0, white.Alpha(.19))
-		if output.Hovered() {
-			output.Background(ink.text.Alpha(.17))
-		}
-		output.Children(func() {
-			ui.Box(c).Size(20, 20).Draw(func(p *ui.Painter, r ui.Rect) { paintIslandSpeaker(p, r, ink.text.Alpha(.92)) })
-		})
-		if output.Clicked() {
-			n.toggleIslandOutputs()
-		}
+		n.cinemaActions(c.Key("cinema-actions"), tr, ink, enabled)
 	})
-	n.islandCinemaLyricView(c.Key("cinema-stage"), title, artist, ink)
+	n.cinemaStage(c.Key("cinema-stage"), tr, title, artist, ink, enabled)
 	ui.Row(c.Key("cinema-stave")).Absolute().Top(cinemaStaveY).Left(cinemaPadX).Size(islandOpenW-2*cinemaPadX, cinemaStaveH).
 		Gap(9).AlignItems(ui.Center).Children(func() {
 		n.islandTime(c, ink, false)

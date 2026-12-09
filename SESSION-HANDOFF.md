@@ -2,6 +2,12 @@
 
 2026-12-09 · `M11-architecture` / `develop` · 正式基线 `ef960c27`（v1.1.5）。本轮仅制作本地试用包，不改版本号、不发布。之前的 Cloudy 适配交接可用 `git show 1b283f33:SESSION-HANDOFF.md` 查阅。
 
+## 本轮结果：展开态顶栏改为纯图标（2026-12-09）
+
+- 在 `develop` 的 `63ec73d4` 上接续。展开态右上为热评 / 链条 / 扬声器，三个入口均无圆框。分享原位仅显示软件原有链条图标，点击一次即复用歌曲菜单的剪贴板动作。不显示「复制链接」文字，不开分享浮层；复制结果只作无障碍播报。热评和输出设备仍在岛内打开。
+- 本次最终调整仅运行 `TestIslandCinemaCopyLink`：100% 暗色、140% 亮色均验证一次点击传入当前歌曲 URL、不开菜单、不打开主窗，输出设备仍可点击。查看两档顶栏渲染截图：工作区 `QA/island-link-icon-2026-12-09`。按要求未重跑停靠、拖拽或全量测试。
+- 从干净提交用 `Build-Rhine.ps1 -PortableDirectory` 导出本地试用包；不改版本、不推送、不发布。
+
 ## 本轮结果：展开态「光幕沉浸 / Cinema Panorama」（2026-12-09）
 
 - 在 `develop` 的 `c0efa0d9` 基线上接续（不是其父提交 `6b5112a4`）。对照 `H:\Development\Rhine\design-drafts\island-cover-bloom.html`，仅替换展开卡片；未改拖停生产逻辑、亮暗胶囊材质、`M11-release` 或版本号。
