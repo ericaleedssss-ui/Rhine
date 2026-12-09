@@ -4,9 +4,9 @@
 
 ## 下一轮从这里接续（当前有效状态）
 
-- **源码**：`H:\Development\Rhine\M11-Source\M11-architecture` 的 `develop`，本次试用包对应代码 `75209a1f`（从实际 `develop` 的 `98cfac22` 接续）。接手先看 `git status -sb`、`git log -1 --oneline`；其后的交接文档提交不影响试用包，若有更新代码从实际 `develop` 继续，不回退到旧提交。
-- **本地试用**：`H:\Development\Rhine\builds\Rhine-M11-v1.1.5-preview-75209a1-windows-x64\Rhine-M11.exe`，已核实 `vcs.revision` 及 `vcs.modified=false`。上一轮词幕改前改后与长句首／中／尾的原生截图在 `H:\Development\Rhine\QA\island-comfort-pan-2026-12-09`；同一双语 LRC 中段已 `qa-pin`。
-- **展开封面**：清晰层按卡片高度缩放，方形封面不再做全宽裁切；右侧仍由同图低分辨率磨砂接入词幕，透明档仍透出实时玻璃。继续后台合成和缓存，不新增逐帧模糊。仅改展开封面，不动控制、词幕或交互。Windows `TestIslandCinemaBackdrop.*` 与隔离的原生窗口封面验收通过；《Fast Train》三档及定稿样片两档的改前／改后在 `H:\Development\Rhine\QA\island-cover-reframe-2026-12-09`，暗档主对照已 `qa-pin`。
+- **源码**：`H:\Development\Rhine\M11-Source\M11-architecture` 的 `develop`，本次试用包对应代码 `b1f1fb31`（从实际 `develop` 的 `e1b0ca20` 接续）。接手先看 `git status -sb`、`git log -1 --oneline`；其后的交接文档提交不影响试用包，若有更新代码从实际 `develop` 继续，不回退到旧提交。
+- **本地试用**：`H:\Development\Rhine\builds\Rhine-M11-v1.1.5-preview-b1f1fb3-windows-x64\Rhine-M11.exe`，已核实 `vcs.revision` 及 `vcs.modified=false`。上一轮词幕改前改后与长句首／中／尾的原生截图在 `H:\Development\Rhine\QA\island-comfort-pan-2026-12-09`；同一双语 LRC 中段已 `qa-pin`。
+- **展开封面**：清晰层在按卡片高度适配的基础上放大约 8%，取景略偏上保留头顶空间，不回到全宽裁切；右侧仍由同图低分辨率磨砂接入词幕，透明档仍透出实时玻璃。继续后台合成和缓存，不新增逐帧模糊。仅改展开封面，不动控制、词幕或交互。Windows `TestIslandCinemaBackdrop.*` 与隔离的原生窗口封面验收通过；《Fast Train》三档及定稿样片两档的新原生截图在 `H:\Development\Rhine\QA\island-cover-bleed-2026-12-09`，暗档与上一包的对照已 `qa-pin`；更早的全宽裁切对照保留于 `QA/island-cover-reframe-2026-12-09`。
 - **现行展开态**：底栏「热评 → 红心 → 上一首 → 播放／暂停 → 下一首 → 音量 → 词」。六个次级图标按可见轮廓校准，播放键和命中框不变。音量点开卡片内滑条、支持滚轮、不进设备页；「词」在最右，桌面歌词起飞及返回对准该按钮。右上链条原位，一次点击复制，成功短暂变橙，不弹菜单；旁边的锁与设置共用「固定展开」，独立于小窗锁。下方各轮历史记载不代表当前布局；定稿 HTML 用作材质和动效参考，布局以后续用户要求为准。
 - **展开词幕**：卡片 `544×226 / R28`、链锁与七键命中位置不变；词幕 `350×114`、左起 `176`（文字内缩 `6` DIP），双语与纯原文分别按定稿槽位。LRC/YRC 共用行播放时间的驻留／余弦滑动／尾停与 7.5 指数阻尼，译文同频；GPU 单 glyph-mask 同步高亮和左右羽化，切句短暂软化才用限界遮罩，暂停不续帧。省电／关闭动效不做纵向切句动画；紧凑胶囊逻辑未改。
 - **保留现有行为**：右键仍按住时，任务栏里的有效槽就要渐显凹槽，松手才沉降；保留单 HWND 停靠、悬停开合与悬浮真实折射。不要为了展开页 UI 改这些链路。
