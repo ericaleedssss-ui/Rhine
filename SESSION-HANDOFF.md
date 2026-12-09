@@ -2,6 +2,15 @@
 
 2026-12-09 · `M11-architecture` / `develop` · 正式基线 `ef960c27`（v1.1.5）。本轮仅制作本地试用包，不改版本号、不发布。之前的 Cloudy 适配交接可用 `git show 1b283f33:SESSION-HANDOFF.md` 查阅。
 
+## 下一轮从这里接续（当前有效状态）
+
+- **源码**：`H:\Development\Rhine\M11-Source\M11-architecture` 的 `develop`，本次试用包对应代码 `d79be85d`。接手先看 `git status -sb`、`git log -1 --oneline`；其后的交接文档提交不影响试用包，若有更新代码从实际 `develop` 继续，不回退到旧提交。
+- **本地试用**：`H:\Development\Rhine\builds\Rhine-M11-v1.1.5-preview-d79be85-windows-x64\Rhine-M11.exe`。证据在 `H:\Development\Rhine\QA\island-control-balance-2026-12-09`，`cinema-before-after-{100,140}.png` 上旧下新。
+- **现行展开态**：底栏「热评 → 红心 → 上一首 → 播放／暂停 → 下一首 → 音量 → 词」。六个次级图标按可见轮廓校准，播放键和命中框不变。音量点开卡片内滑条、支持滚轮、不进设备页；「词」在最右，桌面歌词起飞及返回对准该按钮。右上链条原位，一次点击复制，成功短暂变橙，不弹菜单；旁边的锁与设置共用「固定展开」，独立于小窗锁。下方各轮历史记载不代表当前布局；定稿 HTML 用作材质和动效参考，布局以后续用户要求为准。
+- **保留现有行为**：右键仍按住时，任务栏里的有效槽就要渐显凹槽，松手才沉降；保留单 HWND 停靠、悬停开合与悬浮真实折射。不要为了展开页 UI 改这些链路。
+- **验收现状**：最新改动的排版、音量与桌面歌词原生往返均通过。`TestIslandNativeRoundedEdges` 的亮色玻璃透射分支在 `d79be85d` 与上一版 `8c78a242` 都读到 `[168, 168]`，是已复现的基线失败；它不等于任务栏停靠失败，也不是本轮已修复项。无新需求时不自动扩大到材质排查。
+- **接续方式**：等待下一条具体修改；只验证本次受影响的功能。按工作区工具链用 `Manage-RhineWorkspace.ps1 run --isolated-profile`，`GOWORK=off`、`CGO_ENABLED=0`、`-modfile=release.mod -tags=mygo_noinspector`。需要试用包时，从干净提交在工作区根执行 `.\Build-Rhine.ps1 -PortableDirectory`，核实并回报 `.exe` 路径。不动 `M11-release`、不改版本号、不推送或发布。
+
 ## 本轮结果：底栏图标等重与音量／歌词换位（2026-12-09）
 
 - 从 `8c78a242` 接续，只校准六个次级图标的实际轮廓和中心，播放键与命中框不变。「音量」移到「词」左边，「词」和桌面歌词飞行落点同步移至最右。
