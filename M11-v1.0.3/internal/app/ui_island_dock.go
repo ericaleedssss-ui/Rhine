@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo"
 )
 
-const islandDockDuration = 260 * time.Millisecond
+const islandDockDuration = 230 * time.Millisecond
 
 type islandDockSlot struct {
 	parent   uintptr
@@ -27,6 +27,7 @@ type islandDockState struct {
 	layout                islandDockLayout
 	probing               bool
 	preview, slot, visual islandDockSlot
+	immerse               float32 // 0..1 surface-tension immersion depth while dragging into taskbar
 	landed                time.Time
 	landing               bool
 	request               uintptr
@@ -117,7 +118,10 @@ func (s islandDockSlot) size() (float32, float32) {
 func (n *notch) setDockPreview(s islandDockSlot) {
 	old := n.dock.preview
 	n.dock.preview = s
-	if n.win != nil && (old.parent != s.parent || old.box.Size() != s.box.Size() || old.scale() != s.scale()) {
+	if s.parent == 0 {
+		n.dock.immerse = 0
+	}
+	if n.win != nil && (old.parent != s.parent || old.box.Size() != s.box.Size() || old.scale() != s.scale() || s.parent != 0) {
 		n.win.Invalidate()
 	}
 }
@@ -284,6 +288,9 @@ func (n *notch) stepDockMove(now time.Time) bool {
 	ease := 1 - (1-k)*(1-k)*(1-k)
 	n.screenX, n.screenY = lerp(m.fromX, m.toX, ease), lerp(m.fromY, m.toY, ease)
 	n.applyIslandPosition()
+	if n.dock.landing {
+		n.keepDockOverTaskbar()
+	}
 	if k < 1 {
 		return true
 	}
@@ -342,6 +349,7 @@ func (n *notch) clearDock() bool {
 		return false
 	}
 	n.dock.slot, n.dock.preview, n.dock.move = islandDockSlot{}, islandDockSlot{}, nil
+	n.dock.immerse = 0
 	n.dock.hidden, n.dock.landing = false, false
 	n.dock.collapsing, n.dock.completing, n.dock.bloomJump = false, false, false
 	n.dock.jumpX, n.dock.jumpY, n.dock.curOffX, n.dock.curOffY = 0, 0, 0, 0

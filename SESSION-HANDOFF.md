@@ -8,6 +8,7 @@
 - **真 GPU 液态玻璃与高通透悬浮态**：新增 `island_backdrop_windows.go` / `island_backdrop_other.go`，在任务栏落位前、任务栏向上展开前及右键拖动起手做一次性无遮挡快照并拼接任务栏与工作区底图（零逐帧截屏），直接驱动 Rhine 原生 GPU `barGlassShader()`（Snell 折射、色散、方向性高光）；静止悬浮态采用无发灰/发绿偏色的高通透 DirectComposition 亮/暗玻璃与紧贴外缘的折射倒角。
 - **VSync 全刷流畅度与单窗向上展开**：停靠/归位滑移（`stepDockMove` / `stepIslandReturn`）、封面旋转、迷你音符、五线谱波形与歌词逐字扫光全部切到 `AnimationFrame()`（仅播放/动效期间续帧，静置零空转）；底部任务栏展开/收起改在单一固定 HWND（`660×448` DIP）内由同一 GPU 时钟向上生长与回落（`beginDockExpand` / `beginDockCollapse` / `completeDockCollapse`），消除 `SetWindowPos` 与形变不同步；形变期间 `clipEdgeAt(..., growOnly)` 配合 `SetWindowRgn(..., bRedraw=0)` 避免逐帧重设窗口区域。
 - **视觉与交互对齐**：补全离去态与进入态的 Blur → Morph → Crystallize 模糊形变、停靠态悬停微胀与光学沉降回弹、光学居中自定义扬声器图标、带高光与柔光的朱红播放圆钮、舒展五线谱波形与白心珠玉指针、左右方向独立 Alpha 羽化、任务栏宽阔档（396 DIP）双栏乐谱排版，以及凹槽分段式原地设置与朱红选中态音频输出列表。
+- **实机右拖入栏与光学沉降修复**：修复 `island_dock_uia_windows.go` 在真实播放进程中被已有 STA COM 线程触发 `RPC_E_CHANGED_MODE (0x80010106)` 导致 UIA 返回空并卡死在任务栏上方的问题（同时放宽超时 600ms、节点上限 2048、过滤全栏背景容器）；右键按下即预探测任务栏空位并在探测回包后即时刷新当前拖动；改用 `GetMonitorInfoW` 物理矩形校验；拖动跨过任务栏边缘时允许阻尼表面张力浸入任务栏内（保留 10 DIP 落位缓冲并 `keepOverTaskbar` 避免被透明任务栏遮挡），叠加实时弯月面高光、折射增强与微压扁；松手后沉降挂入 Explorer 并播放 400ms 液态回弹 + 660ms 任务栏边缘扫光与内层漫反射光波。
 - **验证边界（如实记录）**：
   - 隔离正式配置构建 `go build -modfile=release.mod -tags=mygo_noinspector ./...` 通过。
   - 定向单测 `^(TestIsland|TestNotchWindowsEdgeHover|TestNotchRegion|TestBarGlass|TestGlass)` 全部通过（含新增 `TestIslandDockSingleHWNDBloom`、`TestIslandGlassTransmission` 测得暗/亮玻璃中心红通道差值 66/68、不透明回退 0，以及 `TestIslandVisualGallery` 10 张全形态暗/亮视觉采样图，存放在工作区 `QA/island-gemini-verify` 并已逐张核验）。

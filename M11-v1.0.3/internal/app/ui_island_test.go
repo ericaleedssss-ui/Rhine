@@ -312,6 +312,17 @@ func TestIslandVisualGallery(t *testing.T) {
 		n.dock.parent = 1
 		render(tc.name, islandWindowW, 92, false)
 	}
+
+	// Render optical immersion landing specular sweep frame right after touchdown.
+	a.settings.NotchWidth = "标准"
+	n.dock.slot = islandDockSlot{parent: 1, bar: image.Rect(0, 852, 1600, 900), box: image.Rect(200, 857, 516, 895), display: d}
+	n.dock.parent = 1
+	tt := ui.NewTester(scene(false), islandWindowW, 92)
+	tt.Frame()
+	n.dock.landed = tt.Now()
+	tt.Advance(140 * time.Millisecond)
+	tt.Frame()
+	saveIslandFrame(t, tt, "gallery-dock-landed")
 }
 
 // Verify dark/light composed glass transmits live backdrops (matching

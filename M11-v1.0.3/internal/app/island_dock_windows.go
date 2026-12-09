@@ -19,11 +19,31 @@ var (
 )
 
 const (
-	islandGWLStyle    = ^uintptr(15)
-	islandWSChild     = 0x40000000
-	islandWSPopup     = 0x80000000
-	islandDockRefresh = 700 * time.Millisecond
+	islandGWLStyle     = ^uintptr(15)
+	islandWSChild      = 0x40000000
+	islandWSPopup      = 0x80000000
+	islandDockRefresh  = 700 * time.Millisecond
+	islandDockCacheTTL = 5 * time.Second
 )
+
+func islandMonitorPhysicalRect(display mygo.Display) image.Rectangle {
+	if display.ID != 0 {
+		var mi struct {
+			size    uint32
+			monitor trayRect
+			work    trayRect
+			flags   uint32
+		}
+		mi.size = uint32(unsafe.Sizeof(mi))
+		if ok, _, _ := procGetMonitorInfoW.Call(uintptr(display.ID), uintptr(unsafe.Pointer(&mi))); ok != 0 {
+			return image.Rect(int(mi.monitor.left), int(mi.monitor.top), int(mi.monitor.right), int(mi.monitor.bottom))
+		}
+	}
+	z := max(1, display.ScaleFactor)
+	px := func(n int) int { return int(math.Round(float64(n) * z)) }
+	d := display.Bounds
+	return image.Rect(px(d.X), px(d.Y), px(d.X+d.Width), px(d.Y+d.Height))
+}
 
 func islandBarRect(hwnd uintptr) image.Rectangle {
 	var rect trayRect
@@ -58,12 +78,33 @@ func islandVisibleBar(parent uintptr, display mygo.Display) image.Rectangle {
 	r := islandBarRect(parent)
 	z := max(1, display.ScaleFactor)
 	px := func(n int) int { return int(math.Round(float64(n) * z)) }
-	d := display.Bounds
-	bounds := image.Rect(px(d.X), px(d.Y), px(d.X+d.Width), px(d.Y+d.Height))
-	if r.Dx() <= r.Dy() || r.Dy() < px(26) || r.Intersect(bounds).Dy() < r.Dy()-2 {
+	bounds := islandMonitorPhysicalRect(display)
+	if r.Dx() <= r.Dy() || r.Dy() < px(26) || r.Intersect(bounds).Dy() < r.Dy()-4 {
 		return image.Rectangle{}
 	}
 	return r
+}
+
+// warmDockLayout probes the monitor's taskbar UIA occupancy ahead of time
+// as soon as a right-drag starts, so fast drags into the taskbar never stall.
+func (n *notch) warmDockLayout(display mygo.Display) {
+	if n.win == nil || !n.edgeAlpha {
+		return
+	}
+	hwnd := n.win.NativeHandle()
+	for _, parent := range taskbars() {
+		if monitor, _, _ := floatMonitorFromWindow.Call(parent, 0); int64(monitor) == display.ID && islandSameDPI(hwnd, parent) {
+			bar := islandVisibleBar(parent, display)
+			if bar.Empty() {
+				return
+			}
+			l := n.dock.layout
+			if l.parent != parent || l.bar != bar || time.Since(l.at) >= islandDockRefresh || l.occupied == nil {
+				n.probeDock(parent, bar)
+			}
+			return
+		}
+	}
 }
 
 func (n *notch) probeDock(parent uintptr, bar image.Rectangle) {
@@ -80,12 +121,19 @@ func (n *notch) probeDock(parent uintptr, bar image.Rectangle) {
 			if n.win != win || n.a.quitting {
 				return
 			}
-			n.dock.layout = result
+			// Keep a prior valid layout on transient UIA timeouts rather than
+			// dropping out of preview mid-drag.
+			if result.occupied != nil || n.dock.layout.parent != parent || n.dock.layout.bar != bar {
+				n.dock.layout = result
+			}
 			if n.dock.request == parent && n.sheet == islandSettingsSheet {
 				n.finishIslandDockRequest()
 			}
 			if n.dock.slot.parent == parent {
 				n.maintainDock()
+			}
+			if n.dragStart != nil && n.dragStart.moved && n.dragStart.button == 1 && result.occupied != nil {
+				n.refreshIslandDrag()
 			}
 		})
 	}()
@@ -93,7 +141,7 @@ func (n *notch) probeDock(parent uintptr, bar image.Rectangle) {
 
 func (n *notch) dockSlot(parent uintptr, bar image.Rectangle, display mygo.Display, x int) islandDockSlot {
 	l := n.dock.layout
-	if l.parent != parent || l.bar != bar || time.Since(l.at) > 2*islandDockRefresh || l.occupied == nil {
+	if l.parent != parent || l.bar != bar || time.Since(l.at) > islandDockCacheTTL || l.occupied == nil {
 		return islandDockSlot{}
 	}
 	s := islandDockSlot{parent: parent, bar: bar, display: display}
@@ -159,23 +207,57 @@ func (n *notch) previewIslandDock(drag *islandDrag, display mygo.Display, pt myg
 		return false
 	}
 	_, compactH := s.size()
-	// Leave crisp optical-sink headroom before the taskbar lip so release visibly
-	// settles into Explorer, and blend horizontally toward the slot without snapping.
-	const sinkGap = 11
-	previewY := max(float32(bar.Max.Y)/z+sinkGap, y)
+	// Liquid surface-tension immersion: let the capsule visibly glide INTO the
+	// taskbar across its lip as you push deeper, holding a 10-DIP final plunge
+	// cushion so releasing right-click cleanly breaks surface tension and seats
+	// into Explorer with an optical settle.
+	const plungeHeadroom = 10
+	slotTop := float32(s.box.Min.Y) / z
+	var previewY, immerse float32
 	if n.dockFromBottom(s) {
-		previewY = min(float32(bar.Min.Y)/z-compactH-sinkGap, y+h-compactH)
+		barTop := float32(bar.Min.Y) / z
+		restY := barTop - compactH - 2
+		maxY := slotTop - plungeHeadroom
+		rawTop := y + h - compactH
+		if rawTop <= restY {
+			previewY = rawTop
+			immerse = clamp01((rawTop - (restY - 20)) / 20) * .25
+		} else {
+			penetration := rawTop - restY
+			travel := max(1, maxY-restY)
+			damped := travel * float32(1-math.Exp(-float64(penetration)/22))
+			previewY = min(maxY, restY+damped)
+			immerse = .25 + .75*clamp01(damped/travel)
+		}
+	} else {
+		barBot := float32(bar.Max.Y) / z
+		restY := barBot + 2
+		minY := slotTop + plungeHeadroom
+		if y >= restY {
+			previewY = y
+			immerse = clamp01(((restY + 20) - y) / 20) * .25
+		} else {
+			penetration := restY - y
+			travel := max(1, restY-minY)
+			damped := travel * float32(1-math.Exp(-float64(penetration)/22))
+			previewY = max(minY, restY-damped)
+			immerse = .25 + .75*clamp01(damped/travel)
+		}
 	}
 	slotCenterX := float32(s.box.Min.X+s.box.Dx()/2)/z - n.winW/2
 	previewX := slotCenterX
 	if !drop && n.dock.preview.parent != 0 {
-		previewX = lerp(n.screenX, slotCenterX, .38)
+		previewX = lerp(n.screenX, slotCenterX, .45)
 		if math.Abs(float64(previewX-slotCenterX)) < .75 {
 			previewX = slotCenterX
 		}
 	}
+	n.dock.immerse = immerse
 	n.moveIslandDrag(previewX, previewY, n.dock.preview.display.ID != display.ID)
+	// Keep the immersing capsule cleanly above TranslucentTB / Explorer while crossing the lip.
+	keepOverTaskbar(n.win.NativeHandle())
 	if drop {
+		n.dock.immerse = 0
 		n.captureIslandDockBackdrop(s)
 		n.clearIslandDragBackdrop()
 		n.landIslandDock(s)
@@ -195,10 +277,15 @@ func (n *notch) finishDock() {
 	hwnd := n.win.NativeHandle()
 	bar := islandVisibleBar(s.parent, s.display)
 	// Auto-hide or layout changes can invalidate the destination during the
-	// animation. Wait hidden for a verified slot instead of covering the bar.
-	if bar != s.bar || n.dockSlot(s.parent, bar, s.display, s.box.Min.X+s.box.Dx()/2).box != s.box {
+	// animation. Adopt a refreshed verified slot if available; otherwise wait hidden.
+	fresh := n.dockSlot(s.parent, bar, s.display, s.box.Min.X+s.box.Dx()/2)
+	if bar != s.bar || fresh.parent == 0 {
 		n.dock.hidden = true
 		return
+	}
+	if fresh.box != s.box {
+		s = fresh
+		n.dock.slot = s
 	}
 	if !islandSameDPI(hwnd, s.parent) {
 		n.clearDock()
@@ -259,6 +346,12 @@ func (n *notch) dockWindowPixels() (trayPoint, uintptr, uintptr) {
 	z := n.dock.slot.scale()
 	px := func(d float32) int32 { return int32(math.Round(float64(d * z))) }
 	return trayPoint{x: px(n.screenX), y: px(n.screenY)}, uintptr(px(n.winW)), uintptr(px(n.winH))
+}
+
+func (n *notch) keepDockOverTaskbar() {
+	if n.win != nil {
+		keepOverTaskbar(n.win.NativeHandle())
+	}
 }
 
 func (n *notch) moveDockWindow() bool { return n.positionDockWindow(false) }

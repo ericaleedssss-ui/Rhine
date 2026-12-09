@@ -112,17 +112,26 @@ func (n *notch) islandView(c *ui.Context) {
 	if moving {
 		grow = 1
 	}
-	// Subtle damped Optical Immersion settle when the capsule lands in Explorer.
-	settleScale := float32(1)
+	// Surface-tension liquid squash while pressing through the taskbar lip.
+	immerse := stage.AnimateTo("immerse", n.dock.immerse, ui.Animation{Duration: 90 * time.Millisecond, Ease: ui.EaseOut})
+	scaleX := grow * (1 + .026*immerse)
+	scaleY := grow * (1 - .046*immerse)
+
+	// Tactile Optical Immersion elastic squash-and-settle when seating in Explorer.
+	settling := false
 	if landing := n.dock.landed; !landing.IsZero() && n.dock.parent != 0 && !waking {
-		const settleDur = 280 * time.Millisecond
+		const settleDur = 400 * time.Millisecond
 		if elapsed := c.Now().Sub(landing); elapsed >= 0 && elapsed < settleDur {
+			settling = true
 			k := float32(elapsed) / float32(settleDur)
-			settleScale = 1 - .022*(1-k)*float32(math.Cos(float64(k)*2.2*math.Pi))
+			decay := float32(math.Exp(-5.0 * float64(k)))
+			wave := float32(math.Sin(float64(k) * 2.5 * math.Pi))
+			scaleX *= 1 + .046*decay*wave
+			scaleY *= min(1.010, 1-.092*decay*wave)
 			c.AnimationFrame()
 		}
 	}
-	scaleXY := grow * settleScale
+	scaleMax := max(scaleX, scaleY)
 
 	if n.dock.parent != 0 && dock.parent != 0 {
 		w, h, radius = tw, th, th/2
@@ -143,15 +152,15 @@ func (n *notch) islandView(c *ui.Context) {
 	// Avoid calling Win32 SetWindowRgn on every intermediate animation frame:
 	// while in flight, grow the hit region at most once to cover current and
 	// target bounds, then tighten to exact resting bounds on settle.
-	settled := stage.Settled("width") && stage.Settled("height") && stage.Settled("dockX") && stage.Settled("dockY") && stage.Settled("wake")
+	settled := stage.Settled("width") && stage.Settled("height") && stage.Settled("dockX") && stage.Settled("dockY") && stage.Settled("wake") && stage.Settled("immerse") && !settling
 	if settled {
-		n.clipEdgeAt(offX*z, offY*z, w*scaleXY*z, h*scaleXY*z, radius*scaleXY*z, false)
+		n.clipEdgeAt(offX*z, offY*z, w*scaleX*z, h*scaleY*z, radius*scaleMax*z, false)
 	} else {
-		cLeft := offX*z - w*scaleXY*z/2
-		cRight := offX*z + w*scaleXY*z/2
+		cLeft := offX*z - w*scaleMax*z/2
+		cRight := offX*z + w*scaleMax*z/2
 		cTop := offY * z
-		cBot := offY*z + h*scaleXY*z
-		tGrow := float32(1.035)
+		cBot := offY*z + h*scaleMax*z
+		tGrow := float32(1.05)
 		tLeft := targetOffX*z - tw*tGrow*z/2
 		tRight := targetOffX*z + tw*tGrow*z/2
 		tTop := targetOffY * z
@@ -193,13 +202,13 @@ func (n *notch) islandView(c *ui.Context) {
 	panelLeft := (n.winW/z-w)/2 + offX
 	panelTop := offY
 	originY := float32(0)
-	if fromBottom && n.dock.parent == 0 && panelTop > 2 {
+	if settling || immerse > .01 || (fromBottom && n.dock.parent == 0 && panelTop > 2) {
 		originY = .5
 	}
 	stage.Children(func() {
 		panel := ui.Box(c).Absolute().Top(panelTop).Left(panelLeft).Size(w, h).Radius(radius).
-			TransformOrigin(.5, originY).Scale(scaleXY, scaleXY).Draw(func(p *ui.Painter, r ui.Rect) {
-			n.paintIslandGlass(p, r, panelLeft, panelTop, radius, z, ink, clear, bend, tint, wake, waking)
+			TransformOrigin(.5, originY).Scale(scaleX, scaleY).Draw(func(p *ui.Painter, r ui.Rect) {
+			n.paintIslandGlass(p, r, panelLeft, panelTop, radius, z, ink, clear, bend, tint, wake, waking, immerse)
 		})
 		panel.HandleInput(n.islandDragInput)
 		panel.Children(func() {

@@ -247,6 +247,9 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 		pt := cursorPoint()
 		n.dragStart = &islandDrag{button: event.Button, save: event.Mods&ui.Shift != 0, pointer: pt,
 			grabX: (float32(pt.X) - n.screenX - (n.winW-w*z)/2) / z, grabY: (float32(pt.Y) - n.screenY) / z}
+		if event.Button == 1 && event.Mods&ui.Shift == 0 {
+			n.warmDockLayout(n.islandDisplay)
+		}
 		return true
 	case ui.InputPointerMove, ui.InputPointerUp:
 		drag := n.dragStart
@@ -304,6 +307,7 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 		displayChanged := display != n.islandDisplay
 		if displayChanged {
 			n.startIslandDragBackdrop(display)
+			n.warmDockLayout(display)
 		}
 		n.islandDisplay = display
 		n.edgeWidth = float32(max(1, display.WorkArea.Width-2*islandGap))
@@ -340,6 +344,21 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 		return true
 	}
 	return false
+}
+
+// refreshIslandDrag re-evaluates the active right-drag preview as soon as an
+// asynchronous taskbar UIA probe finishes, so the capsule responds immediately
+// even if the pointer is held still over the taskbar.
+func (n *notch) refreshIslandDrag() {
+	drag := n.dragStart
+	if drag == nil || !drag.moved || drag.button != 1 || drag.save {
+		return
+	}
+	pt := cursorPoint()
+	z := n.islandZoom()
+	x := float32(pt.X) - drag.grabX*z
+	y := float32(pt.Y) - drag.grabY*z
+	n.previewIslandDock(drag, n.islandDisplay, pt, x, y, drag.width*z, drag.height*z, false)
 }
 
 // The window can be briefly unpinned while a drag is in progress.

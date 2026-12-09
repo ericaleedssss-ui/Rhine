@@ -12,4 +12,6 @@ func (n *notch) detachDockWindow() bool { return true }
 func (n *notch) maintainDock()          {}
 func (n *notch) moveDockWindow() bool   { return false }
 
-func (n *notch) requestIslandDock() {}
+func (n *notch) requestIslandDock()            {}
+func (n *notch) warmDockLayout(mygo.Display)   {}
+func (n *notch) keepDockOverTaskbar()          {}

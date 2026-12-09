@@ -31,11 +31,14 @@ func islandUIAFailed(hr uintptr) bool { return int32(hr) < 0 }
 func probeIslandTaskbar(parent uintptr, bar image.Rectangle) []image.Rectangle {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+	const rpcEChangedMode = 0x80010106
 	hr, _, _ := islandCoInitialize.Call(0, 0) // COINIT_MULTITHREADED
-	if islandUIAFailed(hr) {
+	if islandUIAFailed(hr) && uint32(hr) != rpcEChangedMode {
 		return nil
 	}
-	defer islandCoUninitialize.Call()
+	if !islandUIAFailed(hr) {
+		defer islandCoUninitialize.Call()
+	}
 	clsid := windows.GUID{Data1: 0xe22ad333, Data2: 0xb25f, Data3: 0x460c, Data4: [8]byte{0x83, 0xd0, 0x05, 0x81, 0x10, 0x73, 0x95, 0xc9}} // CUIAutomation8
 	iid := windows.GUID{Data1: 0x34723aff, Data2: 0x0c9d, Data3: 0x49d0, Data4: [8]byte{0x98, 0x96, 0x7a, 0xb5, 0x2d, 0xf8, 0xcd, 0x8a}}   // IUIAutomation2
 	var automation, root, cache, condition, elements uintptr
@@ -44,8 +47,8 @@ func probeIslandTaskbar(parent uintptr, bar image.Rectangle) []image.Rectangle {
 		return nil
 	}
 	defer islandUIACall(automation, 2)
-	islandUIACall(automation, 61, 240) // ConnectionTimeout
-	islandUIACall(automation, 63, 240) // TransactionTimeout
+	islandUIACall(automation, 61, 600) // ConnectionTimeout
+	islandUIACall(automation, 63, 600) // TransactionTimeout
 	if islandUIAFailed(islandUIACall(automation, 6, parent, uintptr(unsafe.Pointer(&root)))) || root == 0 {
 		return nil
 	}
@@ -68,7 +71,7 @@ func probeIslandTaskbar(parent uintptr, bar image.Rectangle) []image.Rectangle {
 	}
 	defer islandUIACall(elements, 2)
 	var count int32
-	if islandUIAFailed(islandUIACall(elements, 3, uintptr(unsafe.Pointer(&count)))) || count < 2 || count > 512 {
+	if islandUIAFailed(islandUIACall(elements, 3, uintptr(unsafe.Pointer(&count)))) || count < 1 || count > 2048 {
 		return nil
 	}
 	var pid uint32
@@ -76,6 +79,7 @@ func probeIslandTaskbar(parent uintptr, bar image.Rectangle) []image.Rectangle {
 	if pid == 0 {
 		return nil
 	}
+	maxButtonW := bar.Dx() * 3 / 4
 	occupied := make([]image.Rectangle, 0, count)
 	for i := int32(0); i < count; i++ {
 		var item uintptr
@@ -99,12 +103,12 @@ func probeIslandTaskbar(parent uintptr, bar image.Rectangle) []image.Rectangle {
 		switch kind {
 		case 50000, 50002, 50003, 50004, 50005, 50007, 50011, 50013, 50015, 50019, 50027, 50031: // interactive controls
 			box := image.Rect(int(r.left), int(r.top), int(r.right), int(r.bottom)).Intersect(bar)
-			if !box.Empty() {
+			if !box.Empty() && box.Dx() <= maxButtonW {
 				occupied = append(occupied, box)
 			}
 		}
 	}
-	if len(occupied) < 2 {
+	if len(occupied) < 1 {
 		return nil
 	}
 	return occupied

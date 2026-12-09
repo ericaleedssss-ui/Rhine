@@ -26,7 +26,7 @@ func (n *notch) islandOptics() (clear, bend float32) {
 // desktop/taskbar backdrop covers the panel, and falls back to crystal-clear
 // composed DirectComposition glass (or solid surface when transparency is off)
 // without muddy color casts.
-func (n *notch) paintIslandGlass(p *ui.Painter, r ui.Rect, panelLeft, panelTop, radius, zoom float32, ink palette, clear, bend float32, tint ui.Color, wake float32, waking bool) {
+func (n *notch) paintIslandGlass(p *ui.Painter, r ui.Rect, panelLeft, panelTop, radius, zoom float32, ink palette, clear, bend float32, tint ui.Color, wake float32, waking bool, immerse float32) {
 	if r.W < 1 || r.H < 1 {
 		return
 	}
@@ -40,7 +40,7 @@ func (n *notch) paintIslandGlass(p *ui.Painter, r ui.Rect, panelLeft, panelTop, 
 		// chromatic dispersion, tone compression and directional rim.
 		extraBend := float32(0)
 		if n.dock.preview.parent != 0 {
-			extraBend = .18
+			extraBend = .14 + .26*immerse
 		}
 		g := barGlass{
 			dark:    ink.dark,
@@ -146,24 +146,68 @@ func (n *notch) paintIslandGlass(p *ui.Painter, r ui.Rect, panelLeft, panelTop, 
 		}})
 	}
 
-	// Optical Immersion landing pulse: a crisp luminous hairline glides outward
-	// along the taskbar lip when the capsule seats cleanly in Explorer.
+	// Live drag-immersion meniscus glow as the capsule presses through the taskbar lip.
+	if immerse > .02 && n.dock.preview.parent != 0 {
+		bottomBar := n.dockFromBottom(n.dock.preview)
+		w := r.W * lerp(.38, .92, immerse)
+		h := max(1.8, 2.0/p.Scale())
+		edge := r.Y + r.H - h - .6
+		washAngle := float32(0) // bottom -> upward inward wash
+		if !bottomBar {
+			edge = r.Y + .6
+			washAngle = 180
+		}
+		p.Clip(r, radius, func() {
+			p.FillGradient(r, ui.LinearGradient{Angle: washAngle, Stops: []ui.GradientStop{
+				{At: 0, Color: white.Alpha(.20 * immerse)},
+				{At: .34, Color: white.Alpha(0)},
+			}}, 0)
+			p.FillGradient(ui.Rect{X: r.X + (r.W-w)/2, Y: edge, W: w, H: h}, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
+				{At: 0, Color: white.Alpha(0)},
+				{At: .35, Color: white.Alpha(.78 * immerse)},
+				{At: .5, Color: islandAccent.Mix(white, .62).Alpha(.86 * immerse)},
+				{At: .65, Color: white.Alpha(.78 * immerse)},
+				{At: 1, Color: white.Alpha(0)},
+			}}, h/2)
+		})
+	}
+
+	// Optical Immersion landing pulse: luminous taskbar-lip sweep + inner glass
+	// light wash + perimeter flash when the capsule seats cleanly in Explorer.
 	if landing := n.dock.landed; !landing.IsZero() && n.dock.parent != 0 {
-		const pulseDuration = 520 * time.Millisecond
+		const pulseDuration = 660 * time.Millisecond
 		k := clamp01(float32(p.Now().Sub(landing)) / float32(pulseDuration))
 		if k < 1 {
 			ease := ui.EaseOut(k)
-			w := r.W * lerp(.22, .96, ease)
-			h := max(1.2, 1.5/p.Scale())
-			edge := r.Y + .8
-			if !n.dockFromBottom(n.dock.slot) {
-				edge = r.Y + r.H - h - .8
+			fade := (1 - k) * (1 - k)
+			bottomBar := n.dockFromBottom(n.dock.slot)
+			w := r.W * lerp(.16, 1.0, ease)
+			h := max(2.2, 2.4/p.Scale())
+			edge := r.Y + .6
+			washAngle := float32(180) // top -> downward inward wash
+			if !bottomBar {
+				edge = r.Y + r.H - h - .6
+				washAngle = 0
 			}
-			p.FillGradient(ui.Rect{X: r.X + (r.W-w)/2, Y: edge, W: w, H: h}, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-				{At: 0, Color: white.Alpha(0)},
-				{At: .5, Color: white.Alpha(.92 * (1 - k))},
-				{At: 1, Color: white.Alpha(0)},
-			}}, h/2)
+			// Inner glass light wave + razor-bright lip beam clipped cleanly to the pill arc.
+			p.Clip(r, radius, func() {
+				p.FillGradient(r, ui.LinearGradient{Angle: washAngle, Stops: []ui.GradientStop{
+					{At: 0, Color: white.Alpha(.34 * fade)},
+					{At: .45, Color: islandAccent.Mix(white, .72).Alpha(.10 * fade)},
+					{At: 1, Color: white.Alpha(0)},
+				}}, 0)
+				p.FillGradient(ui.Rect{X: r.X + (r.W-w)/2, Y: edge, W: w, H: h}, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
+					{At: 0, Color: white.Alpha(0)},
+					{At: .28, Color: white.Alpha(.96 * fade)},
+					{At: .5, Color: islandAccent.Mix(white, .52).Alpha(.98 * fade)},
+					{At: .72, Color: white.Alpha(.96 * fade)},
+					{At: 1, Color: white.Alpha(0)},
+				}}, h/2)
+			})
+			// Crisp perimeter specular flash decaying across the bevel.
+			inset := .6 / p.Scale()
+			flashRim := islandGlassPath(p, ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}, max(0, radius-inset))
+			p.StrokePath(&flashRim, 1.35, white.Alpha(.50*fade))
 			p.AnimationFrame()
 		}
 	}
