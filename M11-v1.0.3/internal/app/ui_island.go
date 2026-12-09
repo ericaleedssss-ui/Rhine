@@ -49,10 +49,18 @@ func (n *notch) islandView(c *ui.Context) {
 	}
 	stage := ui.Box(c).Fill()
 	morph := ui.Animation{Duration: islandMorph, Ease: islandEase}
+	dock := n.compactDock()
+	if dock.parent != 0 || n.dock.slot.parent != 0 {
+		morph = ui.Animation{Duration: islandDockDuration, Ease: ui.EaseOut}
+	}
 	tw, th := n.target()
 	w := stage.AnimateTo("width", tw, morph)
 	h := stage.AnimateTo("height", th, morph)
-	radius := stage.AnimateTo("radius", islandMiniR+(islandOpenR-islandMiniR)*b2f(n.open), morph)
+	targetRadius := islandMiniR + (islandOpenR-islandMiniR)*b2f(n.open)
+	if dock.parent != 0 {
+		targetRadius = th / 2
+	}
+	radius := stage.AnimateTo("radius", targetRadius, morph)
 	fade := func(key string, visible bool) float32 {
 		timing := ui.Animation{Duration: 180 * time.Millisecond}
 		if visible {
@@ -60,7 +68,8 @@ func (n *notch) islandView(c *ui.Context) {
 		}
 		return stage.AnimateTo(key, b2f(visible), timing)
 	}
-	mini, full := fade("mini", !n.open), fade("full", n.open)
+	mini, full := fade("mini", !n.open && dock.parent == 0), fade("full", n.open && dock.parent == 0)
+	compact := stage.AnimateTo("dock", b2f(dock.parent != 0), ui.Animation{Duration: 150 * time.Millisecond})
 	if w < 1 || h < 1 {
 		n.clipEdge(0, 0, radius)
 		return
@@ -95,6 +104,9 @@ func (n *notch) islandView(c *ui.Context) {
 							p.ImageRegion(glow, ui.Rect{}, r, ui.ImageOptions{})
 						})
 					})
+				}
+				if compact > .001 {
+					ui.Box(c).Absolute().Top(0).Left(0).Size(w, h).Opacity(compact).Children(func() { n.islandDockCapsule(c, tr, cover, w, h) })
 				}
 				if mini > .001 {
 					miniW := n.islandWidth()
@@ -207,7 +219,7 @@ func (n *notch) islandMini(c *ui.Context, tr *netease.Track, cover *ui.Bitmap, t
 					n.islandLabel(c, &state.artist, artist, 10, 400, 12, white.Alpha(.6), true, false)
 				})
 			})
-			n.islandLyricView(c, tr)
+			n.islandLyricView(c, tr, false)
 			if tr != nil && n.a.settings.NotchActivity {
 				ui.Box(c).Size(18, 14).Draw(func(p *ui.Painter, r ui.Rect) {
 					levels, live := n.a.pl.Levels()
@@ -404,5 +416,27 @@ func islandMarquee(elapsed time.Duration, overflow float32) (float32, time.Durat
 		return overflow * (1 - ui.EaseInOut(float32(t-travel-hold)/float32(travel))), min(frame, 2*travel+hold-t)
 	default:
 		return 0, 0
+	}
+}
+
+func (n *notch) islandDockCapsule(c *ui.Context, tr *netease.Track, cover *ui.Bitmap, w, h float32) {
+	button := ui.ButtonBase(c.Key("island-docked")).Fill().Center().FocusRing(false).Label("展开任务栏灵动岛")
+	button.Children(func() {
+		coverSize := max(1, min(w, h)-6/n.islandZoom())
+		if w*n.islandZoom() < 100 {
+			n.islandCover(c, coverSize, cover)
+			return
+		}
+		ui.Row(c).Fill().Padding(0, 8/n.islandZoom(), 0, 4/n.islandZoom()).Gap(6 / n.islandZoom()).AlignItems(ui.Center).Children(func() {
+			n.islandCover(c, coverSize, cover)
+			if tr == nil {
+				ui.Text(c, "Rhine").SingleLine().FontSize(12)
+			} else {
+				n.islandLyricView(c, tr, true)
+			}
+		})
+	})
+	if button.Clicked() {
+		n.openDock()
 	}
 }

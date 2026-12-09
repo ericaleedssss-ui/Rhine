@@ -34,6 +34,8 @@
 - `app.initNotch()` 先创建托盘再创建支持逐像素 Alpha 的 DirectComposition Flyout。`ui_island.go` 绘制圆弧，`notch_region_windows.go` 在透明窗口路径使用矩形区域，为覆盖率像素留余量。`TestIslandNativeRoundedEdges` 用 `RHINE_ISLAND_NATIVE=1` 在交互桌面验证默认和 125% 岛体大小的边缘、输出菜单开关，以及隐藏主窗口时的桌面歌词往返。
 - `ui_island_adjust.go` 管右键菜单、临时拖动、Shift 保存常驻位置、中键动画归位及独立的尺寸设置。`ui_island_output.go` 共用输出设备与设置弹窗的窗口生命周期、配色、菜单行和屏幕定位。
 
+- 任务栏拖入试验：`ui_island_dock.go` 管胶囊停靠和动效，`island_dock_windows.go` 在动效结束后把同一个透明 HWND 挂进 Explorer，展开时脱离，收起时挂回。`island_dock_uia_windows.go` 在后台按需缓存任务栏占用，探测失败或无安全空位不遮挡系统按钮。停靠不写入悬浮常驻位置。`TestIslandNativeTaskbarDock` 以 `RHINE_ISLAND_NATIVE=1` 验证真实任务栏挂靠。
+
 ### Cloudy 1.5.0-preview.2 适配入口
 
 - 歌曲过渡设置由 crossfade.go 持有，internal/player 的 gapless.go、transition.go 和 deck.go 分别负责预载、过渡计划和按采样帧执行。一起听入房时撤销过渡计划，退房后恢复设置。可选完全体模型走 automix.go 和 internal/automix 的子进程，并与播客字幕共享 ONNX Runtime。

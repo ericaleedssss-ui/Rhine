@@ -26,7 +26,7 @@ type islandLyricLine struct {
 	translation *ui.TextLayout
 }
 
-func (n *notch) islandLyricView(c *ui.Context, tr *netease.Track) {
+func (n *notch) islandLyricView(c *ui.Context, tr *netease.Track, singleLine bool) {
 	a, pl := n.a, n.a.pl
 	state := &n.island.lyrics
 	pos := a.lyricNowOn(&state.clock, c.Now(), pl)
@@ -57,7 +57,11 @@ func (n *notch) islandLyricView(c *ui.Context, tr *netease.Track) {
 	} else if prev := state.current.line.Words; len(prev) != len(line.Words) || len(prev) > 0 && &prev[0] != &line.Words[0] {
 		state.current = islandLyricLine{line: line}
 	}
-	ui.Box(c).Grow(1).MinWidth(0).Height(32).Draw(func(p *ui.Painter, r ui.Rect) {
+	height := float32(32)
+	if singleLine {
+		height = 18
+	}
+	ui.Box(c).Grow(1).MinWidth(0).Height(height).Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 {
 			return
 		}
@@ -72,10 +76,10 @@ func (n *notch) islandLyricView(c *ui.Context, tr *netease.Track) {
 		p.Clip(r, 0, func() {
 			clipped := false
 			if progress < 1 {
-				clipped = state.previous.paint(p, r, family, state.previousPos, -8*progress, 1-progress)
+				clipped = state.previous.paint(p, r, family, state.previousPos, -8*progress, 1-progress, singleLine)
 				p.After(time.Second / 45)
 			}
-			if state.current.paint(p, r, family, now, 8*(1-progress), progress) || clipped {
+			if state.current.paint(p, r, family, now, 8*(1-progress), progress, singleLine) || clipped {
 				islandLyricEdges(p, r)
 			}
 		})
@@ -92,7 +96,7 @@ func (n *notch) islandLyricView(c *ui.Context, tr *netease.Track) {
 	})
 }
 
-func (l *islandLyricLine) paint(p *ui.Painter, r ui.Rect, family string, pos time.Duration, dy, alpha float32) (clipped bool) {
+func (l *islandLyricLine) paint(p *ui.Painter, r ui.Rect, family string, pos time.Duration, dy, alpha float32, singleLine bool) (clipped bool) {
 	if alpha <= 0 || strings.TrimSpace(l.line.Text) == "" {
 		return false
 	}
@@ -112,7 +116,7 @@ func (l *islandLyricLine) paint(p *ui.Painter, r ui.Rect, family string, pos tim
 	width := l.original.w
 	shift := islandLyricX(width, r.W, sung)
 	y := r.Y + dy + (r.H-l.original.h)/2
-	if l.translation != nil {
+	if !singleLine && l.translation != nil {
 		y = r.Y + dy + (17-l.original.h)/2
 	}
 	at := ui.Point{X: r.X + shift, Y: y}
@@ -122,7 +126,7 @@ func (l *islandLyricLine) paint(p *ui.Painter, r ui.Rect, family string, pos tim
 		paintSweep(p, l.original, at, row, sung, sweepPaint{dim: white.Alpha(.53 * alpha), bright: white.Alpha(.99 * alpha), feather: 1})
 	}
 	clipped = width > r.W+.5
-	if l.translation != nil {
+	if !singleLine && l.translation != nil {
 		tw, th := l.translation.Size()
 		fraction := min(1, max(0, sung/max(1, width)))
 		tx := islandLyricX(tw, r.W, tw*fraction)

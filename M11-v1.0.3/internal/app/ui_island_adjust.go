@@ -45,7 +45,7 @@ func (n *notch) islandZoom() float32 {
 }
 
 func (n *notch) islandPinned() bool {
-	return n.a.settings.NotchVirtual || n.islandPosition() != nil
+	return n.a.settings.NotchVirtual || n.islandPosition() != nil || n.dock.slot.parent != 0
 }
 
 func islandTravel(area mygo.Rectangle, w, h int) (x, y, dx, dy int) {
@@ -86,7 +86,7 @@ func (n *notch) placeIsland(display mygo.Display) {
 }
 
 func (n *notch) applyIslandPosition() {
-	if n.win != nil {
+	if n.win != nil && !n.moveDockWindow() {
 		(floatSpot{x: int(math.Round(float64(n.screenX))), y: int(math.Round(float64(n.screenY))), display: n.islandDisplay}).apply(n.win)
 	}
 }
@@ -165,7 +165,7 @@ type islandReturnMove struct {
 
 func (n *notch) returnIsland(now time.Time) {
 	n.closeIslandOutputs()
-	if n.currentPos == nil {
+	if n.currentPos == nil && n.dock.slot.parent == 0 {
 		return
 	}
 	n.startIslandReturn(now)
@@ -180,6 +180,9 @@ func (n *notch) resetIslandPosition(now time.Time) {
 
 func (n *notch) startIslandReturn(now time.Time) {
 	fromX, fromY := n.screenX, n.screenY
+	if !n.clearDock() {
+		return
+	}
 	fromScale := float32(n.islandDisplay.ScaleFactor)
 	if fromScale <= 0 {
 		fromScale = 1
@@ -244,6 +247,9 @@ func (n *notch) advanceIslandReturn(now time.Time) {
 func (n *notch) islandDragInput(event ui.InputEvent) bool {
 	switch event.Kind {
 	case ui.InputPointerDown:
+		if n.dock.move != nil {
+			return true
+		}
 		if event.Button != 1 && event.Button != 2 {
 			return false
 		}
@@ -253,6 +259,9 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 		z := n.islandZoom()
 		w, _ := n.target()
 		pt := cursorPoint()
+		if n.dock.slot.parent != 0 {
+			n.closeIslandOutputs()
+		}
 		n.dragStart = &islandDrag{button: event.Button, save: event.Mods&ui.Shift != 0, pointer: pt,
 			grabX: (float32(pt.X) - n.screenX - (n.winW-w*z)/2) / z, grabY: (float32(pt.Y) - n.screenY) / z}
 		return true
@@ -280,6 +289,18 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 			return true
 		}
 		n.closeIslandOutputs()
+		if n.dock.slot.parent != 0 {
+			if !n.clearDock() {
+				return true
+			}
+			if !n.open {
+				drag.grabX, drag.grabY = n.islandWidth()/2, islandMiniH/2
+				n.hideAt = time.Now().Add(islandMorph)
+			}
+			if n.win != nil {
+				n.win.Invalidate()
+			}
+		}
 		display := n.islandDisplay
 		if n.win != nil {
 			monitor := islandCursorMonitor()
@@ -294,7 +315,20 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 		z := n.islandZoom()
 		x := int(math.Round(float64(float32(pt.X) - drag.grabX*z)))
 		y := int(math.Round(float64(float32(pt.Y) - drag.grabY*z)))
-		w, h := n.target()
+		w, h := n.islandWidth(), float32(islandMiniH)
+		if n.open {
+			w, h = islandOpenW, islandOpenH
+		}
+		drop := event.Kind == ui.InputPointerUp
+		if !drag.save && event.Mods&ui.Shift == 0 && n.previewIslandDock(display, pt, float32(x), float32(y), w*z, h*z, drop) {
+			return true
+		}
+		if n.dock.preview.parent != 0 {
+			n.dock.preview = islandDockSlot{}
+			if n.win != nil {
+				n.win.Invalidate()
+			}
+		}
 		sx, sy, dx, dy := islandTravel(display.WorkArea, int(math.Ceil(float64(w*z))), int(math.Ceil(float64(h*z))))
 		n.currentPos = &islandPosition{Display: display.Label, X: islandSnap(x, sx, dx), Y: islandSnap(y, sy, dy)}
 		n.placeIsland(display)
@@ -324,6 +358,12 @@ func (n *notch) deskReturnTarget() ui.Rect {
 	now := time.Now()
 	n.returnUntil = now.Add(1100 * time.Millisecond)
 	n.lastInside = n.returnUntil
+	if n.dock.slot.parent != 0 && !n.open {
+		if !n.detachDockWindow() {
+			return ui.Rect{}
+		}
+		n.dock.move = nil
+	}
 	n.open = true
 	n.place()
 	n.poll()

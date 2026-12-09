@@ -1,0 +1,257 @@
+package app
+
+import (
+	"image"
+	"math"
+	"time"
+	"unsafe"
+
+	"github.com/egoist/mygo"
+)
+
+var (
+	islandSetParent       = user32.NewProc("SetParent")
+	islandGetParent       = user32.NewProc("GetParent")
+	islandSetStyle        = user32.NewProc("SetWindowLongW")
+	islandGetDPIContext   = user32.NewProc("GetWindowDpiAwarenessContext")
+	islandEqualDPIContext = user32.NewProc("AreDpiAwarenessContextsEqual")
+	islandScreenToClient  = user32.NewProc("ScreenToClient")
+)
+
+const (
+	islandGWLStyle    = ^uintptr(15)
+	islandWSChild     = 0x40000000
+	islandWSPopup     = 0x80000000
+	islandDockRefresh = 700 * time.Millisecond
+)
+
+func islandBarRect(hwnd uintptr) image.Rectangle {
+	var rect trayRect
+	if hwnd == 0 {
+		return image.Rectangle{}
+	}
+	if ok, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rect))); ok == 0 {
+		return image.Rectangle{}
+	}
+	return image.Rect(int(rect.left), int(rect.top), int(rect.right), int(rect.bottom))
+}
+
+func islandSameDPI(window, parent uintptr) bool {
+	if islandGetDPIContext.Find() != nil || islandEqualDPIContext.Find() != nil {
+		return false
+	}
+	a, _, _ := islandGetDPIContext.Call(window)
+	b, _, _ := islandGetDPIContext.Call(parent)
+	if a == 0 || b == 0 {
+		return false
+	}
+	ok, _, _ := islandEqualDPIContext.Call(a, b)
+	return ok != 0
+}
+
+// A reported rectangle on the edge is not enough: auto-hide leaves a thin
+// visible sliver, which must never become a dock target.
+func islandVisibleBar(parent uintptr, display mygo.Display) image.Rectangle {
+	if ok, _, _ := procIsWindowVisible.Call(parent); ok == 0 {
+		return image.Rectangle{}
+	}
+	r := islandBarRect(parent)
+	z := max(1, display.ScaleFactor)
+	px := func(n int) int { return int(math.Round(float64(n) * z)) }
+	d := display.Bounds
+	bounds := image.Rect(px(d.X), px(d.Y), px(d.X+d.Width), px(d.Y+d.Height))
+	if r.Dx() <= r.Dy() || r.Dy() < px(26) || r.Intersect(bounds).Dy() < r.Dy()-2 {
+		return image.Rectangle{}
+	}
+	return r
+}
+
+func (n *notch) probeDock(parent uintptr, bar image.Rectangle) {
+	if n.dock.probing {
+		return
+	}
+	n.dock.probing = true
+	win := n.win
+	go func() {
+		occupied := probeIslandTaskbar(parent, bar)
+		result := islandDockLayout{parent: parent, bar: bar, occupied: occupied, at: time.Now()}
+		mygo.RunOnMain(func() {
+			n.dock.probing = false
+			if n.win != win || n.a.quitting {
+				return
+			}
+			n.dock.layout = result
+			if n.dock.slot.parent == parent {
+				n.maintainDock()
+			}
+		})
+	}()
+}
+
+func (n *notch) dockSlot(parent uintptr, bar image.Rectangle, display mygo.Display, x int) islandDockSlot {
+	l := n.dock.layout
+	if l.parent != parent || l.bar != bar || time.Since(l.at) > 2*islandDockRefresh || l.occupied == nil {
+		return islandDockSlot{}
+	}
+	s := islandDockSlot{parent: parent, bar: bar, display: display}
+	z := s.scale()
+	px := func(d float32) int { return int(math.Round(float64(d * z))) }
+	pad := px(3)
+	h := min(px(32), bar.Dy()-2*pad)
+	s.box = islandTaskbarGap(bar, l.occupied, x, px(238), h, h, pad)
+	if s.box.Empty() {
+		return islandDockSlot{}
+	}
+	return s
+}
+
+func (n *notch) previewIslandDock(display mygo.Display, pt mygo.Point, x, y, w, h float32, drop bool) bool {
+	old := n.dock.preview
+	n.dock.preview = islandDockSlot{}
+	if n.win == nil || !n.edgeAlpha {
+		return false
+	}
+	z := max(1, float32(display.ScaleFactor))
+	px := func(d float32) int { return int(math.Round(float64(d * z))) }
+	body := image.Rect(px(x), px(y), px(x+w), px(y+h))
+	for _, parent := range taskbars() {
+		if monitor, _, _ := floatMonitorFromWindow.Call(parent, 0); int64(monitor) != display.ID {
+			continue
+		}
+		bar := islandVisibleBar(parent, display)
+		if bar.Empty() || !body.Overlaps(bar.Inset(-px(104))) || !islandSameDPI(n.win.NativeHandle(), parent) {
+			continue
+		}
+		l := n.dock.layout
+		if l.parent != parent || l.bar != bar || time.Since(l.at) >= islandDockRefresh {
+			n.probeDock(parent, bar)
+		}
+		if !body.Overlaps(bar.Inset(-px(5))) {
+			continue
+		}
+		s := n.dockSlot(parent, bar, display, px(float32(pt.X)))
+		if s.parent == 0 {
+			break
+		}
+		if drop {
+			n.dock.slot = s
+			n.open = false
+			n.animateDock()
+		} else {
+			n.dock.preview = s
+			// Keep the center vertically with the mouse-driven edge until drop.
+			n.screenX = float32(s.box.Min.X+s.box.Dx()/2)/z - n.winW/2
+			_, compactH := s.size()
+			barY := float32(s.box.Min.Y) / z
+			if y < barY {
+				n.screenY = min(barY, y+h-compactH)
+			} else {
+				n.screenY = max(barY, y)
+			}
+			n.applyIslandPosition()
+			n.win.Invalidate()
+		}
+		return true
+	}
+	if old.parent != 0 {
+		n.win.Invalidate()
+	}
+	return false
+}
+
+// The same composed HWND is handed to Explorer after the morph. Only a
+// rectangular input region clips it, not the antialiased silhouette.
+func (n *notch) finishDock() {
+	s := n.dock.slot
+	if n.win == nil || s.parent == 0 || n.open || n.dock.parent != 0 {
+		return
+	}
+	hwnd := n.win.NativeHandle()
+	bar := islandVisibleBar(s.parent, s.display)
+	// Auto-hide or layout changes can invalidate the destination during the
+	// animation. Wait hidden for a verified slot instead of covering the bar.
+	if bar != s.bar || n.dockSlot(s.parent, bar, s.display, s.box.Min.X+s.box.Dx()/2).box != s.box {
+		n.dock.hidden = true
+		return
+	}
+	if !islandSameDPI(hwnd, s.parent) {
+		n.clearDock()
+		n.place()
+		n.win.Invalidate()
+		return
+	}
+	style, _, _ := notchGetExStyle.Call(hwnd, islandGWLStyle)
+	islandSetStyle.Call(hwnd, islandGWLStyle, (style&^islandWSPopup)|islandWSChild)
+	islandSetParent.Call(hwnd, s.parent)
+	if parent, _, _ := islandGetParent.Call(hwnd); parent != s.parent {
+		islandSetStyle.Call(hwnd, islandGWLStyle, style)
+		n.clearDock()
+		n.place()
+		n.win.Invalidate()
+		return
+	}
+	n.dock.parent = s.parent
+	n.moveDockWindow()
+	n.clipEdgeTarget()
+	n.win.Invalidate()
+}
+
+func (n *notch) detachDockWindow() bool {
+	if n.dock.parent == 0 || n.win == nil {
+		return true
+	}
+	hwnd := n.win.NativeHandle()
+	islandSetParent.Call(hwnd, 0)
+	if parent, _, _ := islandGetParent.Call(hwnd); parent == n.dock.parent {
+		return false
+	}
+	// A detached WS_CHILD temporarily has the desktop as its parent.
+	style, _, _ := notchGetExStyle.Call(hwnd, islandGWLStyle)
+	islandSetStyle.Call(hwnd, islandGWLStyle, (style&^islandWSChild)|islandWSPopup)
+	n.dock.parent = 0
+	n.applyIslandPosition()
+	n.win.SetAlwaysOnTop(true)
+	return true
+}
+
+func (n *notch) moveDockWindow() bool {
+	if n.dock.parent == 0 || n.win == nil {
+		return false
+	}
+	z := n.dock.slot.scale()
+	pt := trayPoint{x: int32(math.Round(float64(n.screenX * z))), y: int32(math.Round(float64(n.screenY * z)))}
+	if ok, _, _ := islandScreenToClient.Call(n.dock.parent, uintptr(unsafe.Pointer(&pt))); ok != 0 {
+		const noSize, noActivate, frameChanged = 1, 0x10, 0x20
+		floatSetWindowPos.Call(n.win.NativeHandle(), 0, uintptr(pt.x), uintptr(pt.y), 0, 0, noSize|noActivate|frameChanged)
+	}
+	return true
+}
+
+func (n *notch) maintainDock() {
+	s := n.dock.slot
+	if s.parent == 0 || n.win == nil || n.dock.move != nil {
+		return
+	}
+	bar := islandVisibleBar(s.parent, s.display)
+	if bar.Empty() {
+		n.dock.hidden = true
+		return
+	}
+	l := n.dock.layout
+	if l.parent != s.parent || l.bar != bar || time.Since(l.at) >= islandDockRefresh {
+		n.probeDock(s.parent, bar)
+	}
+	fresh := n.dockSlot(s.parent, bar, s.display, s.box.Min.X+s.box.Dx()/2)
+	n.dock.hidden = fresh.parent == 0
+	if n.dock.hidden {
+		return
+	}
+	if fresh.box != s.box || fresh.bar != s.bar {
+		n.dock.slot = fresh
+		n.placeDock(fresh)
+		n.win.Invalidate()
+	}
+	if !n.open && n.dock.parent == 0 {
+		n.finishDock()
+	}
+}
