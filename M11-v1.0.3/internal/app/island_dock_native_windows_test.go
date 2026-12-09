@@ -234,10 +234,31 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 							finish(err)
 							return
 						}
+						var widths [3]float32
+						// Leave the capsule compact for the following open/close cycles.
+						for _, preset := range []int{2, 1, 0} {
+							slot := n.dock.slot
+							n.setIslandWidth(islandWidths[preset])
+							px := func(dip float32) int { return int(math.Round(float64(dip * slot.scale()))) }
+							h := min(px(islandDockH), bar.Dy()-2*px(3))
+							wanted := islandTaskbarGap(bar, n.dock.layout.occupied, slot.box.Min.X+slot.box.Dx()/2,
+								px([...]float32{240, 316, 396}[preset]), h, h, px(3))
+							if n.dock.hidden || n.dock.slot.box != wanted || wanted.Empty() {
+								finish(fmt.Errorf("%s width did not update the verified slot: %v, want %v", islandWidths[preset], n.dock.slot.box, wanted))
+								return
+							}
+							widths[preset], _ = n.dock.slot.size()
+						}
+						t.Logf("widths in the actual gap (DIP): %v", widths)
 						n.closeIslandOutputs()
 						frame(460*time.Millisecond, func() {
 							if p, _, _ := islandGetParent.Call(hwnd); p != parent {
 								finish(fmt.Errorf("settings did not return to taskbar"))
+								return
+							}
+							w, h := n.dock.slot.size()
+							if err := sample("compact dock after changing width", w, h); err != nil {
+								finish(err)
 								return
 							}
 							cycle(0)

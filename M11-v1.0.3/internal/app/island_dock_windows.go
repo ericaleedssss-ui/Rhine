@@ -97,11 +97,7 @@ func (n *notch) dockSlot(parent uintptr, bar image.Rectangle, display mygo.Displ
 		return islandDockSlot{}
 	}
 	s := islandDockSlot{parent: parent, bar: bar, display: display}
-	z := s.scale()
-	px := func(d float32) int { return int(math.Round(float64(d * z))) }
-	pad := px(3)
-	h := min(px(islandDockH), bar.Dy()-2*pad)
-	s.box = islandTaskbarGap(bar, l.occupied, x, px(316), h, h, pad)
+	s.box = n.islandDockBox(bar, l.occupied, x, s.scale())
 	if s.box.Empty() {
 		return islandDockSlot{}
 	}

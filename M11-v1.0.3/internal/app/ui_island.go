@@ -239,14 +239,17 @@ func (n *notch) islandCover(c *ui.Context, size float32, cover *ui.Bitmap) {
 
 var islandWidths = [...]string{"紧凑", "标准", "宽阔"}
 
-func (n *notch) islandWidth() float32 {
-	width := float32(islandMiniW)
-	switch n.a.settings.NotchWidth {
-	case islandWidths[0]:
-		width = 356
-	case islandWidths[2]:
-		width = 456
+func (n *notch) islandWidthPreset() int {
+	for i, label := range islandWidths {
+		if n.a.settings.NotchWidth == label {
+			return i
+		}
 	}
+	return 1
+}
+
+func (n *notch) islandWidth() float32 {
+	width := [...]float32{356, islandMiniW, 456}[n.islandWidthPreset()]
 	if n.edgeWidth > 0 {
 		width = min(width, n.edgeWidth/n.islandZoom())
 	}

@@ -119,13 +119,12 @@ func (n *notch) islandAdjustView(c *ui.Context) {
 				n.setIslandScale(1)
 			}
 		})
-		n.islandSheetRow(c, "悬浮宽度", func() {
+		n.islandSheetRow(c, "岛体宽度", func() {
 			for i, label := range islandWidths {
-				b := n.islandPill(c.Key(label), label, 55, 24, n.a.settings.NotchWidth == label || n.a.settings.NotchWidth == "" && i == 1)
+				b := n.islandPill(c.Key(label), label, 55, 24, n.islandWidthPreset() == i)
 				b.Children(func() { ui.Text(c, label).FontSize(12) })
 				if b.Clicked() {
-					n.a.settings.NotchWidth = label
-					n.a.changed()
+					n.setIslandWidth(label)
 				}
 			}
 		})

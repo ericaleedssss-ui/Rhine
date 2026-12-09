@@ -2,6 +2,8 @@ package app
 
 import (
 	"fmt"
+	"image"
+	"image/draw"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -243,6 +245,62 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 				})
 			})
 		}
+		// Change only the backdrop to measure actual center transmission. This
+		// catches an opaque paint fallback even if DComp still blends the arc.
+		var checkGlass func(int)
+		var levels [3][2]int
+		checkGlass = func(i int) {
+			if i == 6 {
+				for j, name := range []string{"dark glass", "light glass", "opaque"} {
+					delta := levels[j][0] - levels[j][1]
+					t.Logf("%s center red over light/dark backdrop: %v (delta %d)", name, levels[j], delta)
+					if j < 2 && delta < 50 || j == 2 && (delta < -2 || delta > 2) {
+						finish(fmt.Errorf("unexpected backdrop transmission in %s: %v", name, levels[j]))
+						return
+					}
+				}
+				a.opaqueGlass = true
+				a.settings.NotchLightGlass = false
+				backdrop = "light"
+				background.Invalidate()
+				continueQA()
+				return
+			}
+			a.settings.GlassClear = .6
+			a.settings.NotchLightGlass = i/2 == 1
+			a.opaqueGlass = i/2 == 2
+			backdrop = [...]string{"light", "dark"}[i%2]
+			background.Invalidate()
+			n.win.Invalidate()
+			frame(160*time.Millisecond, func() {
+				img := captureBehind(n.win.NativeHandle())
+				if img == nil {
+					finish(fmt.Errorf("no native glass pixels"))
+					return
+				}
+				width := img.Bounds().Dx()
+				scale := float64(width) / islandWindowW
+				r, _, _, _ := img.At(width/2, int(7*scale)).RGBA()
+				levels[i/2][i%2] = int(r >> 8)
+				if dir := os.Getenv("RHINE_ISLAND_FRAMES"); dir != "" && i < 4 {
+					// Crop to the synthetic backdrop and the capsule under test.
+					left := (width - int((islandMiniW+24)*scale)) / 2
+					crop := image.NewRGBA(image.Rect(0, 0, width-2*left, int((islandMiniH+10)*scale)))
+					draw.Draw(crop, crop.Bounds(), img, image.Pt(left, 0), draw.Src)
+					file, err := os.Create(filepath.Join(dir, fmt.Sprintf("glass-%d-%s.png", i/2, backdrop)))
+					if err == nil {
+						err = png.Encode(file, crop)
+						file.Close()
+					}
+					if err != nil {
+						finish(err)
+						return
+					}
+				}
+				checkGlass(i + 1)
+			})
+		}
+
 		frame(650*time.Millisecond, func() {
 			if err := sample(islandMiniW, islandMiniR); err != nil {
 				finish(err)
@@ -262,9 +320,7 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 						finish(err)
 						return
 					}
-					backdrop = "light"
-					background.Invalidate()
-					continueQA()
+					checkGlass(0)
 				})
 			})
 		})

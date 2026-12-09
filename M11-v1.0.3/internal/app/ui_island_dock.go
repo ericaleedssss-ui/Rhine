@@ -75,6 +75,31 @@ func islandTaskbarGap(bar image.Rectangle, occupied []image.Rectangle, x, prefer
 	return image.Rect(x, y, x+w, y+height)
 }
 
+func (n *notch) islandDockWidth() float32 {
+	return [...]float32{240, 316, 396}[n.islandWidthPreset()]
+}
+
+func (n *notch) islandDockBox(bar image.Rectangle, occupied []image.Rectangle, x int, scale float32) image.Rectangle {
+	px := func(d float32) int { return int(math.Round(float64(d * scale))) }
+	pad := px(3)
+	h := min(px(islandDockH), bar.Dy()-2*pad)
+	return islandTaskbarGap(bar, occupied, x, px(n.islandDockWidth()), h, h, pad)
+}
+
+func (n *notch) setIslandWidth(label string) {
+	if n.a.settings.NotchWidth == label {
+		return
+	}
+	n.a.settings.NotchWidth = label
+	if n.dock.slot.parent != 0 {
+		n.maintainDock()
+	}
+	if n.win != nil {
+		n.win.Invalidate()
+	}
+	n.a.changed()
+}
+
 func (s islandDockSlot) scale() float32 { return max(1, float32(s.display.ScaleFactor)) }
 func (s islandDockSlot) size() (float32, float32) {
 	return float32(s.box.Dx()) / s.scale(), float32(s.box.Dy()) / s.scale()

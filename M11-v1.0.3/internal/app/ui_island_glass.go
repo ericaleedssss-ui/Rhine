@@ -28,11 +28,13 @@ func (n *notch) paintIslandGlass(p *ui.Painter, r ui.Rect, radius float32, ink p
 	if r.W < 1 || r.H < 1 {
 		return
 	}
-	opaque := !n.edgeAlpha || n.a.opaqueGlass || !p.Accelerated()
-	base := ui.Hex("#f6f6f8")
-	alpha := .87 - .22*clear
+	// Accelerated describes the painter, not the HWND's blend mode. MyGo
+	// also presents software frames through a premultiplied DComp surface.
+	opaque := !n.edgeAlpha || n.a.opaqueGlass
+	base := ui.Hex("#f2f4fa")
+	alpha := lerp(.76, .56, clear)
 	if ink.dark {
-		base, alpha = ui.Hex("#19191f"), .86-.24*clear
+		base, alpha = ui.Hex("#181a24"), lerp(.76, .57, clear)
 	}
 	if opaque {
 		alpha = 1
@@ -42,30 +44,29 @@ func (n *notch) paintIslandGlass(p *ui.Painter, r ui.Rect, radius float32, ink p
 	}
 	path := islandGlassPath(p, r, radius)
 	p.FillPath(&path, base.Alpha(alpha))
-	if n.open && n.sheet == islandNoSheet && n.compactDock().parent == 0 {
+	// Small, cached lights at opposite corners. Leave the center to the
+	// compositor; a full-width gradient would read as a stripe on the bar.
+	if !opaque || n.open && n.sheet == islandNoSheet {
 		glow := n.island.glowFor(tint)
 		inset := 2 / p.Scale()
 		p.Clip(ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}, max(0, radius-inset), func() {
-			p.ImageRegion(glow, ui.Rect{}, r, ui.ImageOptions{Tint: white.Alpha(.35)})
+			p.ImageRegion(glow, ui.Rect{}, r, ui.ImageOptions{Tint: white.Alpha(.23 + .14*bend)})
 		})
 	}
-	recess := float32(0)
-	if n.compactDock().parent != 0 {
-		recess = .12
-	}
-	// One directional bevel hugs the silhouette; no background stripe or blur.
+	// Opposing diagonal catches, transparent in between instead of a
+	// continuous outline. Fits inside the existing antialiased silhouette.
 	inset := .6 / p.Scale()
 	rim := islandGlassPath(p, ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}, max(0, radius-inset))
-	p.StrokePathGradient(&rim, min(1.4, barGlassRimWide*(.62+bend*.6)), ui.LinearGradient{Angle: 124, Stops: []ui.GradientStop{
-		{At: 0, Color: white.Alpha(.56 + .18*wake + recess)}, {At: .35, Color: white.Alpha(.13)},
-		{At: .72, Color: ui.Hex("#888c9a").Alpha(.11)}, {At: 1, Color: white.Alpha(.35 + .18*bend)},
+	p.StrokePathGradient(&rim, barGlassRimWide*(.53+.32*bend), ui.LinearGradient{Angle: 124, Stops: []ui.GradientStop{
+		{At: 0, Color: white.Alpha(.63 + .16*wake)}, {At: .27, Color: white.Alpha(.05)},
+		{At: .70, Color: white.Alpha(0)}, {At: 1, Color: white.Alpha(.23 + .18*bend)},
 	}})
 	// A single specular pulse spreads along the lip after the same HWND
 	// has seated. Keep it local to the capsule, never over Explorer's icons.
-	if landing := n.dock.landed; !landing.IsZero() && n.dock.parent != 0 && r.W > 2*radius+4 {
+	if landing := n.dock.landed; !landing.IsZero() && n.dock.parent != 0 {
 		k := clamp01(float32(p.Now().Sub(landing)) / float32(islandDockDuration))
 		if k < 1 {
-			w := (r.W - 2*radius) * lerp(.25, 1, k)
+			w := (max(0, r.W-2*radius) + min(6, .32*radius)) * lerp(.25, 1, k)
 			h := 1 / p.Scale()
 			edge := r.Y + h
 			if !n.dockFromBottom(n.dock.slot) {
@@ -103,7 +104,7 @@ func (n *notch) dockVisualSize() (w, h float32) {
 	if n.dock.visual.parent != 0 {
 		return n.dock.visual.size()
 	}
-	return 316, islandDockH
+	return n.islandDockWidth(), islandDockH
 }
 
 func (n *notch) islandHoverZone(px, py float32) bool {

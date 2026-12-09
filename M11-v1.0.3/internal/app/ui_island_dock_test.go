@@ -25,6 +25,27 @@ func TestIslandTaskbarGap(t *testing.T) {
 	}
 }
 
+// A width setting changes the dock's DIP width, not its height or safety margins.
+func TestIslandDockWidthInSafeGap(t *testing.T) {
+	a := newTestApp()
+	a.settings.NotchScale = 1.4
+	n := &notch{a: a}
+	bar := image.Rect(0, 1000, 1600, 1096)
+	for i, want := range []int{480, 632, 792} {
+		a.settings.NotchWidth = islandWidths[i]
+		if got := n.islandDockBox(bar, nil, 700, 2); got.Size() != image.Pt(want, 76) {
+			t.Errorf("%s: got %v, want %dx76", islandWidths[i], got.Size(), want)
+		}
+	}
+	busy := []image.Rectangle{image.Rect(512, 1000, 1400, 1096)}
+	if got := n.islandDockBox(bar, busy, 250, 2); got.Dx() != 500 || got.Max.X != 506 {
+		t.Errorf("wide capsule did not shrink to the safe gap: %v", got)
+	}
+	if got := n.islandDockBox(bar, busy, 1500, 2); got.Size() != image.Pt(76, 76) || got.Overlaps(busy[0]) {
+		t.Errorf("narrow gap did not fall back to a safe cover: %v", got)
+	}
+}
+
 // Leaving the slot early cancels the dwell; after expansion, the slot and
 // corridor keep it open until the pointer leaves the entire union.
 func TestIslandDockHoverUnion(t *testing.T) {
