@@ -175,9 +175,8 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 					return
 				}
 				flying := f.win.ContentBounds()
-				island := n.win.ContentBounds()
-				left := float32(island.X) + (islandWindowW+islandOpenW*1.25)/2 - float32(islandPadX+islandTransportInset+islandControl)*1.25
-				top := float32(island.Y) + float32(islandControlY)*1.25
+				left := n.screenX + (islandWindowW+islandOpenW*1.25)/2 - float32(islandPadX+islandTransportInset+islandControl)*1.25
+				top := n.screenY + float32(islandControlY)*1.25
 				if dx, dy := float32(flying.X)+f.from.X-left, float32(flying.Y)+f.from.Y-top; dx < -2 || dx > 2 || dy < -2 || dy > 2 || f.from.W != islandControl*1.25 || f.from.H != islandControl*1.25 {
 					finish(fmt.Errorf("the flight missed the moved and scaled button by %v, %v DIPs (bounds %v)", dx, dy, f.from))
 					return

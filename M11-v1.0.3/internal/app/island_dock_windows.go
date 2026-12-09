@@ -193,76 +193,57 @@ func (n *notch) previewIslandDock(drag *islandDrag, display mygo.Display, pt myg
 	if l.parent != target.parent || l.bar != bar || time.Since(l.at) >= islandDockRefresh {
 		n.probeDock(target.parent, bar)
 	}
-	// Hysteresis applies only to proximity; the pointer still needs a
-	// verified gap on every move and the bar must still be valid on drop.
-	margin := float32(5)
-	if old := n.dock.preview; old.parent == target.parent && old.bar == bar {
-		margin = 17
-	}
-	if !body.Overlaps(bar.Inset(-px(margin))) {
-		return false
-	}
 	s := n.dockSlot(target.parent, bar, display, px(float32(pt.X)))
 	if s.parent == 0 {
 		return false
 	}
+	bottom := n.dockFromBottom(s)
+	distance := y - float32(bar.Max.Y)/z
+	if bottom {
+		distance = float32(bar.Min.Y)/z - (y + h)
+	}
+	near := 1 - clamp01(distance/105)
+	if near <= 0 || drop && distance > 24 {
+		return false
+	}
+	// Approach follows the prototype's distance curve: reveal the recess
+	// first, then ease into the slot's horizontal alignment and compact size.
+	old := n.dock.preview
+	compact := near >= .64 || n.dock.previewCompact && old.parent == s.parent && near > .53
 	_, compactH := s.size()
-	// Liquid surface-tension immersion: let the capsule visibly glide INTO the
-	// taskbar across its lip as you push deeper, holding a 10-DIP final plunge
-	// cushion so releasing right-click cleanly breaks surface tension and seats
-	// into Explorer with an optical settle.
-	const plungeHeadroom = 10
-	slotTop := float32(s.box.Min.Y) / z
-	var previewY, immerse float32
-	if n.dockFromBottom(s) {
-		barTop := float32(bar.Min.Y) / z
-		restY := barTop - compactH - 2
-		maxY := slotTop - plungeHeadroom
-		rawTop := y + h - compactH
-		if rawTop <= restY {
-			previewY = rawTop
-			immerse = clamp01((rawTop - (restY - 20)) / 20) * .25
-		} else {
-			penetration := rawTop - restY
-			travel := max(1, maxY-restY)
-			damped := travel * float32(1-math.Exp(-float64(penetration)/22))
-			previewY = min(maxY, restY+damped)
-			immerse = .25 + .75*clamp01(damped/travel)
-		}
-	} else {
-		barBot := float32(bar.Max.Y) / z
-		restY := barBot + 2
-		minY := slotTop + plungeHeadroom
-		if y >= restY {
-			previewY = y
-			immerse = clamp01(((restY + 20) - y) / 20) * .25
-		} else {
-			penetration := restY - y
-			travel := max(1, restY-minY)
-			damped := travel * float32(1-math.Exp(-float64(penetration)/22))
-			previewY = max(minY, restY-damped)
-			immerse = .25 + .75*clamp01(damped/travel)
-		}
+	visualH := lerp(h, compactH, islandDockSmooth((near-.53)/.43))
+	// Match the free-drag clamp at the start of the approach. The last few
+	// DIP stay clear of the recess so both silhouettes remain visible.
+	const lipGap = 4
+	freeY := min(float32(display.WorkArea.Y+display.WorkArea.Height-islandGap)-h, max(float32(display.WorkArea.Y+islandGap), y))
+	lip := max(float32(bar.Max.Y)/z+lipGap, y)
+	if bottom {
+		lip = min(float32(bar.Min.Y)/z-lipGap, y+h) - visualH
 	}
-	slotCenterX := float32(s.box.Min.X+s.box.Dx()/2)/z - n.winW/2
-	previewX := slotCenterX
-	if !drop && n.dock.preview.parent != 0 {
-		previewX = lerp(n.screenX, slotCenterX, .45)
-		if math.Abs(float64(previewX-slotCenterX)) < .75 {
-			previewX = slotCenterX
-		}
-	}
-	n.dock.immerse = immerse
-	n.moveIslandDrag(previewX, previewY, n.dock.preview.display.ID != display.ID)
-	// Keep the immersing capsule cleanly above TranslucentTB / Explorer while crossing the lip.
-	keepOverTaskbar(n.win.NativeHandle())
+	previewY := lerp(freeY, lip, islandDockSmooth(near))
+	freeLeft := float32(display.WorkArea.X + islandGap)
+	freeRight := float32(display.WorkArea.X+display.WorkArea.Width-islandGap) - w
+	freeX := max(freeLeft, min(freeRight, x)) + (w-n.winW)/2
+	destX := float32(s.box.Min.X+s.box.Dx()/2)/z - n.winW/2
+	previewX := lerp(freeX, destX, islandDockSmooth(near))
 	if drop {
+		// Animate from what was last painted, not from a recomputed mouse
+		// position at button-up. A fast drop may have no preview at all.
 		n.dock.immerse = 0
 		n.captureIslandDockBackdrop(s)
-		n.clearIslandDragBackdrop()
 		n.landIslandDock(s)
+		n.applyIslandPosition() // restores a top-bar preview's lifted origin
 	} else {
-		n.setDockPreview(s)
+		changed := previewX != n.screenX || previewY != n.screenY || old != s || n.dock.immerse != near || n.dock.previewCompact != compact
+		n.dock.immerse, n.dock.previewCompact = near, compact
+		n.dock.preview = s
+		if changed {
+			n.moveIslandDrag(previewX, previewY, old != s)
+			if old.parent != s.parent {
+				n.keepDockOverTaskbar()
+			}
+			n.win.Invalidate()
+		}
 	}
 	return true
 }
@@ -284,8 +265,11 @@ func (n *notch) finishDock() {
 		return
 	}
 	if fresh.box != s.box {
-		s = fresh
-		n.dock.slot = s
+		// An icon moved into the gap during the flight. Animate to the
+		// newly verified geometry rather than snapping on SetParent.
+		n.dock.slot = fresh
+		n.animateDock()
+		return
 	}
 	if !islandSameDPI(hwnd, s.parent) {
 		n.clearDock()
@@ -307,6 +291,7 @@ func (n *notch) finishDock() {
 	if n.dock.landing {
 		n.dock.landed = time.Now()
 		n.dock.landing = false
+		n.clearIslandDragBackdrop()
 	}
 	n.positionDockWindow(true)
 	n.clipEdgeTarget()
@@ -345,7 +330,17 @@ const (
 func (n *notch) dockWindowPixels() (trayPoint, uintptr, uintptr) {
 	z := n.dock.slot.scale()
 	px := func(d float32) int32 { return int32(math.Round(float64(d * z))) }
-	return trayPoint{x: px(n.screenX), y: px(n.screenY)}, uintptr(px(n.winW)), uintptr(px(n.winH))
+	x, y := n.islandWindowOrigin()
+	return trayPoint{x: px(x), y: px(y)}, uintptr(px(n.winW)), uintptr(px(n.winH))
+}
+
+func (n *notch) positionFloatingIsland() {
+	x, y := n.islandWindowOrigin()
+	z := max(1, n.islandDisplay.ScaleFactor)
+	px := func(v float32) int { return int(math.Round(float64(v) * z)) }
+	hwnd := n.win.NativeHandle()
+	flags := uintptr(islandDockNoSize | islandDockNoActivate | 0x0004) // SWP_NOZORDER
+	floatSetWindowPos.Call(hwnd, 0, uintptr(px(x)), uintptr(px(y)), 0, 0, flags)
 }
 
 func (n *notch) keepDockOverTaskbar() {
@@ -477,6 +472,7 @@ func (n *notch) landIslandDock(s islandDockSlot) {
 	}
 	n.clearIslandOpenBackdrop()
 	n.dock.slot, n.dock.preview = s, islandDockSlot{}
+	n.dock.previewCompact = false
 	n.dock.landing = true
 	n.dock.noGap = false
 	n.open = false

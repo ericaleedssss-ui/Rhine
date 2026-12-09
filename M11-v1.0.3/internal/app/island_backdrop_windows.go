@@ -215,7 +215,7 @@ func (n *notch) paintIslandBackdrop(p *ui.Painter, r ui.Rect, panelLeft, panelTo
 	}
 	var b islandBackdrop
 	switch {
-	case n.dragStart != nil && n.dragStart.moved && n.dragBackdrop.bmp != nil:
+	case (n.dragStart != nil && n.dragStart.moved || n.dock.landing) && n.dragBackdrop.bmp != nil:
 		b = n.dragBackdrop
 	case n.dock.slot.parent != 0 && (n.open || n.sheet != islandNoSheet || n.dock.collapsing) && n.openBackdrop.bmp != nil:
 		b = n.openBackdrop

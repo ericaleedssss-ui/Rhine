@@ -27,7 +27,8 @@ type islandDockState struct {
 	layout                islandDockLayout
 	probing               bool
 	preview, slot, visual islandDockSlot
-	immerse               float32 // 0..1 surface-tension immersion depth while dragging into taskbar
+	previewCompact        bool
+	immerse               float32 // 0..1 approach depth while dragging toward the taskbar
 	landed                time.Time
 	landing               bool
 	request               uintptr
@@ -115,19 +116,45 @@ func (s islandDockSlot) size() (float32, float32) {
 	return float32(s.box.Dx()) / s.scale(), float32(s.box.Dy()) / s.scale()
 }
 
+func islandDockSmooth(t float32) float32 {
+	t = clamp01(t)
+	return t * t * (3 - 2*t)
+}
+
 func (n *notch) setDockPreview(s islandDockSlot) {
 	old := n.dock.preview
 	n.dock.preview = s
 	if s.parent == 0 {
-		n.dock.immerse = 0
+		n.dock.immerse, n.dock.previewCompact = 0, false
 	}
 	if n.win != nil && (old.parent != s.parent || old.box.Size() != s.box.Size() || old.scale() != s.scale() || s.parent != 0) {
 		n.win.Invalidate()
 	}
 }
 
-func (n *notch) compactDock() islandDockSlot {
+// The logical origin belongs to the pill, not the transparent backing HWND.
+// Keep the whole backing surface on the selected monitor even at its edges;
+// otherwise Windows can choose an adjacent monitor's DPI mid-gesture.
+func (n *notch) islandWindowOrigin() (x, y float32) {
+	x, y = n.screenX, n.screenY
+	if !n.edgeAlpha {
+		return
+	}
 	if s := n.dock.preview; s.parent != 0 {
+		y = min(y, float32(s.box.Min.Y)/s.scale())
+	}
+	bounds := n.islandDisplay.Bounds
+	if bounds.Width >= int(n.winW) {
+		x = min(float32(bounds.X+bounds.Width)-n.winW, max(float32(bounds.X), x))
+	}
+	if bounds.Height >= int(n.winH) {
+		y = min(float32(bounds.Y+bounds.Height)-n.winH, max(float32(bounds.Y), y))
+	}
+	return x, y
+}
+
+func (n *notch) compactDock() islandDockSlot {
+	if s := n.dock.preview; s.parent != 0 && n.dock.previewCompact {
 		return s
 	}
 	if !n.open && n.sheet == islandNoSheet {
@@ -349,7 +376,7 @@ func (n *notch) clearDock() bool {
 		return false
 	}
 	n.dock.slot, n.dock.preview, n.dock.move = islandDockSlot{}, islandDockSlot{}, nil
-	n.dock.immerse = 0
+	n.dock.immerse, n.dock.previewCompact = 0, false
 	n.dock.hidden, n.dock.landing = false, false
 	n.dock.collapsing, n.dock.completing, n.dock.bloomJump = false, false, false
 	n.dock.jumpX, n.dock.jumpY, n.dock.curOffX, n.dock.curOffY = 0, 0, 0, 0

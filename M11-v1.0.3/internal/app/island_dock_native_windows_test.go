@@ -108,9 +108,9 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 						return
 					}
 					actual := islandBarRect(hwnd)
-					painted := image.Rect(actual.Min.X+int(n.winW*s.scale()/2)-s.box.Dx()/2, actual.Min.Y, actual.Min.X+int(n.winW*s.scale()/2)+(s.box.Dx()+1)/2, actual.Min.Y+s.box.Dy())
-					if !painted.In(bar) || (painted.Min.Sub(s.box.Min)).X > 2 || (painted.Min.Sub(s.box.Min)).X < -2 || painted.Min.Y != s.box.Min.Y {
-						finish(fmt.Errorf("native capsule %v is not in its taskbar slot %v (HWND %v)", painted, s.box, actual))
+					painted := s.box
+					if !painted.In(bar) || !painted.In(actual) {
+						finish(fmt.Errorf("capsule %v not contained in taskbar %v and backing %v", painted, bar, actual))
 						return
 					}
 					if !islandSameDPI(hwnd, parent) {
@@ -144,7 +144,8 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 					sample := func(label string, width, height float32) error {
 						px := func(x float32) int { return int(math.Round(float64(x * s.scale()))) }
 						want := image.Pt(px(n.winW), px(n.winH))
-						if got := islandBarRect(hwnd).Size(); got != want {
+						bounds := islandBarRect(hwnd)
+						if got := bounds.Size(); got != want {
 							return fmt.Errorf("%s: backing HWND shrank to %v, want %v", label, got, want)
 						}
 						img := captureBehind(hwnd)
@@ -157,7 +158,9 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 							{X: px((n.winW+width)/2) - px(5), Y: px(height / 2)},
 							{X: px(n.winW / 2), Y: px(height) - px(4)},
 						}
+						offset := image.Pt(px(n.screenX)-bounds.Min.X, px(n.screenY)-bounds.Min.Y)
 						for _, at := range spots {
+							at = at.Add(offset)
 							r, g, b, a := img.At(at.X, at.Y).RGBA()
 							if a == 0 || r>>8 < 10 || r>>8 > 65 || g>>8 > 70 || b>>8 > 80 {
 								return fmt.Errorf("%s: missing panel at %v (RGBA %d,%d,%d,%d)", label, at, r>>8, g>>8, b>>8, a>>8)
@@ -167,7 +170,7 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 					}
 					var cycle func(int)
 					cycle = func(i int) {
-						w, h := s.size()
+						w, h := n.dock.slot.size()
 						if err := sample(fmt.Sprintf("docked %d", i), w, h); err != nil {
 							finish(err)
 							return

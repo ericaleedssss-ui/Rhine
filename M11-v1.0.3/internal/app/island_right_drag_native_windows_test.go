@@ -2,14 +2,16 @@ package app
 
 import (
 	"image"
+	"image/png"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo"
 )
 
-// A real right-button drag keeps the preview stable at the edge and leaves travel for release.
+// A real right-button drag reveals the taskbar recess before release and keeps the backing size through docking and hover.
 func TestIslandNativeRightDrag(t *testing.T) {
 	if os.Getenv("RHINE_ISLAND_NATIVE") != "1" {
 		t.Skip("requires an interactive Windows desktop and moves the mouse")
@@ -105,7 +107,75 @@ func TestIslandNativeRightDrag(t *testing.T) {
 	half := int(islandMiniH * z / 2)
 	// Enter first, then cross the previous entry threshold in both directions.
 	edge := bar.Min.Y - int(5*z) - half
-	at(x, edge-int(55*z))
+	taskbarFrame := func() image.Image {
+		var frame image.Image
+		main(func() { frame = captureBehind(parent) })
+		if frame == nil {
+			t.Fatal("could not sample the composited taskbar")
+		}
+		return frame
+	}
+	// While still holding the right button, compare real Explorer pixels
+	// with the untouched bar. The capsule itself is outside this sample.
+	at(x, edge-int(125*z))
+	time.Sleep(130 * time.Millisecond)
+	plain := taskbarFrame()
+	at(x, edge-int(46*z))
+	time.Sleep(160 * time.Millisecond)
+	approach := taskbarFrame()
+	at(x, edge+int(7*z))
+	time.Sleep(180 * time.Millisecond)
+	marked := taskbarFrame()
+	local := s.box.Sub(bar.Min)
+	delta := func(a, b uint32) int { return int(max(a, b) - min(a, b)) }
+	changed := func(before, after image.Image, box image.Rectangle) int {
+		pixels := 0
+		for py := box.Min.Y; py < box.Max.Y; py += 2 {
+			for px := box.Min.X; px < box.Max.X; px += 2 {
+				r, g, b, _ := before.At(px, py).RGBA()
+				u, v, w, _ := after.At(px, py).RGBA()
+				if delta(r, u)+delta(g, v)+delta(b, w) > 5*257 {
+					pixels++
+				}
+			}
+		}
+		return pixels
+	}
+	inside := local.Inset(int(7 * z))
+	pixels := changed(plain, marked, inside)
+	if pixels < inside.Dx()*inside.Dy()/10 {
+		t.Fatalf("no recessed slot visible in the real taskbar while holding right button: %d changed samples", pixels)
+	}
+	// At the same center pixel the shallow approach should be between the
+	// untouched bar and the fully visible recess (no binary flash-on).
+	center := local.Min.Add(local.Size().Div(2))
+	pRed, _, _, _ := plain.At(center.X, center.Y).RGBA()
+	aRed, _, _, _ := approach.At(center.X, center.Y).RGBA()
+	mRed, _, _, _ := marked.At(center.X, center.Y).RGBA()
+	if near, full := delta(pRed, aRed), delta(pRed, mRed); near == 0 || near >= full {
+		t.Errorf("recess intensity did not increase on approach: %d → %d → %d", pRed>>8, aRed>>8, mRed>>8)
+	}
+	if dir := os.Getenv("RHINE_ISLAND_FRAMES"); dir != "" {
+		if img, ok := marked.(interface {
+			SubImage(image.Rectangle) image.Image
+		}); ok {
+			file, err := os.Create(filepath.Join(dir, "native-held-recess.png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = png.Encode(file, img.SubImage(local.Inset(-int(3*z)).Intersect(marked.Bounds())))
+			file.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	at(x, edge-int(125*z))
+	time.Sleep(170 * time.Millisecond)
+
+	if pixels := changed(plain, taskbarFrame(), inside); pixels > inside.Dx()*inside.Dy()/50 {
+		t.Fatalf("slot pixels remained after dragging away without releasing: %d", pixels)
+	}
 	at(x, edge+int(7*z))
 	changes := 0
 	preview := func() bool {
@@ -127,7 +197,11 @@ func TestIslandNativeRightDrag(t *testing.T) {
 	}
 	at(x, s.box.Min.Y+half)
 	var before, intermediate, goal, attached int
-	main(func() { before = islandBarRect(hwnd).Min.Y })
+	var backing, inFlight, seated image.Rectangle
+	main(func() {
+		backing = islandBarRect(hwnd)
+		before = int(n.screenY * z)
+	})
 	button.Call(rightUp, 0, 0, 0, 0)
 	held = false
 	time.Sleep(70 * time.Millisecond)
@@ -135,18 +209,56 @@ func TestIslandNativeRightDrag(t *testing.T) {
 	main(func() {
 		moving = n.dock.move != nil && n.dock.parent == 0
 		goal = n.dock.slot.box.Min.Y
-		intermediate = islandBarRect(hwnd).Min.Y
+		intermediate = int(n.screenY * z)
+		inFlight = islandBarRect(hwnd)
 	})
 	time.Sleep(330 * time.Millisecond)
 	main(func() {
 		p, _, _ := islandGetParent.Call(hwnd)
 		if p == parent {
-			attached = islandBarRect(hwnd).Min.Y
+			seated = islandBarRect(hwnd)
+			attached = seated.Min.Y + int(n.region.top) + 2
 		}
 	})
-	t.Logf("scale %.2f, preview toggles %d, release screen-Y %d → %d (in flight) → %d, attached Y %d", z, changes, before, intermediate, goal, attached)
-	if !moving || attached != goal || attached == 0 {
+	t.Logf("%.2fx: held recess %d changed samples; release Y %d → %d → %d (clip Y %d); backing %v → %v → %v", z, pixels, before, intermediate, goal, attached, backing, inFlight, seated)
+	if !moving || attached < goal-2 || attached > goal+2 || attached == 0 || backing != inFlight || backing != seated {
 		t.Fatal("did not animate and then attach the same HWND to Explorer")
+	}
+	// Use the actual hover and leave timing once before dragging out.
+	at(x, bar.Min.Y-int(120*z))
+	at(x, goal+int(12*z))
+	var opened, closed bool
+	frameSize := backing.Size()
+	checkSize := func() {
+		if actual := islandBarRect(hwnd); actual.Size() != frameSize {
+			t.Errorf("hover handoff resized the backing HWND: %v, want %v", actual, frameSize)
+		}
+	}
+	main(func() {
+		checkSize()
+		if n.open {
+			t.Error("hover opened before dwell")
+		}
+	})
+	for range 22 {
+		time.Sleep(55 * time.Millisecond)
+		main(checkSize)
+	}
+	main(func() {
+		p, _, _ := islandGetParent.Call(hwnd)
+		opened = p != parent && n.open
+	})
+	at(x, bar.Min.Y-int(350*z))
+	for range 17 {
+		time.Sleep(55 * time.Millisecond)
+		main(checkSize)
+	}
+	main(func() {
+		p, _, _ := islandGetParent.Call(hwnd)
+		closed = p == parent && !n.open
+	})
+	if !opened || !closed {
+		t.Fatalf("actual hover/leave did not open and reseat the capsule: open %v, close %v", opened, closed)
 	}
 	at(x, goal+int(12*z))
 	button.Call(rightDown, 0, 0, 0, 0)

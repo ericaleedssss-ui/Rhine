@@ -92,8 +92,16 @@ func (n *notch) placeIsland(display mygo.Display) {
 }
 
 func (n *notch) applyIslandPosition() {
-	if n.win != nil && !n.moveDockWindow() {
-		(floatSpot{x: int(math.Round(float64(n.screenX))), y: int(math.Round(float64(n.screenY))), display: n.islandDisplay}).apply(n.win)
+	if n.win == nil {
+		return
+	}
+	x, y := n.islandWindowOrigin()
+	if dx, dy := n.screenX-x, n.screenY-y; dx != n.backingX || dy != n.backingY {
+		n.backingX, n.backingY = dx, dy
+		n.win.Invalidate()
+	}
+	if !n.moveDockWindow() {
+		n.positionFloatingIsland()
 	}
 }
 
@@ -288,7 +296,7 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 				w, _ := compact.size()
 				drag.grabX *= n.islandWidth() * n.islandZoom() / w
 				n.hideAt = time.Now().Add(islandMorph)
-				n.dock.preview = compact
+				n.dock.preview, n.dock.previewCompact = compact, true
 			}
 			drag.width, drag.height = n.floatingDragSize()
 			n.startIslandDragBackdrop(n.islandDisplay)
@@ -319,6 +327,7 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 		if !drag.save && event.Mods&ui.Shift == 0 && n.previewIslandDock(drag, display, pt, x, y, drag.width*z, drag.height*z, drop) {
 			return true
 		}
+		hadPreview := n.dock.preview.parent != 0
 		n.setDockPreview(islandDockSlot{})
 		w, h := n.floatingDragSize()
 		w, h = w*z, h*z
@@ -331,7 +340,7 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 			// Apply edge snapping only on release. During capture a move should
 			// not rewrite the stored position or redraw a stationary capsule.
 			n.moveIslandDrag(min(float32(sx+dx), max(float32(sx), x))-(n.winW-w)/2,
-				min(float32(sy+dy), max(float32(sy), y)), displayChanged)
+				min(float32(sy+dy), max(float32(sy), y)), displayChanged || hadPreview)
 		}
 		if event.Kind == ui.InputPointerUp {
 			n.enteredAt, n.lastInside = event.Time, event.Time
@@ -405,7 +414,6 @@ func (n *notch) deskReturnTarget() ui.Rect {
 	n.place()
 	n.poll()
 	n.win.Invalidate()
-	bounds := n.win.ContentBounds()
 	z := n.islandZoom()
 	// The rightmost 40-DIP control on the expanded island's transport row.
 	button := ui.Rect{
@@ -413,5 +421,5 @@ func (n *notch) deskReturnTarget() ui.Rect {
 		Y: islandControlY,
 		W: islandControl, H: islandControl,
 	}
-	return n.islandScreenRect(button, float32(bounds.X), float32(bounds.Y))
+	return n.islandScreenRect(button, n.screenX, n.screenY)
 }

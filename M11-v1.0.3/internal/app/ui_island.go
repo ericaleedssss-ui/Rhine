@@ -104,15 +104,15 @@ func (n *notch) islandView(c *ui.Context) {
 	waking := !n.wakeAt.IsZero() && n.sheet == islandNoSheet && !n.open
 	wake := stage.AnimateTo("wake", b2f(waking), ui.Animation{Duration: 170 * time.Millisecond, Ease: ui.CubicBezier(.26, 1.12, .38, 1)})
 
-	// Gentle hover-wake breathing swell in both floating and taskbar states.
+	// The docked child stays within its verified gap during hover wake.
 	grow := 1 + .032*wake
 	if n.dock.parent != 0 {
-		grow = 1 + .018*wake
+		grow = 1
 	}
 	if moving {
 		grow = 1
 	}
-	// Surface-tension liquid squash while pressing through the taskbar lip.
+	// Subtle surface tension as the held pill approaches the taskbar lip.
 	immerse := stage.AnimateTo("immerse", n.dock.immerse, ui.Animation{Duration: 90 * time.Millisecond, Ease: ui.EaseOut})
 	scaleX := grow * (1 + .026*immerse)
 	scaleY := grow * (1 - .046*immerse)
@@ -126,8 +126,8 @@ func (n *notch) islandView(c *ui.Context) {
 			k := float32(elapsed) / float32(settleDur)
 			decay := float32(math.Exp(-5.0 * float64(k)))
 			wave := float32(math.Sin(float64(k) * 2.5 * math.Pi))
-			scaleX *= 1 + .046*decay*wave
-			scaleY *= min(1.010, 1-.092*decay*wave)
+			scaleX *= min(1, 1+.046*decay*wave)
+			scaleY *= min(1, 1-.092*decay*wave)
 			c.AnimationFrame()
 		}
 	}
@@ -149,26 +149,41 @@ func (n *notch) islandView(c *ui.Context) {
 		time.AfterFunc(0, func() { mygo.RunOnMain(n.completeDockCollapse) })
 	}
 
+	// The recess is an independent, hit-transparent layer of this HWND.
+	// Its screen position stays locked to the UIA-verified box, not the pill.
+	originX, originY := n.islandWindowOrigin()
+	backingX, backingY := (n.screenX-originX)/z, (n.screenY-originY)/z
+	var recess ui.Rect
+	if slot := n.dock.preview; slot.parent != 0 && n.dragStart != nil {
+		pxPerUnit := slot.scale() * z
+		wx := float32(math.Round(float64(originX * slot.scale())))
+		wy := float32(math.Round(float64(originY * slot.scale())))
+		recess = ui.Rect{X: (float32(slot.box.Min.X) - wx) / pxPerUnit, Y: (float32(slot.box.Min.Y) - wy) / pxPerUnit,
+			W: float32(slot.box.Dx()) / pxPerUnit, H: float32(slot.box.Dy()) / pxPerUnit}
+	}
+	offX, offY = offX+backingX, offY+backingY
+	targetOffX, targetOffY = targetOffX+backingX, targetOffY+backingY
+
 	// Avoid calling Win32 SetWindowRgn on every intermediate animation frame:
 	// while in flight, grow the hit region at most once to cover current and
 	// target bounds, then tighten to exact resting bounds on settle.
 	settled := stage.Settled("width") && stage.Settled("height") && stage.Settled("dockX") && stage.Settled("dockY") && stage.Settled("wake") && stage.Settled("immerse") && !settling
-	if settled {
-		n.clipEdgeAt(offX*z, offY*z, w*scaleX*z, h*scaleY*z, radius*scaleMax*z, false)
-	} else {
-		cLeft := offX*z - w*scaleMax*z/2
-		cRight := offX*z + w*scaleMax*z/2
-		cTop := offY * z
-		cBot := offY*z + h*scaleMax*z
-		tGrow := float32(1.05)
-		tLeft := targetOffX*z - tw*tGrow*z/2
-		tRight := targetOffX*z + tw*tGrow*z/2
-		tTop := targetOffY * z
-		tBot := targetOffY*z + th*tGrow*z
-		uLeft, uRight := min(cLeft, tLeft), max(cRight, tRight)
-		uTop, uBot := min(cTop, tTop), max(cBot, tBot)
-		n.clipEdgeAt((uLeft+uRight)/2, uTop, uRight-uLeft, uBot-uTop, max(radius, n.islandRadius(th))*z, true)
+	left, right := offX*z-w*scaleMax*z/2, offX*z+w*scaleMax*z/2
+	top, bottom := offY*z, offY*z+h*scaleMax*z
+	if !settled {
+		const tGrow = 1.05
+		left = min(left, targetOffX*z-tw*tGrow*z/2)
+		right = max(right, targetOffX*z+tw*tGrow*z/2)
+		top = min(top, targetOffY*z)
+		bottom = max(bottom, (targetOffY+th*tGrow)*z)
 	}
+	if recess.W > 0 {
+		left = min(left, recess.X*z-n.winW/2)
+		right = max(right, (recess.X+recess.W)*z-n.winW/2)
+		top = min(top, recess.Y*z)
+		bottom = max(bottom, (recess.Y+recess.H)*z)
+	}
+	n.clipEdgeAt((left+right)/2, top, right-left, bottom-top, radius*scaleMax*z, !settled)
 
 	tr := a.pl.Current()
 	var cover *ui.Bitmap
@@ -201,14 +216,21 @@ func (n *notch) islandView(c *ui.Context) {
 	clear, bend := n.islandOptics()
 	panelLeft := (n.winW/z-w)/2 + offX
 	panelTop := offY
-	originY := float32(0)
-	if settling || immerse > .01 || (fromBottom && n.dock.parent == 0 && panelTop > 2) {
-		originY = .5
+	transformY := float32(0)
+	if settling || immerse > .01 || (fromBottom && n.dock.parent == 0 && offY-backingY > 2) {
+		transformY = .5
 	}
 	stage.Children(func() {
-		panel := ui.Box(c).Absolute().Top(panelTop).Left(panelLeft).Size(w, h).Radius(radius).
-			TransformOrigin(.5, originY).Scale(scaleX, scaleY).Draw(func(p *ui.Painter, r ui.Rect) {
-			n.paintIslandGlass(p, r, panelLeft, panelTop, radius, z, ink, clear, bend, tint, wake, waking, immerse)
+		if recess.W > 0 {
+			depth := islandDockSmooth((immerse - .12) / .64)
+			ui.Box(c.Key("taskbar-recess")).Absolute().Left(recess.X).Top(recess.Y).Size(recess.W, recess.H).
+				PassThrough().Radius(recess.H/2).Background(ui.RGBA(26, 22, 31, .26*depth)).
+				InsetShadow(0, 1.5/z, 4/z, 0, ui.RGBA(0, 0, 0, .44*depth)).
+				InsetShadow(0, -1/z, 1.8/z, 0, white.Alpha(.42*depth))
+		}
+		panel := ui.Box(c.Key("island-panel")).Absolute().Top(panelTop).Left(panelLeft).Size(w, h).Radius(radius).
+			TransformOrigin(.5, transformY).Scale(scaleX, scaleY).Draw(func(p *ui.Painter, r ui.Rect) {
+			n.paintIslandGlass(p, r, panelLeft-backingX, panelTop-backingY, radius, z, ink, clear, bend, tint, wake, waking, immerse)
 		})
 		panel.HandleInput(n.islandDragInput)
 		panel.Children(func() {

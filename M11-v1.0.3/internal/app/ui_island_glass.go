@@ -38,10 +38,7 @@ func (n *notch) paintIslandGlass(p *ui.Painter, r ui.Rect, panelLeft, panelTop, 
 	if refracted {
 		// Real Rhine barGlassShader on the GPU: exact Snell's law lens refraction,
 		// chromatic dispersion, tone compression and directional rim.
-		extraBend := float32(0)
-		if n.dock.preview.parent != 0 {
-			extraBend = .14 + .26*immerse
-		}
+		extraBend := .28 * immerse
 		g := barGlass{
 			dark:    ink.dark,
 			island:  true,

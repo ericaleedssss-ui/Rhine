@@ -21,31 +21,32 @@ type notch struct {
 	a   *app
 	win *mygo.Window
 
-	w0, h0        float32 // the housing's size
-	real          bool    // the display has one: else the notch hides until wanted
-	winW, winH    float32
-	screenX       float32 // the window's left on the screen
-	screenY       float32
-	nativeReady   bool // the app loop can create the window on demand
-	edgeAlpha     bool // the Windows compositor preserves per-pixel alpha
-	currentPos    *islandPosition
-	returnMove    *islandReturnMove
-	dragStart     *islandDrag
-	dock          islandDockState
-	sheet         islandSheet
-	outputDevices []audio.Output
-	wakeAt        time.Time
-	dockBackdrop  islandBackdrop
-	openBackdrop  islandBackdrop
-	dragBackdrop  islandBackdrop
-	backdropGen   uint64
-	islandDisplay mygo.Display
-	returnUntil   time.Time
-	edgeWidth     float32 // room for the capsule on the current display
-	edge          bool    // Windows opens a standalone panel from the top edge
-	triggerY      float32 // physical edge, above the work area with a top taskbar
-	hideAt        time.Time
-	region        notchOutline // last native outline in device pixels
+	w0, h0             float32 // the housing's size
+	real               bool    // the display has one: else the notch hides until wanted
+	winW, winH         float32
+	screenX            float32 // the window's left on the screen
+	screenY            float32
+	nativeReady        bool // the app loop can create the window on demand
+	edgeAlpha          bool // the Windows compositor preserves per-pixel alpha
+	currentPos         *islandPosition
+	returnMove         *islandReturnMove
+	dragStart          *islandDrag
+	dock               islandDockState
+	sheet              islandSheet
+	outputDevices      []audio.Output
+	wakeAt             time.Time
+	dockBackdrop       islandBackdrop
+	openBackdrop       islandBackdrop
+	dragBackdrop       islandBackdrop
+	backdropGen        uint64
+	islandDisplay      mygo.Display
+	returnUntil        time.Time
+	edgeWidth          float32 // room for the capsule on the current display
+	edge               bool    // Windows opens a standalone panel from the top edge
+	triggerY           float32 // physical edge, above the work area with a top taskbar
+	hideAt             time.Time
+	backingX, backingY float32      // logical pill offset from monitor-clamped HWND
+	region             notchOutline // last native outline in device pixels
 
 	open       bool // the pointer is over it: it shows the player
 	hello      bool // it shows itself, turned off, with a way to keep it
@@ -492,7 +493,8 @@ func (n *notch) clipEdgeTarget() {
 		w, h := n.target()
 		z := n.islandZoom()
 		radius := n.islandRadius(h)
-		n.clipEdge(w*z, h*z, radius*z)
+		x, y := n.islandWindowOrigin()
+		n.clipEdgeAt(n.screenX-x, n.screenY-y, w*z, h*z, radius*z, false)
 	}
 }
 
