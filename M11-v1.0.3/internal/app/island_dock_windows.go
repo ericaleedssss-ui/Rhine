@@ -159,13 +159,25 @@ func (n *notch) previewIslandDock(drag *islandDrag, display mygo.Display, pt myg
 		return false
 	}
 	_, compactH := s.size()
-	previewY := max(float32(bar.Max.Y)/z+4, y)
+	// Leave crisp optical-sink headroom before the taskbar lip so release visibly
+	// settles into Explorer, and blend horizontally toward the slot without snapping.
+	const sinkGap = 11
+	previewY := max(float32(bar.Max.Y)/z+sinkGap, y)
 	if n.dockFromBottom(s) {
-		previewY = min(float32(bar.Min.Y)/z-compactH-4, y+h-compactH)
+		previewY = min(float32(bar.Min.Y)/z-compactH-sinkGap, y+h-compactH)
 	}
-	previewX := float32(s.box.Min.X+s.box.Dx()/2)/z - n.winW/2
+	slotCenterX := float32(s.box.Min.X+s.box.Dx()/2)/z - n.winW/2
+	previewX := slotCenterX
+	if !drop && n.dock.preview.parent != 0 {
+		previewX = lerp(n.screenX, slotCenterX, .38)
+		if math.Abs(float64(previewX-slotCenterX)) < .75 {
+			previewX = slotCenterX
+		}
+	}
 	n.moveIslandDrag(previewX, previewY, n.dock.preview.display.ID != display.ID)
 	if drop {
+		n.captureIslandDockBackdrop(s)
+		n.clearIslandDragBackdrop()
 		n.landIslandDock(s)
 	} else {
 		n.setDockPreview(s)
@@ -268,7 +280,7 @@ func (n *notch) positionDockWindow(reframe bool) bool {
 
 func (n *notch) maintainDock() {
 	s := n.dock.slot
-	if s.parent == 0 || n.win == nil || n.dock.move != nil {
+	if s.parent == 0 || n.win == nil || n.dock.move != nil || n.dock.collapsing {
 		return
 	}
 	bar := islandVisibleBar(s.parent, s.display)
@@ -286,6 +298,11 @@ func (n *notch) maintainDock() {
 		return
 	}
 	if fresh.box != s.box || fresh.bar != s.bar {
+		if n.dock.parent == 0 {
+			n.captureIslandDockBackdrop(fresh)
+		} else if !fresh.box.In(n.dockBackdrop.rect) {
+			n.clearIslandDockBackdrop()
+		}
 		n.dock.slot = fresh
 		n.placeDock(fresh)
 		n.win.Invalidate()
@@ -362,6 +379,10 @@ func (n *notch) finishIslandDockRequest() {
 }
 
 func (n *notch) landIslandDock(s islandDockSlot) {
+	if n.dockBackdrop.bmp == nil || !s.box.In(n.dockBackdrop.rect) {
+		n.captureIslandDockBackdrop(s)
+	}
+	n.clearIslandOpenBackdrop()
 	n.dock.slot, n.dock.preview = s, islandDockSlot{}
 	n.dock.landing = true
 	n.dock.noGap = false

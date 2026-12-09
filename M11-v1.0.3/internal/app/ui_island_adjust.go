@@ -118,8 +118,10 @@ func (n *notch) beginIslandAdjust() {
 
 func (n *notch) setIslandScale(scale float64) {
 	n.a.settings.NotchScale = scale
-	if n.win != nil && n.dock.move != nil {
-		n.animateDock() // retarget the current morph at the new sheet height
+	if n.win != nil && n.dock.slot.parent != 0 && (n.open || n.sheet != islandNoSheet) {
+		n.beginDockExpand() // retarget the bottom-up bloom cleanly at the new sheet height
+	} else if n.win != nil && n.dock.move != nil {
+		n.animateDock()
 	} else {
 		n.place()
 	}
@@ -173,26 +175,39 @@ func (n *notch) startIslandReturn(now time.Time) {
 	n.screenX, n.screenY = move.fromX, move.fromY
 	if n.win != nil {
 		n.poll()
-		n.scheduleIslandReturnFrame(move)
+		n.win.Invalidate()
+		n.scheduleIslandReturnWatchdog(move)
 	}
 }
 
-// The return runs at its own frame cadence, independent of hover polling.
-// Schedule against elapsed time so slow frames do not accumulate delay.
-func (n *notch) scheduleIslandReturnFrame(move *islandReturnMove) {
-	elapsed := time.Since(move.start)
-	next := min(islandReturnDuration, (elapsed/islandReturnFrame+1)*islandReturnFrame)
-	time.AfterFunc(max(0, next-elapsed), func() {
+func (n *notch) stepIslandReturn(now time.Time) bool {
+	move := n.returnMove
+	if move == nil || n.a.quitting {
+		return false
+	}
+	n.advanceIslandReturn(now)
+	if n.returnMove == move {
+		return true
+	}
+	time.AfterFunc(0, func() {
+		mygo.RunOnMain(func() {
+			if !n.a.quitting {
+				n.poll()
+			}
+		})
+	})
+	return false
+}
+
+// Watchdog ensures returnMove completes even if the window is occluded and skips VSync.
+func (n *notch) scheduleIslandReturnWatchdog(move *islandReturnMove) {
+	time.AfterFunc(islandReturnDuration+24*time.Millisecond, func() {
 		mygo.RunOnMain(func() {
 			if n.returnMove != move || n.a.quitting {
 				return
 			}
-			n.advanceIslandReturn(time.Now())
-			if n.returnMove == move {
-				n.scheduleIslandReturnFrame(move)
-			} else {
-				n.poll()
-			}
+			n.advanceIslandReturn(move.start.Add(islandReturnDuration))
+			n.poll()
 		})
 	})
 }
@@ -273,6 +288,7 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 				n.dock.preview = compact
 			}
 			drag.width, drag.height = n.floatingDragSize()
+			n.startIslandDragBackdrop(n.islandDisplay)
 		}
 		display := n.islandDisplay
 		if n.win != nil {
@@ -286,6 +302,9 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 			}
 		}
 		displayChanged := display != n.islandDisplay
+		if displayChanged {
+			n.startIslandDragBackdrop(display)
+		}
 		n.islandDisplay = display
 		n.edgeWidth = float32(max(1, display.WorkArea.Width-2*islandGap))
 		n.triggerY = float32(display.Bounds.Y)
@@ -301,6 +320,7 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 		w, h = w*z, h*z
 		sx, sy, dx, dy := islandTravel(display.WorkArea, int(math.Ceil(float64(w))), int(math.Ceil(float64(h))))
 		if drop {
+			n.clearIslandDragBackdrop()
 			n.currentPos = &islandPosition{Display: display.Label, X: islandSnap(int(math.Round(float64(x))), sx, dx), Y: islandSnap(int(math.Round(float64(y))), sy, dy)}
 			n.placeIsland(display)
 		} else {
@@ -352,6 +372,10 @@ func (n *notch) deskReturnTarget() ui.Rect {
 	n.returnUntil = now.Add(1100 * time.Millisecond)
 	n.lastInside = n.returnUntil
 	n.sheet = islandNoSheet
+	n.dock.collapsing = false
+	n.dock.completing = false
+	n.dock.jumpX, n.dock.jumpY, n.dock.curOffX, n.dock.curOffY = 0, 0, 0, 0
+	n.dock.bloomJump = true
 	if n.dock.slot.parent != 0 && !n.open {
 		if !n.detachDockWindow() {
 			return ui.Rect{}

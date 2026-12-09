@@ -52,6 +52,10 @@ func notchUsesAlpha(hwnd uintptr) bool {
 // The window can be layered for mouse pass-through, and transparent pixels
 // in a native surface can otherwise appear black across the entire HWND.
 func (n *notch) clipEdge(w, h, radius float32) {
+	n.clipEdgeAt(0, 0, w, h, radius, false)
+}
+
+func (n *notch) clipEdgeAt(offsetX, offsetY, w, h, radius float32, growOnly bool) {
 	if n.win == nil {
 		return
 	}
@@ -63,7 +67,15 @@ func (n *notch) clipEdge(w, h, radius float32) {
 		}
 	}
 	outline := notchRegionPixels(n.winW, w, h, radius, scale)
-	if n.edgeAlpha && outline.bottom > 0 {
+	if outline.bottom > 0 {
+		dx := int32(math.Round(float64(offsetX) * scale))
+		dy := int32(math.Round(float64(offsetY) * scale))
+		outline.left += dx
+		outline.right += dx
+		outline.top += dy
+		outline.bottom += dy
+	}
+	if n.edgeAlpha && outline.bottom > outline.top {
 		// Rectangular input bounds only. DirectComposition supplies the entire
 		// fractional arc; no binary round-region boundary intersects it.
 		const margin = 2
@@ -72,12 +84,25 @@ func (n *notch) clipEdge(w, h, radius float32) {
 		outline.right += margin
 		outline.bottom += margin
 		outline.diameter = 0
+		// During in-flight animations, never shrink the region frame-by-frame:
+		// grow at most once so SetWindowRgn stays silent across all VSync frames
+		// until the morph settles.
+		if growOnly && n.region.bottom > n.region.top {
+			if outline.left >= n.region.left && outline.top >= n.region.top &&
+				outline.right <= n.region.right && outline.bottom <= n.region.bottom {
+				return
+			}
+			outline.left = min(outline.left, n.region.left)
+			outline.top = min(outline.top, n.region.top)
+			outline.right = max(outline.right, n.region.right)
+			outline.bottom = max(outline.bottom, n.region.bottom)
+		}
 	}
 	if outline == n.region {
 		return
 	}
 	var region uintptr
-	if outline.bottom == 0 {
+	if outline.bottom <= outline.top {
 		region, _, _ = notchCreateRectRgn.Call(0, 0, 0, 0)
 	} else if n.edgeAlpha {
 		region, _, _ = notchCreateRectRgn.Call(uintptr(outline.left), uintptr(outline.top), uintptr(outline.right), uintptr(outline.bottom))
@@ -89,7 +114,13 @@ func (n *notch) clipEdge(w, h, radius float32) {
 	if region == 0 {
 		return
 	}
-	if ok, _, _ := notchSetWindowRgn.Call(hwnd, region, 1); ok == 0 {
+	redraw := uintptr(1)
+	if n.edgeAlpha {
+		// DirectComposition presents through its own swap chain; triggering a
+		// synchronous GDI redraw on every region update fights DWM composition.
+		redraw = 0
+	}
+	if ok, _, _ := notchSetWindowRgn.Call(hwnd, region, redraw); ok == 0 {
 		procDeleteObject.Call(region)
 		return
 	}

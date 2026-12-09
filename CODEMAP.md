@@ -30,10 +30,10 @@
 
 ### Windows 刘海播放器
 
-- `ui_notch.go` 管窗口位置与状态，`ui_island.go` 管四种形态和错峰变形；`ui_island_glass.go` 用 `GlassClear` / `GlassBend` 和 `NotchLightGlass` 绘制独立窗口的逐像素透明玻璃、边缘高光和 850ms 悬停反馈。不截屏、不从独立 HWND 采样背景；系统关闭透明或 HWND 不支持逐像素合成时用不透明材质；软件绘制并不等于失去 DirectComposition Alpha。悬停保持区包括展开卡片、原停靠槽和两者之间的走廊。
-- `ui_island_lyrics.go` 用独立播放时钟逐字跟随及 Alpha 羽化；`ui_island_stave.go` 管五线谱进度条和迷你音符。仅播放时给动效续帧。桌面歌词经 `toggleDeskLyricsFrom` 使用真实按钮的屏幕位置。
-- `ui_island_adjust.go` 管右键拖动、Shift 保存常驻位置和中键动画归位。右拖用固定命中形状及进出滞回；预览停在任务栏的桌面一侧，松手才沉降并移交 HWND。`ui_island_output.go` 管同一个窗口内的设置和音频输出视图，不再创建附属窗口。玻璃、宽度与缩放独立存储。画布足以容纳 140% 的设置面板。
-- `ui_island_dock.go` 管停靠状态与吸附动效；`island_dock_windows.go` 将同一个 DirectComposition HWND 挂入 Explorer，展开/打开设置时脱离，收起再挂回。切换父窗口时按目标 DPI 还原 HWND 尺寸。任务栏胶囊的三个宽度目标为 240/316/396 DIP，高度目标 38 DIP；不随悬浮缩放变化。仅使用 UIA 核实的空位，空间不足时缩窄或退为仅封面。`island_dock_uia_windows.go` 按需在后台探测空位，停靠不覆盖悬浮常驻位置。`RHINE_ISLAND_NATIVE=1` 在交互桌面启用 `TestIslandNativeRightDrag`（会移动实机指针）、`TestIslandNativeTaskbarDock` 与 `TestIslandNativeRoundedEdges`，验证右拖、真实挂靠、窗口尺寸及 Alpha 合成。
+- `ui_notch.go` 管窗口位置与状态，`ui_island.go` 管四种形态、VSync 步进和错峰模糊形变（Blur → Morph → Crystallize），仅在文本溢出时挂载离屏羽化 Effect；`island_backdrop_windows.go` 在无遮挡节点（落入任务栏前、从任务栏向上展开前、右键拖动起手）做一次性背景快照并拼接工作区与任务栏底图（不做逐帧截屏）；`ui_island_glass.go` 在背景完整覆盖时直接调用 Rhine 原生 GPU `barGlassShader()`（Snell 折射、色散与方向高光），在静止悬浮态回退为高通透 DirectComposition 亮/暗玻璃，系统关闭透明时走不透明材质。悬停保持区包括展开卡片、原停靠槽和两者之间的走廊。
+- `ui_island_lyrics.go` 用独立播放时钟在 VSync 帧逐字跟随，按左右溢出方向独立启用 Alpha 羽化；`ui_island_stave.go` 管五线谱波形进度条、三线迷你音符与光学居中扬声器/播放图标，仅播放时请求续帧。桌面歌词经 `toggleDeskLyricsFrom` 使用真实按钮的屏幕位置。
+- `ui_island_adjust.go` 管右键拖动、Shift 保存常驻位置和 VSync 中键归位。右拖用固定命中形状、进出滞回与平滑横向趋近，预览留出沉降余量，松手才沉降并移交 HWND。`ui_island_output.go` 管同一个窗口内的原地设置（含凹槽分段宽度与亮/暗玻璃切换）和音频输出视图，画布（`660×448` DIP）可容纳 140% 设置与底部任务栏单窗展开。
+- `ui_island_dock.go` 管停靠状态与底部任务栏单 HWND VSync 向上展开/收起（`beginDockExpand` / `beginDockCollapse` / `completeDockCollapse`），动画期间由 `notch_region_windows.go` 的 `growOnly` 与 `bRedraw=0` 避免逐帧 `SetWindowRgn` 抖动；`island_dock_windows.go` 将同一个 DirectComposition HWND 挂入 Explorer 并按目标 DPI 还原物理尺寸。任务栏胶囊三档宽度 240/316/396 DIP（宽阔档采用双栏乐谱排版）、高度目标 38 DIP，不随悬浮缩放变化。仅使用 UIA 核实的空位，`island_dock_uia_windows.go` 后台探测。`RHINE_ISLAND_NATIVE=1` 在交互桌面启用 `TestIslandNativeRightDrag`、`TestIslandNativeTaskbarDock` 与 `TestIslandNativeRoundedEdges`。
 
 ### Cloudy 1.5.0-preview.2 适配入口
 

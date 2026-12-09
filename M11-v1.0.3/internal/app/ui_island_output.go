@@ -18,15 +18,19 @@ const (
 )
 
 func (n *notch) showIslandSheet(sheet islandSheet) {
-	if n.a.quitting || n.sheet == sheet || !n.detachDockWindow() {
+	if n.a.quitting || n.sheet == sheet {
 		return
 	}
+	prev := n.sheet
 	n.sheet = sheet
 	n.wakeAt = time.Time{}
 	n.lastInside = time.Now()
 	if n.win != nil {
 		if n.dock.slot.parent != 0 {
-			n.animateDock()
+			if !n.beginDockExpand() {
+				n.sheet = prev
+				return
+			}
 		} else {
 			n.placeIsland(n.islandDisplay)
 			n.win.Invalidate()
@@ -56,7 +60,11 @@ func (n *notch) closeIslandOutputs() {
 	n.hideAt = n.lastInside.Add(islandMorph)
 	if n.win != nil && !n.a.quitting {
 		if n.dock.slot.parent != 0 {
-			n.animateDock()
+			if n.open {
+				n.beginDockExpand()
+			} else {
+				n.beginDockCollapse()
+			}
 		} else if n.returnMove == nil {
 			n.placeIsland(n.islandDisplay)
 			n.win.Invalidate()
@@ -72,30 +80,56 @@ func (n *notch) islandPill(c *ui.Context, label string, w, h float32, selected b
 		alpha = .17
 	}
 	if selected {
-		alpha = .25
+		alpha = .24
 	}
 	e.Background(ink.text.Alpha(alpha))
 	return e
 }
+
+func (n *notch) islandSegButton(c *ui.Context, label string, w float32, selected bool) ui.Element {
+	ink := n.islandInk()
+	e := ui.ButtonBase(c).Size(w, 24).Radius(7).Center().FocusRing(false).Label(label)
+	switch {
+	case selected && ink.dark:
+		e.Background(white.Alpha(.22))
+	case selected:
+		e.Background(white.Alpha(.88))
+	case e.Hovered():
+		e.Background(ink.text.Alpha(.10))
+	}
+	return e
+}
+
 func (n *notch) islandSheetTitle(c *ui.Context, title, back string) {
 	ui.Row(c).Height(28).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, title).Grow(1).FontSize(15).FontWeight(650)
-		b := n.islandPill(c.Key("back"), back, 57, 27, false)
+		ui.Text(c, title).Grow(1).FontSize(14.5).FontWeight(650)
+		b := n.islandPill(c.Key("back"), back, 54, 26, false).Radius(13)
 		b.Children(func() { ui.Text(c, back).FontSize(12).FontWeight(600) })
 		if b.Clicked() {
 			n.closeIslandOutputs()
 		}
 	})
 }
+
 func (n *notch) islandSheetRow(c *ui.Context, label string, controls func()) {
-	ui.Row(c).Height(35).Padding(0, 10).Gap(8).Radius(12).Background(n.islandInk().text.Alpha(.06)).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).Grow(1).FontSize(12.5)
+	ink := n.islandInk()
+	bg := ink.text.Alpha(.07)
+	if !ink.dark {
+		bg = ink.text.Alpha(.06)
+	}
+	ui.Row(c).Height(36).Padding(0, 12).Gap(8).Radius(13).Background(bg).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, label).Grow(1).FontSize(12.5).TextColor(ink.text.Alpha(.88))
 		controls()
 	})
 }
+
 func (n *notch) islandAdjustView(c *ui.Context) {
 	ink := n.islandInk()
-	ui.Column(c).Fill().Padding(16, 20).Gap(8).TextColor(ink.text).Children(func() {
+	segTrack := ui.RGBA(0, 0, 0, .20)
+	if !ink.dark {
+		segTrack = ink.text.Alpha(.08)
+	}
+	ui.Column(c).Fill().Padding(16, 20, 14, 20).Gap(9).TextColor(ink.text).Children(func() {
 		n.islandSheetTitle(c, "灵动岛设置", "完成")
 		n.islandSheetRow(c, "岛体缩放", func() {
 			percent := int(math.Round(n.islandScale() * 100))
@@ -104,42 +138,56 @@ func (n *notch) islandAdjustView(c *ui.Context) {
 				amount        int
 			}{{"−", "缩小灵动岛", -5}, {"+", "放大灵动岛", 5}} {
 				if step.amount > 0 {
-					ui.Text(c, fmt.Sprintf("%d%%", percent)).Width(44).FontFeatures("tnum").TextAlign(ui.Center).FontSize(12)
+					ui.Text(c, fmt.Sprintf("%d%%", percent)).Width(42).FontFeatures("tnum").TextAlign(ui.Center).FontSize(12.5).FontWeight(600)
 				}
 				next := max(int(islandMinScale*100), min(int(islandMaxScale*100), percent+step.amount))
-				e := n.islandPill(c.Key(step.label), step.label, 26, 24, false).Disabled(next == percent)
-				e.Children(func() { ui.Text(c, step.symbol).FontSize(15) })
+				e := n.islandPill(c.Key(step.label), step.label, 26, 24, false).Radius(8).Disabled(next == percent)
+				e.Children(func() { ui.Text(c, step.symbol).FontSize(14.5) })
 				if e.Clicked() {
 					n.setIslandScale(float64(next) / 100)
 				}
 			}
-			b := n.islandPill(c.Key("scale-reset"), "恢复默认尺寸", 46, 24, false)
-			b.Children(func() { ui.Text(c, "重置").FontSize(12) })
+			b := n.islandPill(c.Key("scale-reset"), "恢复默认尺寸", 44, 24, false).Radius(12)
+			b.Children(func() { ui.Text(c, "重置").FontSize(12).FontWeight(600) })
 			if b.Clicked() {
 				n.setIslandScale(1)
 			}
 		})
 		n.islandSheetRow(c, "岛体宽度", func() {
-			for i, label := range islandWidths {
-				b := n.islandPill(c.Key(label), label, 55, 24, n.islandWidthPreset() == i)
-				b.Children(func() { ui.Text(c, label).FontSize(12) })
-				if b.Clicked() {
-					n.setIslandWidth(label)
+			ui.Row(c).Padding(2).Gap(3).Radius(9).Background(segTrack).Children(func() {
+				for i, label := range islandWidths {
+					selected := n.islandWidthPreset() == i
+					b := n.islandSegButton(c.Key(label), label, 50, selected)
+					weight, alpha := 400, float32(.68)
+					if selected {
+						weight, alpha = 600, 1
+					}
+					b.Children(func() { ui.Text(c, label).FontSize(12).FontWeight(weight).TextColor(ink.text.Alpha(alpha)) })
+					if b.Clicked() {
+						n.setIslandWidth(label)
+					}
 				}
-			}
+			})
 		})
 		n.islandSheetRow(c, "玻璃外观", func() {
-			for i, label := range []string{"暗色玻璃", "亮色玻璃"} {
-				light := i == 1
-				b := n.islandPill(c.Key(label), label, 72, 24, n.a.settings.NotchLightGlass == light)
-				b.Children(func() { ui.Text(c, label).FontSize(12) })
-				if b.Clicked() {
-					n.a.settings.NotchLightGlass = light
-					n.a.changed()
+			ui.Row(c).Padding(2).Gap(3).Radius(9).Background(segTrack).Children(func() {
+				for i, label := range []string{"暗色玻璃", "亮色玻璃"} {
+					light := i == 1
+					selected := n.a.settings.NotchLightGlass == light
+					b := n.islandSegButton(c.Key(label), label, 68, selected)
+					weight, alpha := 400, float32(.68)
+					if selected {
+						weight, alpha = 600, 1
+					}
+					b.Children(func() { ui.Text(c, label).FontSize(12).FontWeight(weight).TextColor(ink.text.Alpha(alpha)) })
+					if b.Clicked() {
+						n.a.settings.NotchLightGlass = light
+						n.a.changed()
+					}
 				}
-			}
+			})
 		})
-		ui.Row(c).Height(48).Gap(8).Children(func() {
+		ui.Row(c).Height(42).Gap(8).Children(func() {
 			dockLabel := "停靠任务栏"
 			if n.dock.slot.parent != 0 {
 				dockLabel = "移出任务栏"
@@ -147,8 +195,20 @@ func (n *notch) islandAdjustView(c *ui.Context) {
 				dockLabel = "正在查找空位…"
 			}
 			for i, label := range []string{dockLabel, "恢复默认位置", "关闭灵动岛"} {
-				b := n.islandPill(c.Key(fmt.Sprint(i)), label, 122, 48, false).Disabled(i == 0 && n.dock.request != 0)
-				b.Children(func() { ui.Text(c, label).FontSize(11.5).SingleLine() })
+				danger := i == 2
+				b := ui.ButtonBase(c.Key(fmt.Sprint(i))).Grow(1).Height(42).Radius(13).Center().FocusRing(false).Label(label).Disabled(i == 0 && n.dock.request != 0)
+				bg := ink.text.Alpha(.08)
+				textCol := ink.text.Alpha(.90)
+				if danger {
+					textCol = islandAccent
+					if b.Hovered() {
+						bg = islandAccent.Alpha(.20)
+					}
+				} else if b.Hovered() {
+					bg = ink.text.Alpha(.16)
+				}
+				b.Background(bg)
+				b.Children(func() { ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(textCol).SingleLine() })
 				if !b.Clicked() {
 					continue
 				}
@@ -170,7 +230,7 @@ func (n *notch) islandAdjustView(c *ui.Context) {
 		if n.dock.noGap {
 			hint = "任务栏没有可用空位，可试试右键拖入另一处"
 		}
-		ui.Text(c, hint).FontSize(10.5).TextColor(ink.text.Alpha(.64)).SingleLine()
+		ui.Text(c, hint).FillWidth().TextAlign(ui.Center).FontSize(11).TextColor(ink.text.Alpha(.58)).SingleLine()
 	})
 }
 
@@ -194,7 +254,12 @@ func (n *notch) islandOutputRow(c *ui.Context, ink palette, device audio.Output)
 	selected := a.settings.OutputDevice == device.ID
 	row := menuItemWithPalette(c, ink, iconVolume, device.Name, "")
 	if selected {
-		row.Children(func() { ui.Icon(c, iconCheck).Size(15, 15).Shrink(0).TextColor(ink.text) })
+		bg := ink.text.Alpha(.09)
+		if !ink.dark {
+			bg = ink.text.Alpha(.07)
+		}
+		row.Background(bg).Radius(10)
+		row.Children(func() { ui.Icon(c, iconCheck).Size(15, 15).Shrink(0).TextColor(islandAccent) })
 	}
 	if row.Clicked() {
 		n.closeIslandOutputs()

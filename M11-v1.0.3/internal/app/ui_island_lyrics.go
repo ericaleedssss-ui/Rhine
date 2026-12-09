@@ -13,10 +13,11 @@ import (
 // The capsule has its own clock and retained layouts. Moving the singing edge
 // only repaints the lyric area, leaving the window and the other controls alone.
 type islandLyrics struct {
-	clock             lyricClock
-	current, previous islandLyricLine
-	changed           time.Time
-	previousPos       time.Duration
+	clock               lyricClock
+	current, previous   islandLyricLine
+	changed             time.Time
+	previousPos         time.Duration
+	fadeLeft, fadeRight bool
 }
 
 type islandLyricLine struct {
@@ -61,7 +62,10 @@ func (n *notch) islandLyricView(c *ui.Context, tr *netease.Track, singleLine boo
 	if singleLine {
 		height = 16
 	}
-	box := ui.Box(c).MinWidth(0).Height(height).Clip().Effect(islandEdgeFade{left: !singleLine, right: true})
+	box := ui.Box(c).MinWidth(0).Height(height).Clip()
+	if state.fadeLeft || state.fadeRight {
+		box.Effect(islandEdgeFade{left: state.fadeLeft, right: state.fadeRight})
+	}
 	if singleLine {
 		box.FillWidth()
 	} else {
@@ -80,18 +84,22 @@ func (n *notch) islandLyricView(c *ui.Context, tr *netease.Track, singleLine boo
 			progress = ui.EaseOut(elapsed)
 		}
 		family := a.fontFamily()
+		var fl, fr bool
 		p.Clip(r, 0, func() {
 			if progress < 1 {
-				state.previous.paint(p, r, family, state.previousPos, -8*progress, 1-progress, singleLine, ink.text)
-				p.After(time.Second / 45)
+				l, ri := state.previous.paint(p, r, family, state.previousPos, -8*progress, 1-progress, singleLine, ink.text)
+				fl, fr = fl || l, fr || ri
+				p.AnimationFrame()
 			}
-			state.current.paint(p, r, family, now, 8*(1-progress), progress, singleLine, ink.text)
+			l, ri := state.current.paint(p, r, family, now, 8*(1-progress), progress, singleLine, ink.text)
+			fl, fr = fl || l, fr || ri
 		})
+		state.fadeLeft, state.fadeRight = fl, fr
 		words := state.current.line.Words
 		if moving && len(words) > 0 {
 			index, fraction := lyrics.SungAt(words, now)
 			if index >= 0 && fraction < 1 {
-				p.After(time.Second / 45)
+				p.AnimationFrame()
 			} else if index+1 < len(words) {
 				until := time.Duration(float64(words[index+1].Start-now) / pl.Speed())
 				p.After(max(12*time.Millisecond, until))
@@ -100,9 +108,9 @@ func (n *notch) islandLyricView(c *ui.Context, tr *netease.Track, singleLine boo
 	})
 }
 
-func (l *islandLyricLine) paint(p *ui.Painter, r ui.Rect, family string, pos time.Duration, dy, alpha float32, singleLine bool, ink ui.Color) {
+func (l *islandLyricLine) paint(p *ui.Painter, r ui.Rect, family string, pos time.Duration, dy, alpha float32, singleLine bool, ink ui.Color) (fadeLeft, fadeRight bool) {
 	if alpha <= 0 || strings.TrimSpace(l.line.Text) == "" {
-		return
+		return false, false
 	}
 	if l.original == nil || l.family != family {
 		words := l.line.Words
@@ -128,16 +136,21 @@ func (l *islandLyricLine) paint(p *ui.Painter, r ui.Rect, family string, pos tim
 	}
 	at := ui.Point{X: r.X + shift, Y: y}
 	if len(l.line.Words) == 0 {
-		p.TextLayout(l.original.layout, at.X, at.Y, ink.Alpha(.91*alpha))
+		p.TextLayout(l.original.layout, at.X, at.Y, ink.Alpha(.92*alpha))
 	} else {
-		paintSweep(p, l.original, at, row, sung, sweepPaint{dim: ink.Alpha(.51 * alpha), bright: ink.Alpha(.99 * alpha), feather: 1})
+		paintSweep(p, l.original, at, row, sung, sweepPaint{dim: ink.Alpha(.48 * alpha), bright: ink.Alpha(.99 * alpha), feather: 1})
 	}
+	fadeLeft = shift < -.5
+	fadeRight = shift+width > r.W+.5
 	if !singleLine && l.translation != nil {
 		tw, th := l.translation.Size()
 		fraction := min(1, max(0, sung/max(1, width)))
 		tx := islandLyricX(tw, r.W, tw*fraction)
-		p.TextLayout(l.translation, r.X+tx, r.Y+dy+17+(14-th)/2, ink.Alpha(.65*alpha))
+		p.TextLayout(l.translation, r.X+tx, r.Y+dy+17+(14-th)/2, ink.Alpha(.64*alpha))
+		fadeLeft = fadeLeft || tx < -.5
+		fadeRight = fadeRight || tx+tw > r.W+.5
 	}
+	return fadeLeft, fadeRight
 }
 
 // Short lines stay centered. For a long line, follow the sung position
@@ -160,7 +173,7 @@ func (f islandEdgeFade) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitm
 		dst := ui.Rect{X: box.X + from, Y: box.Y, W: to - from, H: box.H}
 		p.ImageRegion(content, src, dst, ui.ImageOptions{Tint: white.Alpha(alpha)})
 	}
-	edge := min(10, box.W/4)
+	edge := min(14, box.W/4)
 	l, r := float32(0), box.W
 	if f.left {
 		l += edge

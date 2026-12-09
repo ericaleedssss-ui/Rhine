@@ -35,6 +35,10 @@ type notch struct {
 	sheet         islandSheet
 	outputDevices []audio.Output
 	wakeAt        time.Time
+	dockBackdrop  islandBackdrop
+	openBackdrop  islandBackdrop
+	dragBackdrop  islandBackdrop
+	backdropGen   uint64
 	islandDisplay mygo.Display
 	returnUntil   time.Time
 	edgeWidth     float32 // room for the capsule on the current display
@@ -277,6 +281,9 @@ func (n *notch) setEnabled(on bool) {
 			window := n.win
 			n.win = nil
 			n.dock = islandDockState{}
+			n.clearIslandDragBackdrop()
+			n.clearIslandOpenBackdrop()
+			n.clearIslandDockBackdrop()
 			window.Destroy()
 			n.region = notchOutline{}
 			n.island = islandState{}
@@ -426,10 +433,12 @@ func (n *notch) poll() {
 	wasOpen := n.open
 	inside, changed := n.updatePointer(cursorPoint(), now)
 	if n.win != nil && wasOpen != n.open && n.dock.slot.parent != 0 {
-		if n.open && !n.detachDockWindow() {
-			n.open = false
+		if n.open {
+			if !n.beginDockExpand() {
+				n.open = false
+			}
 		} else {
-			n.animateDock()
+			n.beginDockCollapse()
 		}
 	}
 
@@ -448,7 +457,7 @@ func (n *notch) poll() {
 		}
 		visible := n.open || n.islandPinned() || n.dragStart != nil || n.returnMove != nil || n.sheet != islandNoSheet || !n.wakeAt.IsZero() || now.Before(n.hideAt)
 		if n.dock.slot.parent != 0 {
-			visible = !n.dock.hidden || n.open || n.dock.move != nil
+			visible = !n.dock.hidden || n.open || n.sheet != islandNoSheet || n.dock.move != nil || n.dock.collapsing
 		}
 		if visible && !n.win.IsVisible() {
 			n.clipEdgeTarget()

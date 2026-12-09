@@ -21,75 +21,170 @@ func (n *notch) islandOptics() (clear, bend float32) {
 	return clamp01(clear), clamp01(float32(s.GlassBend))
 }
 
-// This HWND has no application backdrop to pass to barGlassShader. Use the
-// same tone, clarity and bezel controls over actual composed alpha, without
-// capturing the desktop or sampling a stale image while the island moves.
-func (n *notch) paintIslandGlass(p *ui.Painter, r ui.Rect, radius float32, ink palette, clear, bend float32, tint ui.Color, wake float32, waking bool) {
+// paintIslandGlass renders Rhine's real GPU barGlassShader (Snell's-law edge
+// refraction, RGB dispersion, tone curve and directional rim) whenever a clean
+// desktop/taskbar backdrop covers the panel, and falls back to crystal-clear
+// composed DirectComposition glass (or solid surface when transparency is off)
+// without muddy color casts.
+func (n *notch) paintIslandGlass(p *ui.Painter, r ui.Rect, panelLeft, panelTop, radius, zoom float32, ink palette, clear, bend float32, tint ui.Color, wake float32, waking bool) {
 	if r.W < 1 || r.H < 1 {
 		return
 	}
-	// Accelerated describes the painter, not the HWND's blend mode. MyGo
-	// also presents software frames through a premultiplied DComp surface.
 	opaque := !n.edgeAlpha || n.a.opaqueGlass
-	base := ui.Hex("#f2f4fa")
-	alpha := lerp(.76, .56, clear)
-	if ink.dark {
-		base, alpha = ui.Hex("#181a24"), lerp(.76, .57, clear)
+	refracted := false
+	if !opaque {
+		refracted = n.paintIslandBackdrop(p, r, panelLeft, panelTop, radius, zoom)
 	}
-	if opaque {
-		alpha = 1
+	if refracted {
+		// Real Rhine barGlassShader on the GPU: exact Snell's law lens refraction,
+		// chromatic dispersion, tone compression and directional rim.
+		extraBend := float32(0)
+		if n.dock.preview.parent != 0 {
+			extraBend = .18
+		}
+		g := barGlass{
+			dark:    ink.dark,
+			island:  true,
+			surface: true,
+			clear:   clear,
+			bend:    min(1, bend+extraBend),
+		}
+		g.PaintMaterial(p, r, [4]float32{radius, radius, radius, radius})
+	} else {
+		// Live composed alpha fallback (e.g. stationary floating pill over live
+		// changing windows) or opaque mode: crisp obsidian / luminous pearl glass
+		// with genuine live transmission and zero muddy color cast.
+		base := ui.Hex("#f6f8fd")
+		alpha := lerp(.72, .44, clear)
 		if ink.dark {
-			base = ui.Hex("#232327")
+			base, alpha = ui.Hex("#0d0f16"), lerp(.74, .46, clear)
+		}
+		if opaque {
+			alpha = 1
+			if ink.dark {
+				base = ui.Hex("#232327")
+			} else {
+				base = ui.Hex("#f6f6f8")
+			}
+		}
+		path := islandGlassPath(p, r, radius)
+		p.FillPath(&path, base.Alpha(alpha))
+		// Subtle vertical optical depth sheen & inner lens edge inside the crystal surface.
+		if !opaque {
+			p.Clip(r, radius, func() {
+				topSheen := white.Alpha(.08 + .04*wake)
+				botSheen := ui.RGBA(0, 0, 0, .14)
+				if !ink.dark {
+					topSheen = white.Alpha(.16)
+					botSheen = ui.RGBA(18, 22, 34, .05)
+				}
+				p.FillGradient(r, ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+					{At: 0, Color: topSheen},
+					{At: .28, Color: white.Alpha(0)},
+					{At: 1, Color: botSheen},
+				}}, 0)
+				// Subtle tight inner refraction bevel hugging the outer specular rim.
+				ringInset := 1.15 / p.Scale()
+				if r.W > 2*ringInset+4 && r.H > 2*ringInset+4 {
+					inner := islandGlassPath(p, ui.Rect{X: r.X + ringInset, Y: r.Y + ringInset, W: r.W - 2*ringInset, H: r.H - 2*ringInset}, max(0, radius-ringInset))
+					innerTop := white.Alpha(.09 + .07*bend)
+					innerBot := white.Alpha(.04 + .04*bend)
+					if !ink.dark {
+						innerTop = white.Alpha(.20 + .08*bend)
+						innerBot = ui.RGBA(28, 36, 56, .05)
+					}
+					p.StrokePathGradient(&inner, 1.3*(.7+.3*bend), ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+						{At: 0, Color: innerTop},
+						{At: .28, Color: white.Alpha(0)},
+						{At: .76, Color: white.Alpha(0)},
+						{At: 1, Color: innerBot},
+					}})
+				}
+			})
 		}
 	}
-	path := islandGlassPath(p, r, radius)
-	p.FillPath(&path, base.Alpha(alpha))
-	// Small, cached lights at opposite corners. Leave the center to the
-	// compositor; a full-width gradient would read as a stripe on the bar.
-	if !opaque || n.open && n.sheet == islandNoSheet {
+
+	// Cover-tinted soft ambient glow (subtle when compact, richer when expanded).
+	if (!opaque || n.open && n.sheet == islandNoSheet) && r.H > 10 {
 		glow := n.island.glowFor(tint)
-		inset := 2 / p.Scale()
+		inset := 1.5 / p.Scale()
+		glowAlpha := float32(.18 + .10*bend)
+		if n.open && n.sheet == islandNoSheet {
+			glowAlpha = .56
+			if !ink.dark {
+				glowAlpha = .28
+			}
+		} else if !ink.dark {
+			glowAlpha = .12
+		}
 		p.Clip(ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}, max(0, radius-inset), func() {
-			p.ImageRegion(glow, ui.Rect{}, r, ui.ImageOptions{Tint: white.Alpha(.23 + .14*bend)})
+			p.ImageRegion(glow, ui.Rect{}, r, ui.ImageOptions{Tint: white.Alpha(glowAlpha)})
 		})
 	}
-	// Opposing diagonal catches, transparent in between instead of a
-	// continuous outline. Fits inside the existing antialiased silhouette.
-	inset := .6 / p.Scale()
-	rim := islandGlassPath(p, ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}, max(0, radius-inset))
-	p.StrokePathGradient(&rim, barGlassRimWide*(.53+.32*bend), ui.LinearGradient{Angle: 124, Stops: []ui.GradientStop{
-		{At: 0, Color: white.Alpha(.63 + .16*wake)}, {At: .27, Color: white.Alpha(.05)},
-		{At: .70, Color: white.Alpha(0)}, {At: 1, Color: white.Alpha(.23 + .18*bend)},
-	}})
-	// A single specular pulse spreads along the lip after the same HWND
-	// has seated. Keep it local to the capsule, never over Explorer's icons.
+
+	// Directional specular glass rim matching barGlassShader's abs(n.y) light catch:
+	// crisp specular top edge, airy transparent flanks, softer bottom reflection.
+	if !refracted || wake > .01 {
+		inset := .6 / p.Scale()
+		rim := islandGlassPath(p, ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}, max(0, radius-inset))
+		topRim := white.Alpha(.54 + .24*wake)
+		botRim := white.Alpha(.20 + .16*bend)
+		if !ink.dark {
+			topRim = white.Alpha(.88)
+			botRim = ui.RGBA(20, 24, 36, .16)
+		}
+		if refracted {
+			// Subtle extra brighten on top edge while hover-waking over shader rim.
+			topRim = white.Alpha(.36 * wake)
+			botRim = white.Alpha(.12 * wake)
+		}
+		p.StrokePathGradient(&rim, barGlassRimWide*(.65+.25*bend), ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+			{At: 0, Color: topRim},
+			{At: .28, Color: white.Alpha(.04)},
+			{At: .74, Color: white.Alpha(0)},
+			{At: 1, Color: botRim},
+		}})
+	}
+
+	// Optical Immersion landing pulse: a crisp luminous hairline glides outward
+	// along the taskbar lip when the capsule seats cleanly in Explorer.
 	if landing := n.dock.landed; !landing.IsZero() && n.dock.parent != 0 {
-		k := clamp01(float32(p.Now().Sub(landing)) / float32(islandDockDuration))
+		const pulseDuration = 520 * time.Millisecond
+		k := clamp01(float32(p.Now().Sub(landing)) / float32(pulseDuration))
 		if k < 1 {
-			w := (max(0, r.W-2*radius) + min(6, .32*radius)) * lerp(.25, 1, k)
-			h := 1 / p.Scale()
-			edge := r.Y + h
+			ease := ui.EaseOut(k)
+			w := r.W * lerp(.22, .96, ease)
+			h := max(1.2, 1.5/p.Scale())
+			edge := r.Y + .8
 			if !n.dockFromBottom(n.dock.slot) {
-				edge = r.Y + r.H - 2*h
+				edge = r.Y + r.H - h - .8
 			}
 			p.FillGradient(ui.Rect{X: r.X + (r.W-w)/2, Y: edge, W: w, H: h}, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-				{At: 0, Color: white.Alpha(0)}, {At: .5, Color: white.Alpha(.88 * (1 - k))}, {At: 1, Color: white.Alpha(0)},
+				{At: 0, Color: white.Alpha(0)},
+				{At: .5, Color: white.Alpha(.92 * (1 - k))},
+				{At: 1, Color: white.Alpha(0)},
 			}}, h/2)
-			p.After(islandReturnFrame)
+			p.AnimationFrame()
 		}
 	}
+
+	// Hover dwell charging arc: delicate luminous highlight spreading outward
+	// along the top rim over the 850ms dwell before expanding.
 	charge := float32(0)
 	if waking {
 		charge = clamp01(float32(p.Now().Sub(n.wakeAt)) / float32(islandDwell))
 	}
-	if wake > 0 && r.W > 2*radius+5 {
+	if wake > 0 && r.W > 2*radius+6 {
 		w := (r.W - 2*radius) * max(.08, charge)
-		p.FillGradient(ui.Rect{X: r.X + (r.W-w)/2, Y: r.Y + .8, W: w, H: 1}, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-			{At: 0, Color: white.Alpha(0)}, {At: .5, Color: white.Alpha(.68 * wake)}, {At: 1, Color: white.Alpha(0)},
-		}}, .5)
+		p.FillGradient(ui.Rect{X: r.X + (r.W-w)/2, Y: r.Y + .9, W: w, H: 1.5}, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
+			{At: 0, Color: white.Alpha(0)},
+			{At: .35, Color: white.Alpha(.82 * wake)},
+			{At: .65, Color: islandAccent.Mix(white, .35).Alpha(.85 * wake)},
+			{At: 1, Color: white.Alpha(0)},
+		}}, .75)
 	}
 	if waking && charge < 1 {
-		p.After(islandReturnFrame)
+		p.AnimationFrame()
 	}
 }
 
@@ -125,11 +220,11 @@ func (n *notch) islandHoverZone(px, py float32) bool {
 		}
 		// Connect the two real rectangles, including the taskbar inset and the
 		// 10-DIP air gap. Narrow the corridor to their shared horizontal span.
-		if px >= max(x, left)-4 && px < min(x+w, right)+4 {
-			if n.dockFromBottom(s) && py >= y+h && py < top {
+		if px >= max(x, left)-6 && px < min(x+w, right)+6 {
+			if n.dockFromBottom(s) && py >= y+h-2 && py < top+2 {
 				return true
 			}
-			if !n.dockFromBottom(s) && py >= bottom && py < y {
+			if !n.dockFromBottom(s) && py >= bottom-2 && py < y+2 {
 				return true
 			}
 		}
@@ -141,7 +236,7 @@ func (n *notch) islandHoverZone(px, py float32) bool {
 	if s := n.dock.slot; s.parent == 0 && !n.islandPinned() && n.islandPosition() == nil && px >= x && px < x+w && py >= n.triggerY && py < y {
 		return true
 	}
-	return px >= x-3 && px < x+w+3 && py >= y-3 && py < y+h+3
+	return px >= x-4 && px < x+w+4 && py >= y-4 && py < y+h+4
 }
 
 func (n *notch) updateIslandPointer(pt mygo.Point, now time.Time) (inside, changed bool) {

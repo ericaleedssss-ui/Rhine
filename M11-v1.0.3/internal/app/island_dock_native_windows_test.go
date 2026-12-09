@@ -192,8 +192,12 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 						} else {
 							n.openDock()
 						}
-						if m := n.dock.move; m != nil && i != 0 {
-							point = mygo.Point{X: int(m.toX + n.winW/2), Y: int(m.toY + 30)}
+						if i != 0 {
+							if m := n.dock.move; m != nil {
+								point = mygo.Point{X: int(m.toX + n.winW/2), Y: int(m.toY + 30)}
+							} else {
+								point = mygo.Point{X: int(n.screenX + n.winW/2), Y: int(n.screenY + 30)}
+							}
 						}
 						pause := 440 * time.Millisecond
 						if i == 0 {

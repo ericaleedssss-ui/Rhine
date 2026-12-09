@@ -2,6 +2,55 @@
 
 2026-12-09 · `M11-architecture` / `develop` · 正式基线 `ef960c27`（v1.1.5）。本轮仅制作本地试用包，不改版本号、不发布。之前的 Cloudy 适配交接可用 `git show 1b283f33:SESSION-HANDOFF.md` 查阅。
 
+## 本轮结果：液态玻璃、VSync 单窗动效与视觉对齐（2026-12-09）
+
+- 基于 `68ba549e` 继续在 `develop` 落地 `design-drafts/island-rhine-glass.html` 的材质、帧率、动效与版式细节，未改版本号、未推送、未动 `M11-release`。
+- **真 GPU 液态玻璃与高通透悬浮态**：新增 `island_backdrop_windows.go` / `island_backdrop_other.go`，在任务栏落位前、任务栏向上展开前及右键拖动起手做一次性无遮挡快照并拼接任务栏与工作区底图（零逐帧截屏），直接驱动 Rhine 原生 GPU `barGlassShader()`（Snell 折射、色散、方向性高光）；静止悬浮态采用无发灰/发绿偏色的高通透 DirectComposition 亮/暗玻璃与紧贴外缘的折射倒角。
+- **VSync 全刷流畅度与单窗向上展开**：停靠/归位滑移（`stepDockMove` / `stepIslandReturn`）、封面旋转、迷你音符、五线谱波形与歌词逐字扫光全部切到 `AnimationFrame()`（仅播放/动效期间续帧，静置零空转）；底部任务栏展开/收起改在单一固定 HWND（`660×448` DIP）内由同一 GPU 时钟向上生长与回落（`beginDockExpand` / `beginDockCollapse` / `completeDockCollapse`），消除 `SetWindowPos` 与形变不同步；形变期间 `clipEdgeAt(..., growOnly)` 配合 `SetWindowRgn(..., bRedraw=0)` 避免逐帧重设窗口区域。
+- **视觉与交互对齐**：补全离去态与进入态的 Blur → Morph → Crystallize 模糊形变、停靠态悬停微胀与光学沉降回弹、光学居中自定义扬声器图标、带高光与柔光的朱红播放圆钮、舒展五线谱波形与白心珠玉指针、左右方向独立 Alpha 羽化、任务栏宽阔档（396 DIP）双栏乐谱排版，以及凹槽分段式原地设置与朱红选中态音频输出列表。
+- **验证边界（如实记录）**：
+  - 隔离正式配置构建 `go build -modfile=release.mod -tags=mygo_noinspector ./...` 通过。
+  - 定向单测 `^(TestIsland|TestNotchWindowsEdgeHover|TestNotchRegion|TestBarGlass|TestGlass)` 全部通过（含新增 `TestIslandDockSingleHWNDBloom`、`TestIslandGlassTransmission` 测得暗/亮玻璃中心红通道差值 66/68、不透明回退 0，以及 `TestIslandVisualGallery` 10 张全形态暗/亮视觉采样图，存放在工作区 `QA/island-gemini-verify` 并已逐张核验）。
+  - 当前沙箱终端运行在隔离桌面上（无 `Shell_TrayWnd` 且屏蔽屏幕 `BitBlt`），因此未在实机桌面跑通 `RHINE_ISLAND_NATIVE=1` 三个交互原生用例；已从干净提交用 `Build-Rhine.ps1 -PortableDirectory` 导出本地试用包供用户在实机 60/120Hz 桌面直接体验与核验。
+
+### 上一轮记录（68ba549e，2026-12-09）
+
+- `develop` 本地提交 `719114ca`（右拖与沉降）、`68ba549e`（停靠三档与玻璃）。未改版本、未推送、未发布或导出新试用包；`M11-release` 未动。
+- 在本机主屏 200% 缩放下，对照 `729c45cc` 用真实 Windows 右键消息和 Explorer 验证。边界往返的预览切换 3 → 0 次；松手位移从 0 变为 94 物理像素（Y 1980 → 2026 → 2074），同一 HWND 真正挂入 Explorer；拖出未改常驻位置。此数值是窗口位置采样，不是帧率或逐帧闪烁测量。
+- 停靠三档在实机空位测得 240/316/396 DIP，高度目标仍是 38 DIP；定向测试覆盖空位缩窄和仅封面、850ms 悬停与走廊、140% 原地面板和五次展开收回不裁切。未测多屏、自动隐藏或 60 FPS。
+- 亮／暗玻璃在同一窗口换测试底色后，中心红通道变化 58/57，不透明回退变化 0；圆弧边缘像素采样通过。已查看测试截图，证据在工作区 `QA/island-dock-glass-20261209`。关闭透明仍走不透明回退；不是桌面折射。
+- 隔离 Windows 正式配置定向测试 `^(TestIsland|TestNotchWindowsEdgeHover|TestNotchRegion)`（`RHINE_ISLAND_NATIVE=1`）通过。未跑全量。后续如需试用包，按工作区构建流程从可复现的干净提交导出，不用旧的 `729c45c` 试用包判断本轮效果。
+
+## 下一轮待办：先修任务栏实机体验（原交接，已实施；验收边界见上）
+
+### 接手位置与边界
+
+- 工作区：`H:\Development\Rhine`。在 `H:\Development\Rhine\M11-Source\M11-architecture` 的 `develop` 继续，勿改 `M11-release`。交接时工作树原本干净，`develop` 比 `origin/main` 领先 3 个提交：`4fab5b4f` 真正挂入任务栏、`e013826e` 修复反复展开裁切、`729c45cc` 玻璃与交互改版。正式基线 `ef960c27`（v1.1.5）。本轮不改版本号、不推送、不发布。
+- 先读工作区及仓库 `AGENTS.md`、`CODEMAP.md` 的「Windows 刘海播放器」、`M11-v1.0.3/AGENTS.md`。完整参考 `H:\Development\Rhine\design-drafts\island-rhine-glass.html` 的「双栏乐谱」与「光学沉降」；不把 HTML 搬进源码。玻璃参数对照 `internal/app/ui_barglass.go`（路径相对应用目录 `M11-v1.0.3`）。
+- 用户试用包：`H:\Development\Rhine\builds\Rhine-M11-v1.1.5-preview-729c45c-windows-x64\Rhine-M11.exe`。下面是这版的实机反馈和接手建议，不是已完成的修复。
+
+### 1. 右键拖入／拖出：卡顿、闪烁，光学沉降看不出来（优先）
+
+- 用户要的是同一个灵动岛在松手后看得见地融进任务栏，真正挂入 Explorer，不是贴在任务栏上方，也不只是亮一下；拖出时自然回到悬浮。先实机复现右键拖近、边缘来回、松手、拖出。现有原生测试直接驱动停靠，不代表真实鼠标拖动体验已验收。
+- 代码已确认：`island_dock_windows.go` 的 `previewIslandDock` 每次移动枚举任务栏并重算预览，进入有效区后岛体可能已对到最终槽位，松手动画虽运行却几乎无位移；`ui_island_adjust.go` 的拖动路径查询显示器、预览形态还可能反过来影响命中尺寸。同槽位反复失效重绘，以及形变期间的窗口区域更新、内容模糊合成，都是待采样的性能点，不要把它们写成已经证实的闪烁根因。
+- 建议先固定本次拖动的命中几何，对进入／退出做滞回，复用显示器与任务栏信息，只在状态或尺寸变化时重绘。靠近时留一点距离，松手才完成短而可见的沉降和一次高光反馈，交接前后尽量保持几何与绘制连续。拖动阶段以移动窗口为主，不额外常驻窗口、不做逐帧截屏、不增加空闲轮询。
+
+### 2. 停靠态也能调「紧凑／标准／宽阔」
+
+- 用户发现悬浮时切档有效，停靠后没变化。已确认 `NotchWidth` 只被悬浮布局读取；`dockSlot` 以固定 316 DIP 为目标，按安全空位缩短，实在放不下文字时只显示封面。不是 Windows 禁止调宽度。
+- 建议同一组三档在停靠态也生效，使用适合任务栏的独立目标宽度，设置标签同步去掉「仅悬浮」的暗示。调档时重新核对当前槽位，空位不足就缩到安全宽度或退到仅封面。不要挤压或覆盖系统图标，不把设置重算加进逐帧拖动。宽度仍与悬浮缩放独立，停靠高度保持目标 38 DIP，不随 `NotchScale` 放大。
+
+### 3. 玻璃质感：不再像实心贴片
+
+- 用户希望保留 HTML 的通透中心、方向性边缘高光与局部柔光，不要整卡横纹、假描边或阴影遮问题。保留亮／暗玻璃与关闭透明效果时的降级。先查实际 Alpha 合成与不透明回退；区分绘制是否硬件加速与窗口能否合成逐像素 Alpha。独立 HWND 不具备原型相同的背景采样条件，不把模拟玻璃称为真实桌面折射，也不为折射逐帧截屏。
+- 若实机仍有轮廓锯齿，从原生裁剪、最终 Alpha 合成和 DPI 查；不要继续靠改半径、描边、模糊或阴影碰运气。若改动边缘链路，用实机截图与边缘像素采样验证。
+
+### 保留的行为与定向验收
+
+- 保留 UIA 安全槽位和同一 HWND、`e013826e` 在挂靠／脱离时恢复物理尺寸、850ms 悬停防误触及「槽位＋过渡走廊＋卡片」命中、原地设置／输出设备及 140% 面板不裁切。普通右键拖动不改常驻位置，Shift 拖动才保存，中键只平滑归位，默认位置与默认尺寸分别重置。保留现有播放与桌面歌词交互。
+- 用户要求节省 token、不要反复验收。优先用鼠标在本机验证拖入、拖出、来回划过边缘不闪、松手沉降可见；再验停靠三档和空位不足情形、反复展开不裁切。目标拖动流畅（约 60 FPS），只报告实际观测或测量结果。旧测试在本机 200% DPI 通过，不代表本次反馈已经解决或多屏、自动隐藏已经覆盖。
+- 从工作区根目录用 `Manage-RhineWorkspace.ps1 run --isolated-profile` 运行 Windows 正式配置关联测试：`GOWORK=off`、`CGO_ENABLED=0`，执行 `go -C M11-Source/M11-architecture/M11-v1.0.3 test -modfile=release.mod -tags=mygo_noinspector ./internal/app -run '^(TestIsland|TestNotchWindowsEdgeHover|TestNotchRegion)' -count=1`（从其他目录执行则调整 `-C`）。交互桌面可加 `RHINE_ISLAND_NATIVE=1` 验证 `TestIslandNativeTaskbarDock`、`TestIslandNativeRoundedEdges`。上轮全量有失败／超时，不把它表述为全绿。需交付本地试用包时用工作区根目录的 `Build-Rhine.ps1 -PortableDirectory`，不写入源码树。
+
 ## 灵动岛：Windows 任务栏停靠原型
 
 - 保留悬浮模式。右键拖入横向任务栏空位时预览紧凑胶囊，松手后动画吸附，再把同一个透明窗口挂为 Explorer 任务栏子窗口；点击向桌面展开，收起后挂回。右键拖出恢复悬浮，不覆盖常驻位置；停靠状态不跨重启保存。

@@ -82,3 +82,50 @@ func TestIslandDockHoverUnion(t *testing.T) {
 		t.Fatal("outside the union, the panel must close")
 	}
 }
+
+// Bottom-taskbar expand/collapse blooms inside one fixed HWND even at 140% scale,
+// avoiding SetWindowPos jitter during the morph.
+func TestIslandDockSingleHWNDBloom(t *testing.T) {
+	a := newTestApp()
+	a.settings.NotchScale = 1.4
+	n := &notch{a: a, edge: true, winW: islandWindowW, winH: islandWindowH}
+	d := mygo.Display{ScaleFactor: 2, WorkArea: mygo.Rectangle{Width: 1600, Height: 852}}
+	s := islandDockSlot{parent: 1, bar: image.Rect(0, 1704, 3200, 1800), box: image.Rect(1000, 1714, 1632, 1790), display: d}
+	n.dock.slot = s
+	n.dock.parent = 1
+	n.placeDock(s)
+
+	// Open settings at maximum 140% scale and verify single-HWND bloom math.
+	n.sheet = islandSettingsSheet
+	n.dock.parent = 0 // detachDockWindow is a no-op without a live HWND; simulate detach
+	// Re-seat for beginDockExpand's wasSeated check by calling with fake parent=0 fallback:
+	n.dock.curOffX, n.dock.curOffY = 0, 0
+	if !n.beginDockExpand() {
+		t.Fatal("beginDockExpand failed")
+	}
+	if n.dock.move != nil {
+		t.Fatal("bottom-taskbar settings at 140% unexpectedly fell back to dock.move")
+	}
+	if !n.dock.bloomJump || n.dock.jumpY <= 0 {
+		t.Fatalf("expected positive upward bloom offset, got jump=%v y=%v", n.dock.bloomJump, n.dock.jumpY)
+	}
+	wantTop := float32(d.WorkArea.Y+d.WorkArea.Height-islandGap) - islandSettingsH*1.4
+	if got := n.screenY; got < wantTop-.5 || got > wantTop+.5 {
+		t.Fatalf("expanded HWND top %v, want %v", got, wantTop)
+	}
+
+	// Collapse back inside the same HWND without creating a dock.move.
+	n.sheet = islandNoSheet
+	n.open = false
+	n.beginDockCollapse()
+	if !n.dock.collapsing || n.dock.move != nil {
+		t.Fatalf("expected single-HWND collapse, got collapsing=%v move=%v", n.dock.collapsing, n.dock.move)
+	}
+	n.completeDockCollapse()
+	if n.dock.collapsing || n.dock.jumpY != 0 || n.dock.curOffY != 0 {
+		t.Fatalf("completeDockCollapse did not reset bloom state: %+v", n.dock)
+	}
+	if got := n.screenY; got != float32(s.box.Min.Y)/s.scale() {
+		t.Fatalf("restored slot top %v, want %v", got, float32(s.box.Min.Y)/s.scale())
+	}
+}

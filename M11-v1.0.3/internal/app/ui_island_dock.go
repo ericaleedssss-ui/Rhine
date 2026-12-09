@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo"
 )
 
-const islandDockDuration = 340 * time.Millisecond
+const islandDockDuration = 260 * time.Millisecond
 
 type islandDockSlot struct {
 	parent   uintptr
@@ -34,6 +34,14 @@ type islandDockState struct {
 	parent                uintptr
 	hidden                bool
 	move                  *islandDockMove
+	// Single-HWND VSync bloom state for bottom-taskbar expand/collapse.
+	bloomJump  bool
+	jumpX      float32
+	jumpY      float32
+	curOffX    float32
+	curOffY    float32
+	collapsing bool
+	completing bool
 }
 
 type islandDockMove struct {
@@ -92,6 +100,7 @@ func (n *notch) setIslandWidth(label string) {
 	}
 	n.a.settings.NotchWidth = label
 	if n.dock.slot.parent != 0 {
+		n.clearIslandDockBackdrop()
 		n.maintainDock()
 	}
 	if n.win != nil {
@@ -147,32 +156,162 @@ func (n *notch) placeDock(s islandDockSlot) {
 	n.applyIslandPosition()
 }
 
+// beginDockExpand detaches from Explorer and positions the HWND once at the
+// expanded destination so the entire bottom-up bloom runs on a single VSync
+// GPU clock without per-frame SetWindowPos jitter.
+func (n *notch) beginDockExpand() bool {
+	s := n.dock.slot
+	if s.parent == 0 {
+		return false
+	}
+	tw, th := n.target()
+	wasSeated := n.dock.parent != 0
+	if wasSeated {
+		n.captureIslandOpenBackdrop(s, tw, th)
+	}
+	if !n.detachDockWindow() {
+		return false
+	}
+	n.islandDisplay = s.display
+	n.dock.move = nil
+	n.dock.collapsing = false
+	n.dock.completing = false
+	if !n.dockFromBottom(s) {
+		n.animateDock()
+		return true
+	}
+	z := n.islandZoom()
+	scale := s.scale()
+	var curTop, curCX float32
+	if wasSeated {
+		curTop = float32(s.box.Min.Y) / scale
+		curCX = float32(s.box.Min.X+s.box.Dx()/2) / scale
+	} else {
+		curTop = n.screenY + n.dock.curOffY*z
+		curCX = n.screenX + n.winW/2 + n.dock.curOffX*z
+	}
+	expX, expY := n.dockCoordinates(s)
+	jumpY := (curTop - expY) / z
+	jumpX := (curCX - (expX + n.winW/2)) / z
+	// Fall back to window glide if the vertical span exceeds our backing HWND.
+	if jumpY < 0 || jumpY*z+islandDockH > n.winH-2 {
+		n.animateDock()
+		return true
+	}
+	n.screenX, n.screenY = expX, expY
+	n.dock.jumpX, n.dock.jumpY = jumpX, jumpY
+	n.dock.curOffX, n.dock.curOffY = jumpX, jumpY
+	n.dock.bloomJump = true
+	n.applyIslandPosition()
+	if n.win != nil {
+		n.win.Invalidate()
+	}
+	return true
+}
+
+// beginDockCollapse smoothly folds the expanded panel back into the taskbar
+// slot inside the same fixed HWND, handing it back to Explorer once settled.
+func (n *notch) beginDockCollapse() {
+	s := n.dock.slot
+	if s.parent == 0 || n.dock.parent != 0 {
+		return
+	}
+	if !n.dockFromBottom(s) {
+		n.animateDock()
+		return
+	}
+	scale := s.scale()
+	slotTop := float32(s.box.Min.Y) / scale
+	if slotTop < n.screenY || slotTop-n.screenY+islandDockH > n.winH-2 {
+		n.animateDock()
+		return
+	}
+	n.dock.move = nil
+	n.dock.collapsing = true
+	n.dock.completing = false
+	if n.win != nil {
+		n.win.Invalidate()
+	}
+	// Safety completion watchdog if the window is occluded and pauses paints.
+	time.AfterFunc(islandDockCollapseMorph+70*time.Millisecond, func() {
+		mygo.RunOnMain(func() {
+			if n.dock.collapsing && !n.dock.completing && !n.open && n.sheet == islandNoSheet {
+				n.completeDockCollapse()
+			}
+		})
+	})
+}
+
+func (n *notch) completeDockCollapse() {
+	n.dock.completing = false
+	if !n.dock.collapsing || n.open || n.sheet != islandNoSheet || n.dock.slot.parent == 0 || n.a.quitting {
+		return
+	}
+	n.dock.collapsing = false
+	n.clearIslandOpenBackdrop()
+	n.dock.jumpX, n.dock.jumpY = 0, 0
+	n.dock.curOffX, n.dock.curOffY = 0, 0
+	n.dock.bloomJump = true
+	n.placeDock(n.dock.slot)
+	if n.win != nil {
+		n.finishDock()
+		n.poll()
+	}
+}
+
 func (n *notch) animateDock() {
 	s := n.dock.slot
 	n.islandDisplay = s.display
 	x, y := n.dockCoordinates(s)
 	m := &islandDockMove{start: time.Now(), fromX: n.screenX, fromY: n.screenY, toX: x, toY: y}
 	n.dock.move = m
-	n.win.Invalidate()
-	n.scheduleDockFrame(m)
+	n.dock.collapsing = false
+	n.dock.completing = false
+	if n.win != nil {
+		n.win.Invalidate()
+	}
+	// Safety completion watchdog in case the window is hidden or occluded;
+	// while visible, stepDockMove advances every display VSync frame inside islandView.
+	n.scheduleDockWatchdog(m)
 }
 
-func (n *notch) scheduleDockFrame(m *islandDockMove) {
-	elapsed := time.Since(m.start)
-	next := min(islandDockDuration, (elapsed/islandReturnFrame+1)*islandReturnFrame)
-	time.AfterFunc(max(0, next-elapsed), func() {
+func (n *notch) stepDockMove(now time.Time) bool {
+	m := n.dock.move
+	if m == nil || n.win == nil || n.a.quitting {
+		return false
+	}
+	k := clamp01(float32(now.Sub(m.start)) / float32(islandDockDuration))
+	ease := 1 - (1-k)*(1-k)*(1-k)
+	n.screenX, n.screenY = lerp(m.fromX, m.toX, ease), lerp(m.fromY, m.toY, ease)
+	n.applyIslandPosition()
+	if k < 1 {
+		return true
+	}
+	n.dock.move = nil
+	time.AfterFunc(0, func() {
+		mygo.RunOnMain(func() {
+			if n.win == nil || n.a.quitting || n.dock.move != nil {
+				return
+			}
+			if !n.open && n.sheet == islandNoSheet {
+				n.finishDock()
+			} else {
+				n.lastInside = time.Now()
+			}
+			n.poll()
+		})
+	})
+	return false
+}
+
+func (n *notch) scheduleDockWatchdog(m *islandDockMove) {
+	time.AfterFunc(islandDockDuration+24*time.Millisecond, func() {
 		mygo.RunOnMain(func() {
 			if n.dock.move != m || n.win == nil || n.a.quitting {
 				return
 			}
-			k := clamp01(float32(time.Since(m.start)) / float32(islandDockDuration))
-			ease := 1 - (1-k)*(1-k)*(1-k)
-			n.screenX, n.screenY = lerp(m.fromX, m.toX, ease), lerp(m.fromY, m.toY, ease)
+			n.screenX, n.screenY = m.toX, m.toY
 			n.applyIslandPosition()
-			if k < 1 {
-				n.scheduleDockFrame(m)
-				return
-			}
 			n.dock.move = nil
 			if !n.open && n.sheet == islandNoSheet {
 				n.finishDock()
@@ -185,13 +324,17 @@ func (n *notch) scheduleDockFrame(m *islandDockMove) {
 }
 
 func (n *notch) openDock() {
-	if n.open || n.sheet != islandNoSheet || n.dock.slot.parent == 0 || n.dock.hidden || !n.detachDockWindow() {
+	if n.open || n.sheet != islandNoSheet || n.dock.slot.parent == 0 || n.dock.hidden {
 		return
 	}
 	n.open = true
 	n.wakeAt = time.Time{}
 	n.lastInside = time.Now()
-	n.animateDock()
+	if !n.beginDockExpand() {
+		n.open = false
+		return
+	}
+	n.poll()
 }
 
 func (n *notch) clearDock() bool {
@@ -200,6 +343,10 @@ func (n *notch) clearDock() bool {
 	}
 	n.dock.slot, n.dock.preview, n.dock.move = islandDockSlot{}, islandDockSlot{}, nil
 	n.dock.hidden, n.dock.landing = false, false
+	n.dock.collapsing, n.dock.completing, n.dock.bloomJump = false, false, false
+	n.dock.jumpX, n.dock.jumpY, n.dock.curOffX, n.dock.curOffY = 0, 0, 0, 0
 	n.dock.landed = time.Time{}
+	n.clearIslandOpenBackdrop()
+	n.clearIslandDockBackdrop()
 	return true
 }

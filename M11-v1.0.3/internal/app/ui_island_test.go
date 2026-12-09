@@ -2,6 +2,8 @@ package app
 
 import (
 	"encoding/json"
+	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -205,6 +207,154 @@ func TestIslandLyricFollowsSungPosition(t *testing.T) {
 	} {
 		if got := islandLyricX(trial.text, trial.view, trial.sung); got != trial.want {
 			t.Errorf("%+v produced %v", trial, got)
+		}
+	}
+}
+
+// Renders all visual states (dark/light composed glass, compact/expanded/settings/outputs
+// and docked taskbar widths) against a rich wallpaper when RHINE_ISLAND_FRAMES is set.
+func TestIslandVisualGallery(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.Notch, a.settings.NotchVirtual, a.settings.NotchActivity = true, true, true
+	a.settings.GlassClear, a.settings.GlassBend = .62, .55
+	a.pl.Cue([]netease.Track{{ID: 9, Name: "阁楼上的广广", Artists: []netease.Artist{{Name: "张醒婵"}}, Album: netease.Album{PicURL: "https://rhine.local/cover.jpg"}, Duration: 213000}})
+	a.pl.SetLyrics([]lyrics.Line{{Text: "黄昏停在屋檐与云层相交的地方", Translation: "Dusk pauses where the eaves meet the clouds", Words: []lyrics.Word{
+		{Text: "黄昏停在", Start: 0, End: 80 * time.Second},
+		{Text: "屋檐与云层", Start: 80 * time.Second, End: 140 * time.Second},
+		{Text: "相交的地方", Start: 140 * time.Second, End: 213 * time.Second},
+	}}})
+	a.pl.Seek(118 * time.Second)
+	n := &notch{a: a, edge: true, edgeAlpha: true, winW: islandWindowW, winH: islandWindowH}
+	n.outputDevices = []audio.Output{{ID: "hp", Name: "AirPods Max (立体声)"}, {ID: "dac", Name: "Topping DX3 Pro+"}}
+	// Paint a vivid desktop backdrop behind the composed glass card to verify true translucency.
+	scene := func(lightBG bool) func(*ui.Context) {
+		return func(c *ui.Context) {
+			ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+				stops := []ui.GradientStop{
+					{At: 0, Color: ui.Hex("#1e2b4d")},
+					{At: .45, Color: ui.Hex("#8c4b3c")},
+					{At: 1, Color: ui.Hex("#203a43")},
+				}
+				if lightBG {
+					stops = []ui.GradientStop{
+						{At: 0, Color: ui.Hex("#dfe7f5")},
+						{At: .5, Color: ui.Hex("#f4d8c6")},
+						{At: 1, Color: ui.Hex("#d2e6df")},
+					}
+				}
+				p.FillGradient(r, ui.LinearGradient{Angle: 128, Stops: stops}, 0)
+				// Add soft warm orb behind center so translucency & contrast are unmistakable.
+				p.Fill(ui.Rect{X: r.W * .25, Y: r.H * .15, W: 140, H: 140}, ui.Hex("#ff8b5e").Alpha(.55), 70)
+				p.Fill(ui.Rect{X: r.W * .58, Y: r.H * .22, W: 150, H: 150}, ui.Hex("#5ec2ff").Alpha(.48), 75)
+			})
+			ui.Box(c).Absolute().Top(24).Left(0).Size(islandWindowW, islandWindowH).Children(func() {
+				n.view(c)
+			})
+		}
+	}
+	render := func(name string, w, h int, lightBG bool) {
+		tt := ui.NewTester(scene(lightBG), w, h)
+		tt.Frame()
+		tt.Advance(islandMorph + 40*time.Millisecond)
+		tt.Frame()
+		saveIslandFrame(t, tt, name)
+	}
+	// Seed a warm cover gradient in art cache for realistic album tint & cover.
+	img := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+	for y := range 64 {
+		for x := range 64 {
+			img.SetNRGBA(x, y, color.NRGBA{R: uint8(190 + x), G: uint8(110 + y), B: uint8(95 + (x+y)/2), A: 255})
+		}
+	}
+	a.art.art[netease.Sized("https://rhine.local/cover.jpg", 200)] = &artwork{bmp: ui.NewBitmap(img), tint: ui.RGB(232, 134, 96)}
+
+	// Compact dark & light glass.
+	a.settings.NotchLightGlass = false
+	n.open, n.sheet = false, islandNoSheet
+	render("gallery-compact-dark", islandWindowW, 96, false)
+	a.settings.NotchLightGlass = true
+	render("gallery-compact-light", islandWindowW, 96, true)
+
+	// Expanded dark & light glass at 55% progress.
+	n.open = true
+	a.settings.NotchLightGlass = false
+	render("gallery-expanded-dark", islandWindowW, 250, false)
+	a.settings.NotchLightGlass = true
+	render("gallery-expanded-light", islandWindowW, 250, true)
+
+	// Settings dark & light glass.
+	n.sheet = islandSettingsSheet
+	a.settings.NotchLightGlass = false
+	render("gallery-settings-dark", islandWindowW, 320, false)
+	a.settings.NotchLightGlass = true
+	render("gallery-settings-light", islandWindowW, 320, true)
+
+	// Output devices dark glass.
+	n.sheet = islandOutputSheet
+	a.settings.NotchLightGlass = false
+	render("gallery-outputs-dark", islandWindowW, 265, false)
+
+	// Docked taskbar widths (240 / 316 / 396 DIP) in dark glass.
+	n.open, n.sheet = false, islandNoSheet
+	d := mygo.Display{ScaleFactor: 1, WorkArea: mygo.Rectangle{Width: 1600, Height: 852}}
+	for _, tc := range []struct {
+		preset string
+		width  int
+		name   string
+	}{
+		{"紧凑", 240, "gallery-dock-240"},
+		{"标准", 316, "gallery-dock-316"},
+		{"宽阔", 396, "gallery-dock-396"},
+	} {
+		a.settings.NotchWidth = tc.preset
+		n.dock.slot = islandDockSlot{parent: 1, bar: image.Rect(0, 852, 1600, 900), box: image.Rect(200, 857, 200+tc.width, 895), display: d}
+		n.dock.parent = 1
+		render(tc.name, islandWindowW, 92, false)
+	}
+}
+
+// Verify dark/light composed glass transmits live backdrops (matching
+// TestIslandNativeRoundedEdges's >= 50 red-channel delta) while opaque stays solid.
+func TestIslandGlassTransmission(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.Notch, a.settings.NotchVirtual = true, true
+	a.settings.GlassClear = .6
+	n := &notch{a: a, edge: true, edgeAlpha: true, winW: islandWindowW, winH: islandWindowH}
+	sample := func(bg ui.Color) int {
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Box(c).Fill().Background(bg)
+			ui.Box(c).Absolute().Top(0).Left(0).Size(islandWindowW, 80).Children(func() {
+				n.view(c)
+			})
+		}, islandWindowW, 80)
+		tt.Frame()
+		tt.Advance(islandMorph + 40*time.Millisecond)
+		tt.Frame()
+		r, _, _, _ := tt.Image().At(islandWindowW/2, 7).RGBA()
+		return int(r >> 8)
+	}
+	lightBG, darkBG := ui.RGB(242, 227, 171), ui.RGB(80, 87, 100)
+	for _, tc := range []struct {
+		name   string
+		light  bool
+		opaque bool
+	}{
+		{"dark glass", false, false},
+		{"light glass", true, false},
+		{"opaque", false, true},
+	} {
+		a.settings.NotchLightGlass = tc.light
+		a.opaqueGlass = tc.opaque
+		hi, lo := sample(lightBG), sample(darkBG)
+		delta := hi - lo
+		t.Logf("%s center red light/dark: [%d %d] (delta %d)", tc.name, hi, lo, delta)
+		if !tc.opaque && delta < 50 {
+			t.Errorf("%s transmission too low: delta %d (< 50)", tc.name, delta)
+		}
+		if tc.opaque && (delta < -2 || delta > 2) {
+			t.Errorf("%s leaked backdrop: delta %d", tc.name, delta)
 		}
 	}
 }
