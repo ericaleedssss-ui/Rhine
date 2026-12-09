@@ -4,12 +4,13 @@
 
 ## 下一轮从这里接续（当前有效状态）
 
-- **源码**：`H:\Development\Rhine\M11-Source\M11-architecture` 的 `develop`，本次试用包对应代码 `7be3fb8a`（基于 `7fa59935`）。接手先看 `git status -sb`、`git log -1 --oneline`；其后的交接文档提交不影响试用包，若有更新代码从实际 `develop` 继续，不回退到旧提交。
-- **本地试用**：`H:\Development\Rhine\builds\Rhine-M11-v1.1.5-preview-7be3fb8-windows-x64\Rhine-M11.exe`。改前改后与长句首／中／尾的原生截图在 `H:\Development\Rhine\QA\island-comfort-pan-2026-12-09`；同一双语 LRC 中段已 `qa-pin`。
+- **源码**：`H:\Development\Rhine\M11-Source\M11-architecture` 的 `develop`，本次试用包对应代码 `75209a1f`（从实际 `develop` 的 `98cfac22` 接续）。接手先看 `git status -sb`、`git log -1 --oneline`；其后的交接文档提交不影响试用包，若有更新代码从实际 `develop` 继续，不回退到旧提交。
+- **本地试用**：`H:\Development\Rhine\builds\Rhine-M11-v1.1.5-preview-75209a1-windows-x64\Rhine-M11.exe`，已核实 `vcs.revision` 及 `vcs.modified=false`。上一轮词幕改前改后与长句首／中／尾的原生截图在 `H:\Development\Rhine\QA\island-comfort-pan-2026-12-09`；同一双语 LRC 中段已 `qa-pin`。
+- **展开封面**：清晰层按卡片高度缩放，方形封面不再做全宽裁切；右侧仍由同图低分辨率磨砂接入词幕，透明档仍透出实时玻璃。继续后台合成和缓存，不新增逐帧模糊。仅改展开封面，不动控制、词幕或交互。Windows `TestIslandCinemaBackdrop.*` 与隔离的原生窗口封面验收通过；《Fast Train》三档及定稿样片两档的改前／改后在 `H:\Development\Rhine\QA\island-cover-reframe-2026-12-09`，暗档主对照已 `qa-pin`。
 - **现行展开态**：底栏「热评 → 红心 → 上一首 → 播放／暂停 → 下一首 → 音量 → 词」。六个次级图标按可见轮廓校准，播放键和命中框不变。音量点开卡片内滑条、支持滚轮、不进设备页；「词」在最右，桌面歌词起飞及返回对准该按钮。右上链条原位，一次点击复制，成功短暂变橙，不弹菜单；旁边的锁与设置共用「固定展开」，独立于小窗锁。下方各轮历史记载不代表当前布局；定稿 HTML 用作材质和动效参考，布局以后续用户要求为准。
 - **展开词幕**：卡片 `544×226 / R28`、链锁与七键命中位置不变；词幕 `350×114`、左起 `176`（文字内缩 `6` DIP），双语与纯原文分别按定稿槽位。LRC/YRC 共用行播放时间的驻留／余弦滑动／尾停与 7.5 指数阻尼，译文同频；GPU 单 glyph-mask 同步高亮和左右羽化，切句短暂软化才用限界遮罩，暂停不续帧。省电／关闭动效不做纵向切句动画；紧凑胶囊逻辑未改。
 - **保留现有行为**：右键仍按住时，任务栏里的有效槽就要渐显凹槽，松手才沉降；保留单 HWND 停靠、悬停开合与悬浮真实折射。不要为了展开页 UI 改这些链路。
-- **验收现状**：Windows 正式配置 `Test.*Island|Test.*Cinema` 通过（默认跳过原生 opt-in 用例）。另用定稿的《蜂蜜色の宙》封面、加长双语台词、真实静音音频时钟做原生窗口改前／改后对照，检查 100% 暗色 LRC 首／中／尾、140% 亮色 YRC 与纯原文，暂停后 300ms 未见词幕继续绘制。候选绘制采样间隔 p95 约 12.5ms；不是 DWM 呈现帧率，LRC 含截图时最大间隔约 44ms。未连线上歌曲或用户 profile。`TestIslandNativeLyricsFlight` 的当前多屏拖动归位、`TestIslandNativeRoundedEdges` 的亮玻璃透射均有已复现基线失败，这轮不重跑或扩大处理。
+- **上一轮词幕验收**：Windows 正式配置 `Test.*Island|Test.*Cinema` 通过（默认跳过原生 opt-in 用例）。另用定稿的《蜂蜜色の宙》封面、加长双语台词、真实静音音频时钟做原生窗口改前／改后对照，检查 100% 暗色 LRC 首／中／尾、140% 亮色 YRC 与纯原文，暂停后 300ms 未见词幕继续绘制。候选绘制采样间隔 p95 约 12.5ms；不是 DWM 呈现帧率，LRC 含截图时最大间隔约 44ms。未连线上歌曲或用户 profile。`TestIslandNativeLyricsFlight` 的当前多屏拖动归位、`TestIslandNativeRoundedEdges` 的亮玻璃透射均有已复现基线失败，这轮不重跑或扩大处理。
 - **接续方式**：等待下一条具体修改；只验证本次受影响的功能。按工作区工具链用 `Manage-RhineWorkspace.ps1 run --isolated-profile`，`GOWORK=off`、`CGO_ENABLED=0`、`-modfile=release.mod -tags=mygo_noinspector`。需要试用包时，从干净提交在工作区根执行 `.\Build-Rhine.ps1 -PortableDirectory`，核实并回报 `.exe` 路径。不动 `M11-release`、不改版本号、不推送或发布。
 
 ## 本轮结果：底栏图标等重与音量／歌词换位（2026-12-09）
