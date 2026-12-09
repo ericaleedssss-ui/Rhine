@@ -30,6 +30,7 @@ type barGlass struct {
 	dark        bool
 	island      bool
 	clearMode   bool // untinted island glass, not the player's contrast mask
+	floating    bool // keep the text body quiet; concentrate refraction on the rim
 	surface     bool // rounded navigation controls and player popovers
 	moving      bool // use a tint while the sidebar is changing the player's layout
 	clear, bend float32
@@ -269,10 +270,18 @@ func (g barGlass) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 		surfaceInk, rimFloor = .14*(1-g.clear), .42
 		spread, rim = .065, rim*(1+.35*g.bend)
 	}
+	bezel := .33 + .66*g.bend
+	if g.floating {
+		// The general surface lens can pull opposite edges across a pill
+		// at full strength. A short optical bevel keeps the body readable.
+		bend = min(bend, 16*g.bend)
+		bezel = .32 + .42*g.bend
+		spread *= .55
+	}
 	barGlassShader().Draw(p, box, shader.Options{Radius: radii[0], BackdropBlur: blur, Uniforms: map[string]any{
 		"Corner": radii[0], "Surface": surface,
 		"SurfaceInk": surfaceInk, "RimFloor": rimFloor,
-		"Bend": bend, "Bezel": 0.33 + 0.66*g.bend, "Spread": spread,
+		"Bend": bend, "Bezel": bezel, "Spread": spread,
 		"Rim": rim, "RimWide": barGlassRimWide, "Tone": tone[:], "Ink": ink[:],
 	}})
 }

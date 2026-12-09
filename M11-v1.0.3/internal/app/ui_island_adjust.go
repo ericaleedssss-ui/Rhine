@@ -284,6 +284,7 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 			return true
 		}
 		if firstMove {
+			n.clearIslandFloatingBackdrop()
 			compact := n.compactDock()
 			if n.dock.slot.parent != 0 && !n.clearDock() {
 				drag.moved = false

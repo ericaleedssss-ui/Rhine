@@ -36,6 +36,7 @@ type notch struct {
 	outputDevices      []audio.Output
 	opticsDirty        string
 	wakeAt             time.Time
+	floatBackdrop      islandBackdrop
 	dockBackdrop       islandBackdrop
 	openBackdrop       islandBackdrop
 	dragBackdrop       islandBackdrop
@@ -94,6 +95,7 @@ func newNotch(a *app) *notch {
 			return
 		}
 		n.measure()
+		n.clearIslandFloatingBackdrop()
 		if n.dragStart != nil {
 			n.dragStart.barChecked = time.Time{}
 			n.setDockPreview(islandDockSlot{})
@@ -287,6 +289,7 @@ func (n *notch) setEnabled(on bool) {
 			n.win = nil
 			n.dock = islandDockState{}
 			n.clearIslandDragBackdrop()
+			n.clearIslandFloatingBackdrop()
 			n.clearIslandOpenBackdrop()
 			n.clearIslandDockBackdrop()
 			window.Destroy()
@@ -467,6 +470,7 @@ func (n *notch) poll() {
 		}
 		if !visible {
 			n.hideAt = time.Time{}
+			n.clearIslandFloatingBackdrop()
 		}
 	}
 	if changed {
@@ -474,6 +478,9 @@ func (n *notch) poll() {
 			n.placeIsland(n.islandDisplay)
 		}
 		n.win.Invalidate()
+	}
+	if n.edge {
+		n.updateIslandFloatingBackdrop(now)
 	}
 	n.pollAgain(inside)
 }
@@ -533,6 +540,8 @@ func (n *notch) updatePointer(pt mygo.Point, now time.Time) (inside, changed boo
 // open, for the times it rests and leaves; and, more slowly, while the app
 // is active, when the pointer's moves outside its windows go unseen, or
 // when they are never seen. Otherwise the next move polls.
+const islandFloatingRefresh = 240 * time.Millisecond
+
 func (n *notch) pollAgain(inside bool) {
 	var d time.Duration
 	switch {
@@ -542,6 +551,8 @@ func (n *notch) pollAgain(inside bool) {
 		d = 180 * time.Millisecond
 	case n.active || !n.watched:
 		d = 100 * time.Millisecond
+	case n.edge && n.islandPinned() && n.win != nil && n.win.IsVisible() && n.watchesIslandFloatingBackdrop():
+		d = islandFloatingRefresh // refresh a parked capsule even while another app is active
 	}
 	if d == 0 || n.polling {
 		return

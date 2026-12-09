@@ -1,26 +1,43 @@
 package app
 
 import (
+	"bytes"
 	"image"
 	"image/draw"
 	"math"
+	"sync"
+	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
 type islandBackdrop struct {
-	bmp   *ui.Bitmap
-	rgba  *image.RGBA
-	rect  image.Rectangle // physical screen pixels
-	scale float32
+	bmp     *ui.Bitmap
+	rgba    *image.RGBA
+	rect    image.Rectangle // physical screen pixels
+	scale   float32
+	refresh time.Time // floating snapshot throttle; zero for dock and drag
 }
 
 // captureScreenRect copies physical screen pixels for rect without hiding any window.
 // Callers only sample unobstructed destinations (taskbar slot before docking,
 // work-area region above the taskbar before blooming upward, or monitor on drag start).
 func captureScreenRect(r image.Rectangle) *image.RGBA {
+	return captureScreenRectAfterBlit(r, nil)
+}
+
+func captureScreenRectAfterBlit(r image.Rectangle, afterBlit func()) *image.RGBA {
+	if afterBlit != nil {
+		defer func() {
+			if afterBlit != nil {
+				afterBlit()
+			}
+		}()
+	}
 	w, h := r.Dx(), r.Dy()
 	if w <= 0 || h <= 0 {
 		return nil
@@ -62,12 +79,102 @@ func captureScreenRect(r image.Rectangle) *image.RGBA {
 	if ok, _, _ := procBitBlt.Call(dc, 0, 0, uintptr(w), uintptr(h), screen, uintptr(r.Min.X), uintptr(r.Min.Y), 0x00CC0020|0x40000000); ok == 0 {
 		return nil
 	}
+	if afterBlit != nil {
+		afterBlit()
+		afterBlit = nil
+	}
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	pix := unsafe.Slice((*byte)(bits), len(out.Pix))
 	for i := 0; i < len(pix); i += 4 {
 		out.Pix[i], out.Pix[i+1], out.Pix[i+2], out.Pix[i+3] = pix[i+2], pix[i+1], pix[i], 255
 	}
 	return out
+}
+
+var (
+	islandSetCaptureAffinity = user32.NewProc("SetWindowDisplayAffinity")
+	islandGetCaptureAffinity = user32.NewProc("GetWindowDisplayAffinity")
+	islandCanExcludeCapture  = sync.OnceValue(func() bool {
+		// Earlier Windows interprets 0x11 as WDA_MONITOR and returns black pixels.
+		return windows.RtlGetVersion().BuildNumber >= 19041
+	})
+)
+
+// captureIslandUnderlay excludes just our top-level flyout from this screen
+// read, without hiding, moving, changing the alpha or creating another HWND.
+// Keep the exclusion scoped to the native copy, not image conversion/upload.
+func captureIslandUnderlay(hwnd uintptr, r image.Rectangle) *image.RGBA {
+	if !islandCanExcludeCapture() || hwnd == 0 {
+		return nil
+	}
+	// A taskbar child is not eligible for display affinity. It already uses
+	// the clean snapshot captured before seating in Explorer.
+	if parent, _, _ := islandGetParent.Call(hwnd); parent != 0 {
+		return nil
+	}
+	var previous uint32
+	if ok, _, _ := islandGetCaptureAffinity.Call(hwnd, uintptr(unsafe.Pointer(&previous))); ok == 0 {
+		return nil
+	}
+	const excludeFromCapture = 0x11
+	if previous == excludeFromCapture {
+		return captureScreenRect(r)
+	}
+	if ok, _, _ := islandSetCaptureAffinity.Call(hwnd, excludeFromCapture); ok == 0 {
+		return nil
+	}
+	return captureScreenRectAfterBlit(r, func() { islandSetCaptureAffinity.Call(hwnd, uintptr(previous)) })
+}
+
+func (n *notch) watchesIslandFloatingBackdrop() bool {
+	return n.edgeAlpha && !n.a.opaqueGlass && islandCanExcludeCapture() && n.dock.slot.parent == 0
+}
+
+// updateIslandFloatingBackdrop samples only the visible card's neighborhood,
+// on a modest timer outside paint. A still desktop never invalidates the view.
+// Drag/dock retain their existing capture and handoff paths.
+func (n *notch) updateIslandFloatingBackdrop(now time.Time) {
+	b := &n.floatBackdrop
+	if !n.watchesIslandFloatingBackdrop() || n.win == nil || !n.win.IsVisible() ||
+		n.dragStart != nil || n.returnMove != nil || n.dock.move != nil || n.dock.landing {
+		return
+	}
+	if now.Before(b.refresh) {
+		return
+	}
+	b.refresh = now.Add(islandFloatingRefresh)
+	w, h := n.target()
+	if w <= 0 || h <= 0 {
+		return
+	}
+	d := n.islandDisplay
+	scale, zoom := max(1, float32(d.ScaleFactor)), n.islandZoom()
+	px := func(v float32) int { return int(math.Round(float64(v * scale))) }
+	left, top := n.screenX+(n.winW-w*zoom)/2, n.screenY
+	// Sample enough for the wake spring; width/height transitions are clipped
+	// by the paint-time coverage check rather than stretching the background.
+	rect := image.Rect(px(left-14), px(top-4), px(left+w*zoom+14), px(top+h*zoom+14)).Intersect(
+		image.Rect(px(float32(d.Bounds.X)), px(float32(d.Bounds.Y)), px(float32(d.Bounds.X+d.Bounds.Width)), px(float32(d.Bounds.Y+d.Bounds.Height))))
+	if rect.Empty() {
+		return
+	}
+	img := captureIslandUnderlay(n.win.NativeHandle(), rect)
+	if img == nil {
+		if b.bmp != nil {
+			*b = islandBackdrop{refresh: b.refresh}
+			n.win.Invalidate()
+		}
+		return
+	}
+	if b.rect == rect && b.scale == scale && b.rgba != nil && bytes.Equal(img.Pix, b.rgba.Pix) {
+		return
+	}
+	*b = islandBackdrop{bmp: ui.NewBitmap(img), rgba: img, rect: rect, scale: scale, refresh: b.refresh}
+	n.win.Invalidate()
+}
+
+func (n *notch) clearIslandFloatingBackdrop() {
+	n.floatBackdrop = islandBackdrop{}
 }
 
 // captureIslandDockBackdrop captures the unobstructed taskbar strip right before landing.
@@ -221,6 +328,8 @@ func (n *notch) paintIslandBackdrop(p *ui.Painter, r ui.Rect, panelLeft, panelTo
 		b = n.openBackdrop
 	case n.dock.slot.parent != 0 && n.dockBackdrop.bmp != nil && !n.open && n.sheet == islandNoSheet && n.dock.parent != 0:
 		b = n.dockBackdrop
+	case n.dock.slot.parent == 0 && n.dragStart == nil && n.returnMove == nil && !n.dock.landing:
+		b = n.floatBackdrop
 	default:
 		return false
 	}

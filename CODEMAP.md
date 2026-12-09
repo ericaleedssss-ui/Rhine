@@ -30,7 +30,7 @@
 
 ### Windows 刘海播放器
 
-- `ui_notch.go` 管窗口位置与状态，`ui_island.go` 管四种形态、VSync 步进和错峰模糊形变（Blur → Morph → Crystallize），仅在文本溢出时挂载离屏羽化 Effect；`island_backdrop_windows.go` 在无遮挡节点（落入任务栏前、从任务栏向上展开前、右键拖动起手）做一次性背景快照并拼接工作区与任务栏底图（不做逐帧截屏）；`ui_island_glass.go` 在背景完整覆盖时直接调用 Rhine 原生 GPU `barGlassShader()`（Snell 折射、色散与方向高光），在静止悬浮态回退为高通透 DirectComposition 亮/暗玻璃，系统关闭透明时走不透明材质。悬停保持区包括展开卡片、原停靠槽和两者之间的走廊。
+- `ui_notch.go` 管窗口位置与状态，`ui_island.go` 管四种形态、VSync 步进和错峰模糊形变（Blur → Morph → Crystallize），仅在文本溢出时挂载离屏羽化 Effect；`island_backdrop_windows.go` 在无遮挡节点（落入任务栏前、从任务栏向上展开前、右键拖动起手）做一次性背景快照并拼接工作区与任务栏底图（不做逐帧截屏）；普通悬浮停稳后限频读取小范围背景，采样时仅排除自己的 HWND，不隐藏窗口，像素不变不更新纹理。`ui_island_glass.go` 在背景完整覆盖时直接调用 Rhine 原生 GPU `barGlassShader()`（Snell 折射、色散与方向高光），在静止悬浮态回退为高通透 DirectComposition 亮/暗玻璃，系统关闭透明时走不透明材质。悬停保持区包括展开卡片、原停靠槽和两者之间的走廊。
 - `ui_island_cinema.go` 持有「光幕沉浸」展开态（`544×226` DIP、圆角 28）：高清封面按 24%/46% 焦点裁切，左实右虚，暗色/珍珠亮色遮罩在后台一次合成；`islandState.cinema` 按歌曲、封面位图与色调缓存，过时请求不接管画面。常态背景只画合成纹理和方向高光；透明胶囊仍走原材质路径。`islandTransportButton` 共用控件排版和桌面歌词返回航线坐标。
 - `ui_island_cinema_actions.go` 管展开态顶栏纯图标：热评切换中央词幕，链条复用 `ui_songmenu.go` 的 `songLinkAction` 一次点击复制歌曲链接（成功短暂变橙，无文字或二级菜单），扬声器原地打开设备面板。
 - `ui_island_lyrics.go` 管收起/停靠歌词；`ui_island_cinema_lyrics.go` 管展开态三行词幕、译文和无时间轴回退。两者用独立播放时钟在 VSync 帧逐字跟随，按左右溢出方向独立启用 Alpha 羽化。`ui_island_stave.go` 管五线谱波形进度条、三线迷你音符与光学居中扬声器/播放图标，仅播放时请求续帧。桌面歌词经 `toggleDeskLyricsFrom` 使用真实按钮的屏幕位置。
