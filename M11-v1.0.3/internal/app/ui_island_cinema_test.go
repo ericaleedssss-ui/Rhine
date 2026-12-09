@@ -106,8 +106,8 @@ func TestIslandCinemaBackdrop(t *testing.T) {
 }
 
 // A square cover used to be enlarged to the width of the card, cropping out
-// subjects near the top. Both ends of the source should now remain in frame.
-func TestIslandCinemaBackdropKeepsSquareCoverHeight(t *testing.T) {
+// subjects near the top. A modest bleed must still show the upper and lower bands.
+func TestIslandCinemaBackdropRetainsVerticalFraming(t *testing.T) {
 	img := image.NewRGBA(image.Rect(15, 27, 315, 327))
 	for y := 0; y < 300; y++ {
 		for x := 0; x < 300; x++ {

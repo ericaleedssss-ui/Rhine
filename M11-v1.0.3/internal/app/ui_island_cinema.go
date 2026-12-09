@@ -122,11 +122,12 @@ func composeIslandPanorama(img image.Image, dark bool) *image.RGBA {
 }
 
 func composeIslandPanoramaMode(img image.Image, dark, clear bool) *image.RGBA {
-	// Fit the sharp art to the card height, not the full card width. A square
-	// album cover keeps its complete vertical composition. Both masks finish
-	// before the square's right edge, so it never reads as a separate tile.
+	// Give the height-fit art a small full-bleed crop, biased toward the top
+	// to keep headroom. The feather stays put rather than entering the lyrics.
 	sharp := image.NewRGBA(image.Rect(0, 0, cinemaRasterW, cinemaRasterH))
-	cover := image.Rect(0, 0, cinemaRasterH, cinemaRasterH)
+	const bleed = 26 // ~8% over the height-fit square
+	photo := image.Rect(0, 0, cinemaRasterH+bleed, cinemaRasterH+bleed).Sub(image.Pt(bleed/4, bleed/5))
+	cover := photo.Intersect(sharp.Bounds())
 	const fadeEnd = .40
 	// Underlay makes transparent album artwork read as glass, not black holes.
 	base, bottom := color.RGBA{10, 12, 16, 255}, color.RGBA{8, 10, 14, 255}
@@ -135,7 +136,7 @@ func composeIslandPanoramaMode(img image.Image, dark, clear bool) *image.RGBA {
 	}
 	underlay := image.NewUniform(base)
 	xdraw.Draw(sharp, cover, underlay, image.Point{}, xdraw.Src)
-	xdraw.BiLinear.Scale(sharp, cover, img, cinemaCoverCrop(img.Bounds(), cover.Dx(), cover.Dy(), .18), xdraw.Over, nil)
+	xdraw.BiLinear.Scale(sharp, photo, img, cinemaCoverCrop(img.Bounds(), photo.Dx(), photo.Dy(), .18), xdraw.Over, nil)
 	if clear {
 		// Pre-multiply the feather once. The transparent right side is
 		// still live glass rather than a second opaque fill.
