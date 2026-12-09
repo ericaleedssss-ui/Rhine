@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"math"
 	"time"
 
@@ -32,14 +31,18 @@ type islandDrag struct {
 	save         bool
 }
 
-func (n *notch) islandZoom() float32 {
+func (n *notch) islandScale() float64 {
 	scale := n.a.settings.NotchScale
 	if scale <= 0 || math.IsNaN(scale) {
-		scale = 1
+		return 1
 	}
-	scale = min(islandMaxScale, max(islandMinScale, scale))
+	return min(islandMaxScale, max(islandMinScale, scale))
+}
+
+func (n *notch) islandZoom() float32 {
+	scale := n.islandScale()
 	if area := n.islandDisplay.WorkArea; area.Width > 0 && area.Height > 0 {
-		scale = min(scale, float64(max(1, area.Width-2*islandGap))/islandOpenW, float64(max(1, area.Height-2*islandGap))/islandOpenH)
+		scale = min(scale, float64(max(1, area.Width-2*islandGap))/islandOpenW, float64(max(1, area.Height-2*islandGap))/islandSettingsH)
 	}
 	return float32(scale)
 }
@@ -100,58 +103,23 @@ func (n *notch) islandPosition() *islandPosition {
 }
 
 func (n *notch) beginIslandAdjust() {
-	if !n.a.settings.Notch || n.win == nil {
+	if !n.a.settings.Notch {
 		return
 	}
-	w, h := n.target()
-	z := n.islandZoom()
-	if w <= 0 {
-		w, h = n.islandWidth(), islandMiniH
-		n.hideAt = time.Now().Add(islandMorph)
+	if n.sheet == islandSettingsSheet {
+		n.closeIslandOutputs()
+		return
 	}
-	anchor := ui.Rect{X: n.screenX + (n.winW-w*z)/2, Y: n.screenY, W: w * z, H: h * z}
-	n.showIslandMenu(anchor, true, nil)
-	n.poll()
-}
-
-func (n *notch) islandAdjustView(c *ui.Context, ink palette) {
-	ui.Column(c).Fill().Padding(9, 8).Gap(8).Children(func() {
-		ui.Row(c).Height(28).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "大小").FontSize(13).Grow(1)
-			percent := int(math.Round(float64(n.islandZoom()) * 100))
-			for _, step := range []struct {
-				symbol, label string
-				amount        int
-			}{{"−", "缩小灵动岛", -5}, {"+", "放大灵动岛", 5}} {
-				if step.amount > 0 {
-					ui.Text(c, fmt.Sprintf("%d%%", percent)).Width(42).FontSize(13).TextAlign(ui.Center)
-				}
-				next := min(int(islandMaxScale*100), max(int(islandMinScale*100), percent+step.amount))
-				button := ui.ButtonBase(c.Key(step.label)).Size(30, 28).Radius(9).Center().Background(white.Alpha(.10)).Label(step.label).Disabled(next == percent)
-				button.Children(func() { ui.Text(c, step.symbol).FontSize(17) })
-				if button.Clicked() {
-					n.setIslandScale(float64(next) / 100)
-				}
-			}
-		})
-		if menuItemWithPalette(c, ink, iconSettings, "恢复默认尺寸", "").Clicked() {
-			n.setIslandScale(1)
-		}
-		if menuItemWithPalette(c, ink, iconHome, "恢复默认位置", "").Clicked() {
-			n.resetIslandPosition(time.Now())
-		}
-		if menuItemWithPalette(c, ink, iconX, "关闭灵动岛", "").Clicked() {
-			n.a.setNotchEnabled(false)
-		}
-		ui.Box(c).Height(.5).Background(ink.hairline)
-		ui.Text(c, "右键拖动 · 中键归位").FontSize(11).TextColor(ink.muted)
-		ui.Text(c, "Shift + 右键拖动可保存常驻位置").FontSize(11).TextColor(ink.muted)
-	})
+	n.showIslandSheet(islandSettingsSheet)
 }
 
 func (n *notch) setIslandScale(scale float64) {
 	n.a.settings.NotchScale = scale
-	n.place()
+	if n.win != nil && n.dock.move != nil {
+		n.animateDock() // retarget the current morph at the new sheet height
+	} else {
+		n.place()
+	}
 	if n.win != nil {
 		n.win.Invalidate()
 	}
@@ -259,9 +227,6 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 		z := n.islandZoom()
 		w, _ := n.target()
 		pt := cursorPoint()
-		if n.dock.slot.parent != 0 {
-			n.closeIslandOutputs()
-		}
 		n.dragStart = &islandDrag{button: event.Button, save: event.Mods&ui.Shift != 0, pointer: pt,
 			grabX: (float32(pt.X) - n.screenX - (n.winW-w*z)/2) / z, grabY: (float32(pt.Y) - n.screenY) / z}
 		return true
@@ -315,9 +280,9 @@ func (n *notch) islandDragInput(event ui.InputEvent) bool {
 		z := n.islandZoom()
 		x := int(math.Round(float64(float32(pt.X) - drag.grabX*z)))
 		y := int(math.Round(float64(float32(pt.Y) - drag.grabY*z)))
-		w, h := n.islandWidth(), float32(islandMiniH)
-		if n.open {
-			w, h = islandOpenW, islandOpenH
+		w, h := n.target()
+		if w == 0 {
+			w, h = n.islandWidth(), islandMiniH
 		}
 		drop := event.Kind == ui.InputPointerUp
 		if !drag.save && event.Mods&ui.Shift == 0 && n.previewIslandDock(display, pt, float32(x), float32(y), w*z, h*z, drop) {
@@ -358,6 +323,7 @@ func (n *notch) deskReturnTarget() ui.Rect {
 	now := time.Now()
 	n.returnUntil = now.Add(1100 * time.Millisecond)
 	n.lastInside = n.returnUntil
+	n.sheet = islandNoSheet
 	if n.dock.slot.parent != 0 && !n.open {
 		if !n.detachDockWindow() {
 			return ui.Rect{}
@@ -373,7 +339,7 @@ func (n *notch) deskReturnTarget() ui.Rect {
 	// The rightmost 40-DIP control on the expanded island's transport row.
 	button := ui.Rect{
 		X: (n.winW/z+islandOpenW)/2 - islandPadX - islandTransportInset - islandControl,
-		Y: islandPadTop + islandHeaderH + islandTransportGap,
+		Y: islandControlY,
 		W: islandControl, H: islandControl,
 	}
 	return n.islandScreenRect(button, float32(bounds.X), float32(bounds.Y))

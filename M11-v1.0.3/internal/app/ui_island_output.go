@@ -1,153 +1,206 @@
 package app
 
 import (
+	"fmt"
 	"math"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
 )
 
-const islandOutputCardW = 268
+type islandSheet uint8
 
-func islandOutputPosition(anchor ui.Rect, area mygo.Rectangle, height int) mygo.Point {
-	const gap = 6
-	x := int(math.Round(float64(anchor.X+anchor.W))) - islandOutputCardW
-	x = max(area.X, min(x, area.X+area.Width-islandOutputCardW))
-	y := int(math.Round(float64(anchor.Y+anchor.H))) + gap
-	if y+height > area.Y+area.Height {
-		above := int(math.Round(float64(anchor.Y))) - gap - height
-		if above >= area.Y || anchor.Y-float32(area.Y) > float32(area.Y+area.Height)-anchor.Y-anchor.H {
-			y = above
-		}
+const (
+	islandNoSheet islandSheet = iota
+	islandSettingsSheet
+	islandOutputSheet
+)
+
+func (n *notch) showIslandSheet(sheet islandSheet) {
+	if n.a.quitting || n.sheet == sheet || !n.detachDockWindow() {
+		return
 	}
-	y = max(area.Y, min(y, area.Y+area.Height-height))
-	return mygo.Point{X: x - trayPopupMargin, Y: y - trayPopupMargin}
+	n.sheet = sheet
+	n.wakeAt = time.Time{}
+	n.lastInside = time.Now()
+	if n.win != nil {
+		if n.dock.slot.parent != 0 {
+			n.animateDock()
+		} else {
+			n.placeIsland(n.islandDisplay)
+			n.win.Invalidate()
+		}
+		n.poll()
+	}
 }
 
-func (n *notch) toggleIslandOutputs(button ui.Rect) {
-	if n.outputMenu != nil && !n.settingsMenu {
+func (n *notch) toggleIslandOutputs() {
+	if n.sheet == islandOutputSheet {
 		n.closeIslandOutputs()
 		return
 	}
-	a := n.a
-	if a.tray == nil || a.quitting {
-		return
-	}
-	bounds := n.win.ContentBounds()
-	anchor := n.islandScreenRect(button, float32(bounds.X), float32(bounds.Y))
-	n.showIslandMenu(anchor, false, a.outputs())
-}
-
-func (n *notch) showIslandMenu(anchor ui.Rect, settings bool, outputs []audio.Output) {
-	n.closeIslandOutputs()
-	a := n.a
-	if a.tray == nil || a.quitting {
-		return
-	}
-	display := n.islandDisplay
-	height := 43 + len(outputs)*31
-	if len(outputs) > 0 {
-		height += 9
-	}
-	if settings {
-		height = 227
-	}
-	height = max(1, min(height, 255, display.WorkArea.Height))
-	spot := islandOutputPosition(anchor, display.WorkArea, height)
-	var menu *mygo.Window
-	menu = mygo.NewFlyout(mygo.FlyoutOptions{
-		Tray: a.tray, Hidden: true, Focusable: true,
-		Width: islandOutputCardW + 2*trayPopupMargin, Height: height + 2*trayPopupMargin,
-		Content: ui.View(func(c *ui.Context) { n.islandMenuView(c, settings, outputs) }),
-	})
-	menu.OnClose(func(e *mygo.CloseEvent) {
-		if n.outputMenu == menu {
-			e.PreventDefault()
-			n.closeIslandOutputs()
-		}
-	})
-	n.outputMenu = menu
-	n.settingsMenu = settings
-	done := make(chan struct{})
-	n.outputDone = done
-	showAtOnce(menu.NativeHandle())
-	target := floatSpot{x: spot.X, y: spot.Y, display: display}
-	target.apply(menu)
-	menu.SetAlwaysOnTop(true)
-	menu.Show()
-	target.apply(menu)
-	watchTrayPopup(menu.NativeHandle(), 0, done, func() {
-		mygo.RunOnMain(func() {
-			if n.outputMenu == menu {
-				n.closeIslandOutputs()
-			}
-		})
-	})
+	n.outputDevices = n.a.outputs()
+	n.showIslandSheet(islandOutputSheet)
 }
 
 func (n *notch) closeIslandOutputs() {
-	menu := n.outputMenu
-	if menu == nil {
+	if n.sheet == islandNoSheet {
 		return
 	}
-	n.outputMenu = nil
-	n.settingsMenu = false
-	close(n.outputDone)
-	n.outputDone = nil
-	menu.Hide()
-	menu.Update(menu.Destroy)
+	n.sheet = islandNoSheet
+	n.dock.request = 0
+	n.outputDevices = nil
 	n.lastInside = time.Now()
+	// If opened from the compact floating island, show that capsule before hiding.
+	n.hideAt = n.lastInside.Add(islandMorph)
+	if n.win != nil && !n.a.quitting {
+		if n.dock.slot.parent != 0 {
+			n.animateDock()
+		} else if n.returnMove == nil {
+			n.placeIsland(n.islandDisplay)
+			n.win.Invalidate()
+		}
+	}
 }
 
-func (n *notch) islandOutputView(c *ui.Context, outputs []audio.Output) {
-	n.islandMenuView(c, false, outputs)
+func (n *notch) islandPill(c *ui.Context, label string, w, h float32, selected bool) ui.Element {
+	ink := n.islandInk()
+	e := ui.ButtonBase(c).Size(w, h).Radius(min(h/2, 10)).Center().FocusRing(false).Label(label)
+	alpha := float32(.09)
+	if e.Hovered() {
+		alpha = .17
+	}
+	if selected {
+		alpha = .25
+	}
+	e.Background(ink.text.Alpha(alpha))
+	return e
 }
-
-func (n *notch) islandMenuView(c *ui.Context, settings bool, outputs []audio.Output) {
-	n.a.floatTheme(c)
-	ink := paletteFor(&ui.Theme{Dark: true})
-	c.OnShortcut(0, ui.KeyEscape, n.closeIslandOutputs)
-	ui.Box(c).Fill().Children(func() {
-		ui.ButtonBase(c.Key("dismiss-output")).Fill().FocusRing(false).Label("关闭输出设备菜单").OnClick(n.closeIslandOutputs)
-		bg, edge := ui.Hex(notchEdgeBackground), white.Alpha(.14)
-		ui.Column(c.Key("output-card")).Absolute().Top(trayPopupMargin).Left(trayPopupMargin).Right(trayPopupMargin).Bottom(trayPopupMargin).
-			Radius(20).Background(bg).Border(.5, edge).Shadow(0, trayShadowY, trayShadowBlur, trayShadowSpread, ui.RGBA(0, 0, 0, .3)).
-			TextColor(ink.text).Padding(6).Children(func() {
-			if settings {
-				n.islandAdjustView(c, ink)
-				return
+func (n *notch) islandSheetTitle(c *ui.Context, title, back string) {
+	ui.Row(c).Height(28).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, title).Grow(1).FontSize(15).FontWeight(650)
+		b := n.islandPill(c.Key("back"), back, 57, 27, false)
+		b.Children(func() { ui.Text(c, back).FontSize(12).FontWeight(600) })
+		if b.Clicked() {
+			n.closeIslandOutputs()
+		}
+	})
+}
+func (n *notch) islandSheetRow(c *ui.Context, label string, controls func()) {
+	ui.Row(c).Height(35).Padding(0, 10).Gap(8).Radius(12).Background(n.islandInk().text.Alpha(.06)).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, label).Grow(1).FontSize(12.5)
+		controls()
+	})
+}
+func (n *notch) islandAdjustView(c *ui.Context) {
+	ink := n.islandInk()
+	ui.Column(c).Fill().Padding(16, 20).Gap(8).TextColor(ink.text).Children(func() {
+		n.islandSheetTitle(c, "灵动岛设置", "完成")
+		n.islandSheetRow(c, "岛体缩放", func() {
+			percent := int(math.Round(n.islandScale() * 100))
+			for _, step := range []struct {
+				symbol, label string
+				amount        int
+			}{{"−", "缩小灵动岛", -5}, {"+", "放大灵动岛", 5}} {
+				if step.amount > 0 {
+					ui.Text(c, fmt.Sprintf("%d%%", percent)).Width(44).FontFeatures("tnum").TextAlign(ui.Center).FontSize(12)
+				}
+				next := max(int(islandMinScale*100), min(int(islandMaxScale*100), percent+step.amount))
+				e := n.islandPill(c.Key(step.label), step.label, 26, 24, false).Disabled(next == percent)
+				e.Children(func() { ui.Text(c, step.symbol).FontSize(15) })
+				if e.Clicked() {
+					n.setIslandScale(float64(next) / 100)
+				}
 			}
-			ui.Scroll(c.Key("output-list")).Fill().Children(func() {
-				ui.Column(c).FillWidth().Gap(1).Role(ui.RoleMenu).Label("输出设备").FocusGroup(ui.Vertical).Children(func() {
-					n.islandOutputRow(c.Key("default"), ink, "", "跟随系统默认", true)
-					if len(outputs) > 0 {
-						ui.Box(c).Height(.5).Margin(4, 8).Background(ink.hairline)
+			b := n.islandPill(c.Key("scale-reset"), "恢复默认尺寸", 46, 24, false)
+			b.Children(func() { ui.Text(c, "重置").FontSize(12) })
+			if b.Clicked() {
+				n.setIslandScale(1)
+			}
+		})
+		n.islandSheetRow(c, "悬浮宽度", func() {
+			for i, label := range islandWidths {
+				b := n.islandPill(c.Key(label), label, 55, 24, n.a.settings.NotchWidth == label || n.a.settings.NotchWidth == "" && i == 1)
+				b.Children(func() { ui.Text(c, label).FontSize(12) })
+				if b.Clicked() {
+					n.a.settings.NotchWidth = label
+					n.a.changed()
+				}
+			}
+		})
+		n.islandSheetRow(c, "玻璃外观", func() {
+			for i, label := range []string{"暗色玻璃", "亮色玻璃"} {
+				light := i == 1
+				b := n.islandPill(c.Key(label), label, 72, 24, n.a.settings.NotchLightGlass == light)
+				b.Children(func() { ui.Text(c, label).FontSize(12) })
+				if b.Clicked() {
+					n.a.settings.NotchLightGlass = light
+					n.a.changed()
+				}
+			}
+		})
+		ui.Row(c).Height(48).Gap(8).Children(func() {
+			dockLabel := "停靠任务栏"
+			if n.dock.slot.parent != 0 {
+				dockLabel = "移出任务栏"
+			} else if n.dock.request != 0 {
+				dockLabel = "正在查找空位…"
+			}
+			for i, label := range []string{dockLabel, "恢复默认位置", "关闭灵动岛"} {
+				b := n.islandPill(c.Key(fmt.Sprint(i)), label, 122, 48, false).Disabled(i == 0 && n.dock.request != 0)
+				b.Children(func() { ui.Text(c, label).FontSize(11.5).SingleLine() })
+				if !b.Clicked() {
+					continue
+				}
+				switch i {
+				case 0:
+					if n.dock.slot.parent != 0 {
+						n.returnIsland(c.Now())
+					} else {
+						n.requestIslandDock()
 					}
-					for _, device := range outputs {
-						n.islandOutputRow(c.Key(device.ID), ink, device.ID, device.Name, false)
-					}
-				})
+				case 1:
+					n.resetIslandPosition(c.Now())
+				case 2:
+					n.a.setNotchEnabled(false)
+				}
+			}
+		})
+		hint := "右键拖动定位 · 拖入任务栏停靠 · 中键归位 · Shift 常驻"
+		if n.dock.noGap {
+			hint = "任务栏没有可用空位，可试试右键拖入另一处"
+		}
+		ui.Text(c, hint).FontSize(10.5).TextColor(ink.text.Alpha(.64)).SingleLine()
+	})
+}
+
+func (n *notch) islandOutputView(c *ui.Context) {
+	ink := n.islandInk()
+	ui.Column(c).Fill().Padding(16, 18).Gap(8).TextColor(ink.text).Children(func() {
+		n.islandSheetTitle(c, "音频输出设备", "返回")
+		ui.Scroll(c.Key("output-list")).FillWidth().Grow(1).Children(func() {
+			ui.Column(c).FillWidth().Gap(4).Children(func() {
+				n.islandOutputRow(c.Key("default"), ink, audio.Output{Name: "跟随系统默认"})
+				for _, device := range n.outputDevices {
+					n.islandOutputRow(c.Key(device.ID), ink, device)
+				}
 			})
 		})
 	})
 }
 
-func (n *notch) islandOutputRow(c *ui.Context, ink palette, id, label string, system bool) {
+func (n *notch) islandOutputRow(c *ui.Context, ink palette, device audio.Output) {
 	a := n.a
-	selected := a.settings.OutputDevice == id
-	row := menuItemWithPalette(c, ink, iconVolume, label, "")
-	if system {
-		row.AutoFocus()
-	}
+	selected := a.settings.OutputDevice == device.ID
+	row := menuItemWithPalette(c, ink, iconVolume, device.Name, "")
 	if selected {
 		row.Children(func() { ui.Icon(c, iconCheck).Size(15, 15).Shrink(0).TextColor(ink.text) })
 	}
 	if row.Clicked() {
 		n.closeIslandOutputs()
 		if !selected {
-			a.settings.OutputDevice = id
+			a.settings.OutputDevice = device.ID
 			a.applyOutput()
 			a.changed()
 		}

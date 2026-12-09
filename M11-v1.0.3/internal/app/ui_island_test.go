@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -31,7 +32,9 @@ func TestIslandClickAndSeek(t *testing.T) {
 		t.Fatal("the translated line did not reach the capsule painter")
 	}
 	saveIslandFrame(t, tt, "island-compact")
-	tt.ClickAt(islandWindowW/2, islandMiniH/2)
+	if err := tt.Click("展开迷你播放器"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Advance(islandMorph + 20*time.Millisecond)
 	tt.Frame()
 	if !n.open {
@@ -86,6 +89,7 @@ func TestIslandMarquee(t *testing.T) {
 // Temporary moves leave the saved home alone; Shift saves the destination.
 func TestIslandDirectAdjust(t *testing.T) {
 	a := newTestApp()
+	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
 	a.settings.Notch, a.settings.NotchVirtual = true, true
 	display := mygo.Display{WorkArea: mygo.Rectangle{Width: 1200, Height: 800}}
 	n := &notch{a: a, edge: true, winW: islandWindowW, winH: 260, islandDisplay: display}
@@ -115,8 +119,30 @@ func TestIslandDirectAdjust(t *testing.T) {
 			}
 		}
 	}
-	tt := ui.NewTester(func(c *ui.Context) { n.islandMenuView(c, true, nil) }, 316, 275)
+	n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerDown, Button: 1, Time: now})
+	n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerUp, Button: 1, Time: now})
+	if n.sheet != islandSettingsSheet {
+		t.Fatal("right click did not open in-place settings")
+	}
+	tt := ui.NewTester(n.islandAdjustView, islandSettingsW, islandSettingsH)
 	tt.Frame()
+	if err := tt.Click("亮色玻璃"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(a.settings.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved settings
+	if err = json.Unmarshal(raw, &saved); err != nil || !saved.NotchLightGlass || n.islandInk().dark {
+		t.Fatal("light glass did not apply and persist")
+	}
+	if err = tt.Click("暗色玻璃"); err != nil {
+		t.Fatal(err)
+	}
+	if a.settings.NotchLightGlass || !n.islandInk().dark {
+		t.Fatal("dark glass did not apply")
+	}
 	if err := tt.Click("放大灵动岛"); err != nil {
 		t.Fatal(err)
 	}
@@ -155,30 +181,20 @@ func TestIslandDirectAdjust(t *testing.T) {
 	}
 }
 
+// Selecting the system output returns to the expanded player in the same window.
 func TestIslandOutputMenu(t *testing.T) {
 	a := newTestApp()
 	a.settings.OutputDevice = "second"
-	n := &notch{a: a}
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.pal = paletteFor(c.Theme())
-		n.islandOutputView(c, []audio.Output{{ID: "second", Name: "扬声器"}})
-	}, 316, 135)
+	n := &notch{a: a, edge: true, open: true, winW: islandWindowW, winH: islandWindowH}
+	n.showIslandSheet(islandOutputSheet)
+	n.outputDevices = []audio.Output{{ID: "second", Name: "扬声器"}}
+	tt := ui.NewTester(n.view, islandWindowW, islandWindowH)
 	tt.Frame()
-	for _, label := range []string{"跟随系统默认", "扬声器"} {
-		if rect, ok := tt.Find(label); !ok || rect.W < 200 {
-			t.Fatalf("missing usable row %q: %+v", label, rect)
-		}
-	}
-	saveIslandFrame(t, tt, "output-menu")
 	if err := tt.Click("跟随系统默认"); err != nil {
 		t.Fatal(err)
 	}
-	if a.settings.OutputDevice != "" {
-		t.Fatal("the default row did not restore the system output")
-	}
-	area := mygo.Rectangle{Width: 800, Height: 400}
-	if p := islandOutputPosition(ui.Rect{X: 730, Y: 340, W: 50, H: 46}, area, 90); p.Y+trayPopupMargin+90 >= 340 {
-		t.Fatalf("the menu should open above the button: %+v", p)
+	if a.settings.OutputDevice != "" || n.sheet != islandNoSheet || !n.open {
+		t.Fatal("output selection did not return to the player")
 	}
 }
 

@@ -59,9 +59,16 @@ func (n *notch) islandLyricView(c *ui.Context, tr *netease.Track, singleLine boo
 	}
 	height := float32(32)
 	if singleLine {
-		height = 18
+		height = 16
 	}
-	ui.Box(c).Grow(1).MinWidth(0).Height(height).Draw(func(p *ui.Painter, r ui.Rect) {
+	box := ui.Box(c).MinWidth(0).Height(height).Clip().Effect(islandEdgeFade{left: !singleLine, right: true})
+	if singleLine {
+		box.FillWidth()
+	} else {
+		box.Grow(1)
+	}
+	ink := n.islandInk()
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 {
 			return
 		}
@@ -74,14 +81,11 @@ func (n *notch) islandLyricView(c *ui.Context, tr *netease.Track, singleLine boo
 		}
 		family := a.fontFamily()
 		p.Clip(r, 0, func() {
-			clipped := false
 			if progress < 1 {
-				clipped = state.previous.paint(p, r, family, state.previousPos, -8*progress, 1-progress, singleLine)
+				state.previous.paint(p, r, family, state.previousPos, -8*progress, 1-progress, singleLine, ink.text)
 				p.After(time.Second / 45)
 			}
-			if state.current.paint(p, r, family, now, 8*(1-progress), progress, singleLine) || clipped {
-				islandLyricEdges(p, r)
-			}
+			state.current.paint(p, r, family, now, 8*(1-progress), progress, singleLine, ink.text)
 		})
 		words := state.current.line.Words
 		if moving && len(words) > 0 {
@@ -96,9 +100,9 @@ func (n *notch) islandLyricView(c *ui.Context, tr *netease.Track, singleLine boo
 	})
 }
 
-func (l *islandLyricLine) paint(p *ui.Painter, r ui.Rect, family string, pos time.Duration, dy, alpha float32, singleLine bool) (clipped bool) {
+func (l *islandLyricLine) paint(p *ui.Painter, r ui.Rect, family string, pos time.Duration, dy, alpha float32, singleLine bool, ink ui.Color) {
 	if alpha <= 0 || strings.TrimSpace(l.line.Text) == "" {
-		return false
+		return
 	}
 	if l.original == nil || l.family != family {
 		words := l.line.Words
@@ -115,25 +119,25 @@ func (l *islandLyricLine) paint(p *ui.Painter, r ui.Rect, family string, pos tim
 	row, sung := l.original.sweepTo(lyrics.SungAt(l.line.Words, pos))
 	width := l.original.w
 	shift := islandLyricX(width, r.W, sung)
+	if singleLine {
+		shift = min(0, shift)
+	}
 	y := r.Y + dy + (r.H-l.original.h)/2
 	if !singleLine && l.translation != nil {
 		y = r.Y + dy + (17-l.original.h)/2
 	}
 	at := ui.Point{X: r.X + shift, Y: y}
 	if len(l.line.Words) == 0 {
-		p.TextLayout(l.original.layout, at.X, at.Y, white.Alpha(.91*alpha))
+		p.TextLayout(l.original.layout, at.X, at.Y, ink.Alpha(.91*alpha))
 	} else {
-		paintSweep(p, l.original, at, row, sung, sweepPaint{dim: white.Alpha(.53 * alpha), bright: white.Alpha(.99 * alpha), feather: 1})
+		paintSweep(p, l.original, at, row, sung, sweepPaint{dim: ink.Alpha(.51 * alpha), bright: ink.Alpha(.99 * alpha), feather: 1})
 	}
-	clipped = width > r.W+.5
 	if !singleLine && l.translation != nil {
 		tw, th := l.translation.Size()
 		fraction := min(1, max(0, sung/max(1, width)))
 		tx := islandLyricX(tw, r.W, tw*fraction)
-		p.TextLayout(l.translation, r.X+tx, r.Y+dy+17+(14-th)/2, white.Alpha(.69*alpha))
-		clipped = clipped || tw > r.W+.5
+		p.TextLayout(l.translation, r.X+tx, r.Y+dy+17+(14-th)/2, ink.Alpha(.65*alpha))
 	}
-	return clipped
 }
 
 // Short lines stay centered. For a long line, follow the sung position
@@ -145,9 +149,35 @@ func islandLyricX(textWidth, viewWidth, sung float32) float32 {
 	return -min(textWidth-viewWidth, max(0, sung-viewWidth/2))
 }
 
-func islandLyricEdges(p *ui.Painter, r ui.Rect) {
-	base := ui.Hex(notchEdgeBackground)
-	w := min(7, r.W/4)
-	p.FillGradient(ui.Rect{X: r.X, Y: r.Y, W: w, H: r.H}, ui.LinearGradient{Angle: 90, From: base, To: base.Alpha(0)}, 0)
-	p.FillGradient(ui.Rect{X: r.X + r.W - w, Y: r.Y, W: w, H: r.H}, ui.LinearGradient{Angle: 90, From: base.Alpha(0), To: base}, 0)
+// Draw premultiplied text bands with alpha, not a colored overlay that hides glass.
+type islandEdgeFade struct{ left, right bool }
+
+func (islandEdgeFade) EffectMargin() ui.Point { return ui.Point{} }
+func (f islandEdgeFade) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Point) {
+	scale := p.Scale()
+	draw := func(from, to, alpha float32) {
+		src := ui.Rect{X: inset.X + from*scale, Y: inset.Y, W: (to - from) * scale, H: box.H * scale}
+		dst := ui.Rect{X: box.X + from, Y: box.Y, W: to - from, H: box.H}
+		p.ImageRegion(content, src, dst, ui.ImageOptions{Tint: white.Alpha(alpha)})
+	}
+	edge := min(10, box.W/4)
+	l, r := float32(0), box.W
+	if f.left {
+		l += edge
+	}
+	if f.right {
+		r -= edge
+	}
+	draw(l, r, 1)
+	const bands = 12
+	for i := range bands {
+		from, to := edge*float32(i)/bands, edge*float32(i+1)/bands
+		alpha := easeRange((from+to)/2, 0, edge)
+		if f.left {
+			draw(from, to, alpha)
+		}
+		if f.right {
+			draw(box.W-to, box.W-from, alpha)
+		}
+	}
 }

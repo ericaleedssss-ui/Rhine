@@ -81,6 +81,9 @@ func (n *notch) probeDock(parent uintptr, bar image.Rectangle) {
 				return
 			}
 			n.dock.layout = result
+			if n.dock.request == parent && n.sheet == islandSettingsSheet {
+				n.finishIslandDockRequest()
+			}
 			if n.dock.slot.parent == parent {
 				n.maintainDock()
 			}
@@ -97,8 +100,8 @@ func (n *notch) dockSlot(parent uintptr, bar image.Rectangle, display mygo.Displ
 	z := s.scale()
 	px := func(d float32) int { return int(math.Round(float64(d * z))) }
 	pad := px(3)
-	h := min(px(32), bar.Dy()-2*pad)
-	s.box = islandTaskbarGap(bar, l.occupied, x, px(238), h, h, pad)
+	h := min(px(islandDockH), bar.Dy()-2*pad)
+	s.box = islandTaskbarGap(bar, l.occupied, x, px(316), h, h, pad)
 	if s.box.Empty() {
 		return islandDockSlot{}
 	}
@@ -134,9 +137,7 @@ func (n *notch) previewIslandDock(display mygo.Display, pt mygo.Point, x, y, w, 
 			break
 		}
 		if drop {
-			n.dock.slot = s
-			n.open = false
-			n.animateDock()
+			n.landIslandDock(s)
 		} else {
 			n.dock.preview = s
 			// Keep the center vertically with the mouse-driven edge until drop.
@@ -163,7 +164,7 @@ func (n *notch) previewIslandDock(display mygo.Display, pt mygo.Point, x, y, w, 
 // rectangular input region clips it, not the antialiased silhouette.
 func (n *notch) finishDock() {
 	s := n.dock.slot
-	if n.win == nil || s.parent == 0 || n.open || n.dock.parent != 0 {
+	if n.win == nil || s.parent == 0 || n.open || n.sheet != islandNoSheet || n.dock.parent != 0 {
 		return
 	}
 	hwnd := n.win.NativeHandle()
@@ -191,6 +192,7 @@ func (n *notch) finishDock() {
 		return
 	}
 	n.dock.parent = s.parent
+	n.dock.landed = time.Now()
 	n.positionDockWindow(true)
 	n.clipEdgeTarget()
 	n.win.Invalidate()
@@ -209,6 +211,7 @@ func (n *notch) detachDockWindow() bool {
 	style, _, _ := notchGetExStyle.Call(hwnd, islandGWLStyle)
 	islandSetStyle.Call(hwnd, islandGWLStyle, (style&^islandWSChild)|islandWSPopup)
 	n.dock.parent = 0
+	n.dock.landed = time.Time{}
 	pt, w, h := n.dockWindowPixels()
 	const topmost = ^uintptr(0)
 	floatSetWindowPos.Call(hwnd, topmost, uintptr(pt.x), uintptr(pt.y), w, h, islandDockNoActivate|islandDockFrameChanged)
@@ -271,7 +274,82 @@ func (n *notch) maintainDock() {
 		n.placeDock(fresh)
 		n.win.Invalidate()
 	}
-	if !n.open && n.dock.parent == 0 {
+	if !n.open && n.sheet == islandNoSheet && n.dock.parent == 0 {
 		n.finishDock()
 	}
+}
+
+// The settings action is a one-shot request through the same safety probe as
+// dragging. Neither path makes a new native window or reserves system space.
+func (n *notch) requestIslandDock() {
+	if n.win == nil || !n.edgeAlpha || n.dock.probing {
+		return
+	}
+	d := n.islandDisplay
+	for _, parent := range taskbars() {
+		if monitor, _, _ := floatMonitorFromWindow.Call(parent, 0); int64(monitor) != d.ID {
+			continue
+		}
+		bar := islandVisibleBar(parent, d)
+		if bar.Empty() || !islandSameDPI(n.win.NativeHandle(), parent) {
+			continue
+		}
+		n.dock.request = parent
+		n.dock.noGap = false
+		if l := n.dock.layout; l.parent == parent && l.bar == bar && time.Since(l.at) < islandDockRefresh {
+			n.finishIslandDockRequest()
+		} else {
+			n.probeDock(parent, bar)
+		}
+		return
+	}
+	n.dock.noGap = true
+	n.win.Invalidate()
+}
+
+func (n *notch) finishIslandDockRequest() {
+	parent := n.dock.request
+	n.dock.request = 0
+	d := n.islandDisplay
+	bar := islandVisibleBar(parent, d)
+	if !bar.Empty() && islandSameDPI(n.win.NativeHandle(), parent) {
+		x := int(math.Round(float64(n.screenX+n.winW/2) * d.ScaleFactor))
+		x = max(bar.Min.X, min(x, bar.Max.X-1))
+		var nearest islandDockSlot
+		// Check the current x and then scan outward for a usable text slot.
+		// An available cover-only slot remains a fallback on crowded bars.
+		for dist := 0; dist <= bar.Dx(); dist += 4 {
+			for _, at := range [...]int{x - dist, x + dist} {
+				if at < bar.Min.X || at >= bar.Max.X {
+					continue
+				}
+				s := n.dockSlot(parent, bar, d, at)
+				if s.parent == 0 {
+					continue
+				}
+				if s.box.Dx() > s.box.Dy() {
+					n.landIslandDock(s)
+					return
+				}
+				if nearest.parent == 0 {
+					nearest = s
+				}
+			}
+		}
+		if nearest.parent != 0 {
+			n.landIslandDock(nearest)
+			return
+		}
+	}
+	n.dock.noGap = true
+	n.win.Invalidate()
+}
+
+func (n *notch) landIslandDock(s islandDockSlot) {
+	n.dock.slot = s
+	n.dock.noGap = false
+	n.open = false
+	n.sheet = islandNoSheet
+	n.wakeAt = time.Time{}
+	n.animateDock()
 }

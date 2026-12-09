@@ -38,6 +38,7 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 	mygo.RunOnMain(func() {
 		a := newTestApp()
 		a.settings.Notch, a.settings.NotchVirtual = true, true
+		a.opaqueGlass = true // isolate silhouette coverage from glass tint
 		a.pl.Cue([]netease.Track{{ID: 1, Name: "Rhine Island", Artists: []netease.Artist{{Name: "Native QA"}}}})
 		d := mygo.Screen.PrimaryDisplay()
 		x, y := d.Bounds.X+(d.Bounds.Width-islandWindowW)/2, d.WorkArea.Y
@@ -132,7 +133,7 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 			background.Hide()
 			a.motion = motionFull
 			a.pl.Cue([]netease.Track{{ID: 1, Name: "桌面歌词动画"}})
-			button := ui.Rect{X: 472, Y: 88, W: 40, H: 40}
+			button := ui.Rect{X: (islandWindowW+islandOpenW)/2 - islandPadX - islandTransportInset - islandControl, Y: islandControlY, W: islandControl, H: islandControl}
 			origin := n.win.ContentBounds()
 			n.toggleIslandDeskLyrics(button)
 			f := &a.deskFly
@@ -173,9 +174,9 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 				}
 				flying := f.win.ContentBounds()
 				island := n.win.ContentBounds()
-				left := float32(island.X) + (islandWindowW+islandOpenW*1.25)/2 - 68*1.25
-				top := float32(island.Y) + 88*1.25
-				if dx, dy := float32(flying.X)+f.from.X-left, float32(flying.Y)+f.from.Y-top; dx < -2 || dx > 2 || dy < -2 || dy > 2 || f.from.W != 50 || f.from.H != 50 {
+				left := float32(island.X) + (islandWindowW+islandOpenW*1.25)/2 - float32(islandPadX+islandTransportInset+islandControl)*1.25
+				top := float32(island.Y) + float32(islandControlY)*1.25
+				if dx, dy := float32(flying.X)+f.from.X-left, float32(flying.Y)+f.from.Y-top; dx < -2 || dx > 2 || dy < -2 || dy > 2 || f.from.W != islandControl*1.25 || f.from.H != islandControl*1.25 {
 					finish(fmt.Errorf("the flight missed the moved and scaled button by %v, %v DIPs (bounds %v)", dx, dy, f.from))
 					return
 				}
@@ -187,12 +188,12 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 			point = mygo.Point{X: int(n.screenX + n.winW/2), Y: int(n.screenY + 20)}
 			n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerDown, Button: 1, Time: time.Now()})
 			n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerUp, Button: 1, Time: time.Now()})
-			if n.outputMenu == nil || !n.settingsMenu || n.open {
+			if n.sheet != islandSettingsSheet || n.open {
 				finish(fmt.Errorf("compact context menu failed"))
 				return
 			}
-			n.outputMenu.Close()
-			if n.outputMenu != nil {
+			n.closeIslandOutputs()
+			if n.sheet != islandNoSheet {
 				finish(fmt.Errorf("settings menu did not close"))
 				return
 			}
@@ -201,7 +202,7 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 			n.place()
 			n.win.Invalidate()
 			frame(350*time.Millisecond, func() {
-				if err := sample(475, 25); err != nil {
+				if err := sample(505, 28); err != nil {
 					finish(err)
 					return
 				}
@@ -209,23 +210,23 @@ func TestIslandNativeRoundedEdges(t *testing.T) {
 				n.lastInside = time.Now()
 				n.win.Invalidate()
 				frame(700*time.Millisecond, func() {
-					if err := sample(525, 45); err != nil {
+					if err := sample(550, 38); err != nil {
 						finish(err)
 						return
 					}
 					n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerDown, Button: 1, Time: time.Now()})
 					n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerUp, Button: 1, Time: time.Now()})
-					if n.outputMenu == nil || !n.settingsMenu || !n.open {
+					if n.sheet != islandSettingsSheet || !n.open {
 						finish(fmt.Errorf("expanded context menu failed"))
 						return
 					}
-					n.toggleIslandOutputs(ui.Rect{X: 410, Y: 26, W: 40, H: 40})
-					if n.outputMenu == nil || !n.outputMenu.IsVisible() {
+					n.toggleIslandOutputs()
+					if n.sheet != islandOutputSheet || !n.win.IsVisible() {
 						finish(fmt.Errorf("output menu did not show"))
 						return
 					}
-					n.outputMenu.Close()
-					if n.outputMenu != nil {
+					n.closeIslandOutputs()
+					if n.sheet != islandNoSheet {
 						finish(fmt.Errorf("output menu did not dismiss"))
 						return
 					}

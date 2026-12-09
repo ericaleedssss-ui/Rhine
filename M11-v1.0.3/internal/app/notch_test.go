@@ -28,35 +28,38 @@ func TestNotchWindowsEdgeHover(t *testing.T) {
 		}
 	}
 	edge := mygo.Point{X: 840, Y: 0}
-	for i := range 4 {
-		n.updatePointer(edge, now.Add(time.Duration(i)*30*time.Millisecond))
-		if n.open {
-			t.Fatal("the panel opened before the hover delay")
-		}
+	if _, changed := n.updatePointer(edge, now); !changed || n.wakeAt != now || n.open {
+		t.Fatal("hover should charge immediately without opening")
 	}
-	if _, changed := n.updatePointer(edge, now.Add(120*time.Millisecond)); !changed || !n.open {
+	n.updatePointer(edge, now.Add(islandDwell-time.Millisecond))
+	if n.open {
+		t.Fatal("opened before the delay")
+	}
+	outside := mygo.Point{X: 300, Y: 500}
+	n.updatePointer(outside, now.Add(islandDwell))
+	if n.open || !n.wakeAt.IsZero() {
+		t.Fatal("leaving early did not cancel")
+	}
+	now = now.Add(2 * time.Second)
+	n.updatePointer(edge, now)
+	if _, changed := n.updatePointer(edge, now.Add(islandDwell)); !changed || !n.open {
 		t.Fatal("hovering at the center did not open the panel")
 	}
-	if inside, _ := n.updatePointer(mygo.Point{X: 840, Y: 20}, now.Add(350*time.Millisecond)); !inside {
+	if inside, _ := n.updatePointer(mygo.Point{X: 840, Y: 20}, now.Add(time.Second)); !inside {
 		t.Fatal("a top taskbar broke the path into the panel")
 	}
-	n.updatePointer(mygo.Point{X: 900, Y: 160}, now.Add(430*time.Millisecond))
-	outside := mygo.Point{X: 300, Y: 500}
 	n.scrub.held = true
-	n.updatePointer(outside, now.Add(time.Second))
+	n.updatePointer(outside, now.Add(1200*time.Millisecond))
 	if !n.open {
 		t.Fatal("dragging the progress bar closed the panel")
 	}
 	n.scrub.held = false
-	n.updatePointer(outside, now.Add(1200*time.Millisecond))
+	n.updatePointer(outside, now.Add(1300*time.Millisecond))
 	if !n.open {
 		t.Fatal("the panel closed before the pointer leave delay")
 	}
-	if _, changed := n.updatePointer(outside, now.Add(1450*time.Millisecond)); !changed || n.open {
+	if _, changed := n.updatePointer(outside, now.Add(1650*time.Millisecond)); !changed || n.open {
 		t.Fatal("the panel stayed open after the pointer left")
-	}
-	if w, h := n.target(); w != 0 || h != 0 {
-		t.Fatalf("the panel stayed visible with pinning disabled: %v × %v", w, h)
 	}
 }
 

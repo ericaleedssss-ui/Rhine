@@ -11,3 +11,5 @@ func (n *notch) finishDock()            {}
 func (n *notch) detachDockWindow() bool { return true }
 func (n *notch) maintainDock()          {}
 func (n *notch) moveDockWindow() bool   { return false }
+
+func (n *notch) requestIslandDock() {}

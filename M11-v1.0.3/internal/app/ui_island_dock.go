@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo"
 )
 
-const islandDockDuration = 210 * time.Millisecond
+const islandDockDuration = 340 * time.Millisecond
 
 type islandDockSlot struct {
 	parent   uintptr
@@ -24,12 +24,15 @@ type islandDockLayout struct {
 }
 
 type islandDockState struct {
-	layout        islandDockLayout
-	probing       bool
-	preview, slot islandDockSlot
-	parent        uintptr
-	hidden        bool
-	move          *islandDockMove
+	layout                islandDockLayout
+	probing               bool
+	preview, slot, visual islandDockSlot
+	landed                time.Time
+	request               uintptr
+	noGap                 bool
+	parent                uintptr
+	hidden                bool
+	move                  *islandDockMove
 }
 
 type islandDockMove struct {
@@ -80,7 +83,7 @@ func (n *notch) compactDock() islandDockSlot {
 	if s := n.dock.preview; s.parent != 0 {
 		return s
 	}
-	if !n.open {
+	if !n.open && n.sheet == islandNoSheet {
 		return n.dock.slot
 	}
 	return islandDockSlot{}
@@ -90,14 +93,15 @@ func (n *notch) dockCoordinates(s islandDockSlot) (x, y float32) {
 	z := s.scale()
 	center := float32(s.box.Min.X+s.box.Dx()/2) / z
 	y = float32(s.box.Min.Y) / z
-	if n.open && n.dock.preview.parent == 0 {
+	if (n.open || n.sheet != islandNoSheet) && n.dock.preview.parent == 0 {
 		area := s.display.WorkArea
-		w, h := islandOpenW*n.islandZoom(), islandOpenH*n.islandZoom()
+		w, h := n.target()
+		w, h = w*n.islandZoom(), h*n.islandZoom()
 		center = min(float32(area.X+area.Width)-w/2, max(float32(area.X)+w/2, center))
 		if s.bar.Min.Y >= int(math.Round(float64(float32(area.Y+area.Height)*z)))-2 {
-			y = float32(area.Y+area.Height) - h
+			y = float32(area.Y+area.Height-islandGap) - h
 		} else {
-			y = float32(area.Y)
+			y = float32(area.Y + islandGap)
 		}
 	}
 	return center - n.winW/2, y
@@ -136,7 +140,7 @@ func (n *notch) scheduleDockFrame(m *islandDockMove) {
 				return
 			}
 			n.dock.move = nil
-			if !n.open {
+			if !n.open && n.sheet == islandNoSheet {
 				n.finishDock()
 			} else {
 				n.lastInside = time.Now()
@@ -147,10 +151,11 @@ func (n *notch) scheduleDockFrame(m *islandDockMove) {
 }
 
 func (n *notch) openDock() {
-	if n.open || n.dock.slot.parent == 0 || n.dock.hidden || !n.detachDockWindow() {
+	if n.open || n.sheet != islandNoSheet || n.dock.slot.parent == 0 || n.dock.hidden || !n.detachDockWindow() {
 		return
 	}
 	n.open = true
+	n.wakeAt = time.Time{}
 	n.lastInside = time.Now()
 	n.animateDock()
 }
@@ -161,5 +166,6 @@ func (n *notch) clearDock() bool {
 	}
 	n.dock.slot, n.dock.preview, n.dock.move = islandDockSlot{}, islandDockSlot{}, nil
 	n.dock.hidden = false
+	n.dock.landed = time.Time{}
 	return true
 }

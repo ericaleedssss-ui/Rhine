@@ -24,7 +24,8 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 	mygo.RunOnMain(func() {
 		a := newTestApp()
 		a.settings.Notch, a.settings.NotchVirtual = true, true
-		a.settings.NotchScale = 1.2
+		a.settings.NotchScale = 1.4
+		a.opaqueGlass = true // keep captured edge pixels independent of the wallpaper
 		a.pl.Cue([]netease.Track{{ID: 1, Name: "Rhine Taskbar Dock", Artists: []netease.Artist{{Name: "Native QA"}}}})
 		original := cursorPoint
 		point := mygo.Point{}
@@ -98,7 +99,7 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 					return
 				}
 				s = n.dock.slot
-				frame(360*time.Millisecond, func() {
+				frame(440*time.Millisecond, func() {
 					hwnd := n.win.NativeHandle()
 					dp := n.dock.parent
 					if p, _, _ := islandGetParent.Call(hwnd); p != parent || dp != parent || !n.win.IsVisible() {
@@ -152,12 +153,12 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 						// Probe both edges that used to be cropped, just inside the
 						// silhouette and away from the text and transport controls.
 						spots := []image.Point{
-							{X: px((n.winW+width)/2) - 2, Y: px(height / 2)},
-							{X: px(n.winW / 2), Y: px(height) - 2},
+							{X: px((n.winW+width)/2) - px(5), Y: px(height / 2)},
+							{X: px(n.winW / 2), Y: px(height) - px(4)},
 						}
 						for _, at := range spots {
 							r, g, b, a := img.At(at.X, at.Y).RGBA()
-							if a == 0 || r>>8 < 8 || r>>8 > 55 || g>>8 > 65 || b>>8 > 80 {
+							if a == 0 || r>>8 < 10 || r>>8 > 65 || g>>8 > 70 || b>>8 > 80 {
 								return fmt.Errorf("%s: missing panel at %v (RGBA %d,%d,%d,%d)", label, at, r>>8, g>>8, b>>8, a>>8)
 							}
 						}
@@ -183,11 +184,21 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 							finish(nil)
 							return
 						}
-						n.openDock()
-						if m := n.dock.move; m != nil {
+						if i == 0 {
+							point = mygo.Point{X: int(float32(s.box.Min.X+s.box.Dx()/2) / s.scale()), Y: int(float32(s.box.Min.Y+s.box.Dy()/2) / s.scale())}
+							n.wakeAt = time.Now().Add(-islandDwell)
+							n.poll()
+						} else {
+							n.openDock()
+						}
+						if m := n.dock.move; m != nil && i != 0 {
 							point = mygo.Point{X: int(m.toX + n.winW/2), Y: int(m.toY + 30)}
 						}
-						frame(330*time.Millisecond, func() {
+						pause := 440 * time.Millisecond
+						if i == 0 {
+							pause = 860 * time.Millisecond
+						}
+						frame(pause, func() {
 							if p, _, _ := islandGetParent.Call(hwnd); p != 0 || !n.open || n.dock.slot.parent != parent {
 								finish(fmt.Errorf("opening docked capsule did not detach its panel: parent %x, open %v, slot %x", p, n.open, n.dock.slot.parent))
 								return
@@ -201,7 +212,7 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 							// Skip the hover grace period but use the real close path.
 							n.lastInside = time.Now().Add(-time.Second)
 							n.poll()
-							frame(330*time.Millisecond, func() {
+							frame(440*time.Millisecond, func() {
 								if p, _, _ := islandGetParent.Call(hwnd); p != parent || n.open {
 									finish(fmt.Errorf("collapsed panel did not return to the taskbar"))
 									return
@@ -210,7 +221,27 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 							})
 						})
 					}
-					cycle(0)
+					// Open the in-place sheet from the actual child at maximum scale.
+					n.beginIslandAdjust()
+					frame(460*time.Millisecond, func() {
+						if p, _, _ := islandGetParent.Call(hwnd); p != 0 || n.sheet != islandSettingsSheet {
+							finish(fmt.Errorf("settings did not detach into the same HWND"))
+							return
+						}
+						z := n.islandZoom()
+						if err := sample("settings at 140%", islandSettingsW*z, islandSettingsH*z); err != nil {
+							finish(err)
+							return
+						}
+						n.closeIslandOutputs()
+						frame(460*time.Millisecond, func() {
+							if p, _, _ := islandGetParent.Call(hwnd); p != parent {
+								finish(fmt.Errorf("settings did not return to taskbar"))
+								return
+							}
+							cycle(0)
+						})
+					})
 				})
 			})
 		}()
