@@ -141,7 +141,7 @@ func (n *notch) islandProgress(c *ui.Context, ink palette, enabled bool) ui.Elem
 		y := r.Y + r.H/2
 		// Spacious 5-line musical stave strictly within the progress strip.
 		for i := -2; i <= 2; i++ {
-			yy := y + float32(i)*5.2
+			yy := y + float32(i)*(r.H-2)/4
 			p.Line(r.X, yy, r.X+r.W, yy, .65, ink.text.Alpha(.16))
 		}
 		var phase float64

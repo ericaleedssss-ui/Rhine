@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/lyrics"
@@ -339,5 +340,148 @@ func TestIslandCinemaPinOpen(t *testing.T) {
 	n.updateIslandPointer(outside, n.lastInside.Add(time.Second))
 	if n.open {
 		t.Fatal("unlocking did not restore automatic collapse")
+	}
+}
+
+// Both lyric modes fit between the identity row and the unchanged transport.
+func TestIslandCinemaLyricSlots(t *testing.T) {
+	if cinemaStageY != 40 || cinemaStageH != 114 || cinemaPadX+cinemaLyricInset != 176 || cinemaStageW != 350 {
+		t.Fatalf("stage is %d,%d %dx%d", cinemaPadX+cinemaLyricInset, cinemaStageY, cinemaStageW, cinemaStageH)
+	}
+	both, original := cinemaSlots(true), cinemaSlots(false)
+	check := func(mode string, slots []cinemaLyricSlot, tops, gaps []float32) {
+		t.Helper()
+		for i, s := range slots {
+			if s.top != tops[i] || s.height <= 0 || s.top+s.height > cinemaStageH {
+				t.Fatalf("%s slot %d is out of layout: %+v", mode, i, s)
+			}
+			if i > 0 && s.top-(slots[i-1].top+slots[i-1].height) < gaps[i-1] {
+				t.Fatalf("%s slot %d crowds its predecessor: %+v", mode, i, slots)
+			}
+		}
+	}
+	check("bilingual", []cinemaLyricSlot{both.prev, both.sung, both.translation, both.next}, []float32{5, 32, 60, 90}, []float32{11, 5, 10})
+	check("original-only", []cinemaLyricSlot{original.prev, original.sung, original.next}, []float32{14, 46, 85}, []float32{15, 15})
+}
+
+// The pan reads at the head, glides monotonically and comes to a soft tail rest.
+func TestIslandCinemaComfortPan(t *testing.T) {
+	last := float32(0)
+	for i := 0; i <= 1000; i++ {
+		p := float64(i) / 1000
+		x := comfortPan(p)
+		if x < last || x > 1 || p <= .16 && x != 0 || p >= .84 && x != 1 {
+			t.Fatalf("invalid pan at %.3f: %f (previous %f)", p, x, last)
+		}
+		last = x
+	}
+	if mid := comfortPan(.50); abs32(mid-.5) > .001 || comfortPan(.161) > .001 || comfortPan(.839) < .999 {
+		t.Fatalf("glide must center between flat joins; midpoint %f", mid)
+	}
+	if d := cinemaLineDuration(12*time.Second, 0, 0); d != 5*time.Second {
+		t.Fatalf("unknown last-line duration = %v", d)
+	}
+	if d := cinemaLineDuration(12*time.Second, 0, 15*time.Second); d != 3*time.Second {
+		t.Fatalf("last line did not use track end: %v", d)
+	}
+}
+
+// There is no dim strip on the end that is completely in view.
+func TestIslandCinemaDynamicFeather(t *testing.T) {
+	for _, v := range []struct{ scroll, left, right float32 }{{0, 0, 28}, {10, 14, 28}, {50, 28, 14}, {60, 28, 0}} {
+		l, r := cinemaFeather(60, v.scroll)
+		if l != v.left || r != v.right {
+			t.Fatalf("scroll %f: widths (%f,%f), want (%f,%f)", v.scroll, l, r, v.left, v.right)
+		}
+	}
+	// Compile both GPU paths even when native frames are not enabled.
+	cinemaGlyphShader()
+	cinemaEntryShader()
+}
+
+// Long LRC lines used to stay glued to the left until the next timestamp.
+// Both formats now move with the audio clock; the translation follows the
+// same eased fraction instead of following the highlighted word edges.
+func TestIslandCinemaLyricPanBothFormats(t *testing.T) {
+	const lineDur = 6 * time.Second
+	for _, timed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("word-timed_%t", timed), func(t *testing.T) {
+			a := newTestApp()
+			a.pl.Cue([]netease.Track{{ID: 8, Duration: 30_000}})
+			first, second := strings.Repeat("天际线", 10), strings.Repeat("夜风", 14)
+			line := lyrics.Line{Text: first + second, Translation: strings.Repeat("Distant lights under the evening sky ", 6), Timed: timed}
+			if timed {
+				line.Words = []lyrics.Word{{Text: first, Start: 0, End: time.Second}, {Text: second, Start: 4 * time.Second, End: lineDur}}
+			}
+			a.pl.SetLyrics([]lyrics.Line{line, {At: lineDur, Text: "Last line"}})
+			out := audio.NewPlayer(&silence{})
+			defer out.Close()
+			// Run the real view, stepping both clocks without an output device.
+			a.pl.Attach(out)
+			n := &notch{a: a}
+			tt := ui.NewTester(func(c *ui.Context) { n.islandCinemaLyricView(c, "", "", n.islandInk(), true) }, cinemaStageW, cinemaStageH)
+			state := &n.island.cinemaLyrics
+			ow := state.current.original.w - cinemaTextW
+			tw, _ := state.current.translation.Size()
+			tw -= cinemaTextW
+			if min(ow, tw) < 40 {
+				t.Fatalf("fixture does not overflow: original %f translation %f", ow, tw)
+			}
+			last := float32(0)
+			for i := 1; i <= 355; i++ {
+				pos := time.Duration(i) * time.Second / 60
+				out.Seek(pos)
+				tt.Advance(time.Second / 60)
+				tt.Frame()
+				x, sub := state.pan.currScrollX, state.pan.transScrollX
+				if x+.1 < last || abs32(x/ow-sub/tw) > .004 {
+					t.Fatalf("at %s: unstable or mismatched pan: original %f/%f translation %f/%f (previous %f)", pos, x, ow, sub, tw, last)
+				}
+				if i == 45 && x != 0 || i == 180 && (x < ow*.32 || x > ow*.52) || i == 355 && x != ow {
+					t.Fatalf("at %s: pan %f out of expected phase (overflow %f)", pos, x, ow)
+				}
+				last = x
+			}
+			a.pl.TogglePlay()
+			tt.Frame()
+			if tt.FramePending() {
+				t.Fatal("paused long lines must not request paint frames")
+			}
+		})
+	}
+}
+
+// A short line wakes the painter only for the entrance, not while it sits
+// still. Power Saver and Motion Off must skip even that animation.
+func TestIslandCinemaLineEntranceRespectsMotion(t *testing.T) {
+	for _, v := range []struct {
+		name            string
+		motion          int
+		saver, animated bool
+	}{{"full", motionFull, false, true}, {"off", motionOff, false, false}, {"power-saver", motionFull, true, false}} {
+		t.Run(v.name, func(t *testing.T) {
+			a := newTestApp()
+			a.motion, a.settings.PowerSaver = v.motion, v.saver
+			a.pl.Cue([]netease.Track{{ID: 8, Duration: 30_000}})
+			a.pl.SetLyrics([]lyrics.Line{{Text: "First line"}, {At: time.Second, Text: "Second line", Translation: "第二句"}})
+			out := audio.NewPlayer(&silence{})
+			defer out.Close()
+			a.pl.Attach(out)
+			n := &notch{a: a}
+			tt := ui.NewTester(func(c *ui.Context) { n.islandCinemaLyricView(c, "", "", n.islandInk(), true) }, cinemaStageW, cinemaStageH)
+			if tt.FramePending() {
+				t.Fatal("short steady line asked for animation frames")
+			}
+			out.Seek(time.Second + 30*time.Millisecond)
+			tt.Advance(20 * time.Millisecond)
+			tt.Frame()
+			if n.island.cinemaLyrics.current.line.At != time.Second || tt.FramePending() != v.animated {
+				t.Fatalf("line change should animate=%v", v.animated)
+			}
+			tt.Advance(cinemaEntryTime + cinemaSubDelay + time.Second/60)
+			if tt.FramePending() {
+				t.Fatal("settled entrance kept drawing")
+			}
+		})
 	}
 }

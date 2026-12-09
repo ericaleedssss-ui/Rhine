@@ -26,6 +26,8 @@ type cinemaToolState struct {
 }
 
 const (
+	cinemaToolsY   = 12 // link and lock keep their pre-lyric-stage coordinates
+	cinemaToolsH   = 34
 	cinemaToolSize = 32
 	cinemaToolGap  = 6
 	cinemaToolsW   = 2*cinemaToolSize + cinemaToolGap
@@ -35,7 +37,7 @@ func (n *notch) cinemaActions(c *ui.Context, tr *netease.Track, ink palette, ena
 	s := &n.island.tools
 	// Anchor both tools to the right edge so moving comments to the transport
 	// row doesn't shift the copy link or the trailing control.
-	ui.Row(c).Absolute().Right(cinemaPadX).Top(cinemaPadTop).Size(cinemaToolsW, cinemaTopH).
+	ui.Row(c).Absolute().Right(cinemaPadX).Top(cinemaToolsY).Size(cinemaToolsW, cinemaToolsH).
 		Gap(cinemaToolGap).AlignItems(ui.Center).Children(func() {
 		link := songLinkAction(tr, func(err error) {
 			if err != nil {
@@ -147,7 +149,7 @@ func (n *notch) cinemaStage(c *ui.Context, tr *netease.Track, title, artist stri
 				if hot && tr != nil {
 					n.cinemaHotCard(k, tr, ink, enabled && current)
 				} else if !hot {
-					n.islandCinemaLyricView(k, title, artist, ink)
+					n.islandCinemaLyricView(k, title, artist, ink, current)
 				}
 			})
 		}

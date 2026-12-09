@@ -15,11 +15,11 @@ import (
 
 const (
 	cinemaPadX         = 18
-	cinemaPadTop       = 12
+	cinemaPadTop       = 10
 	cinemaPadBottom    = 11
-	cinemaTopH         = 34
-	cinemaLyricInset   = 174
-	cinemaStaveH       = 26
+	cinemaTopH         = 30
+	cinemaLyricInset   = 158
+	cinemaStaveH       = 21 // keep the seven buttons fixed; give five DIPs back to the lyric stage
 	cinemaStaveY       = islandControlY - 2 - cinemaStaveH
 	cinemaControlPitch = 76
 	islandControlY     = islandOpenH - cinemaPadBottom - islandControl
@@ -151,7 +151,7 @@ func composeIslandPanoramaMode(img image.Image, dark, clear bool) *image.RGBA {
 	var mask, tone [cinemaRasterW]float32
 	for x := range cinemaRasterW {
 		u := float32(x) / (cinemaRasterW - 1)
-		mask[x] = islandDockSmooth((u - .30) / .27)
+		mask[x] = islandDockSmooth((u - .24) / .16)
 		if dark {
 			tone[x] = lerp(.76, .84, clamp01((u-.56)/.44))
 		} else {
@@ -263,7 +263,7 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui
 		if ink.dark {
 			shade = ui.Hex("#101217").Alpha(.64)
 		}
-		ui.Box(c.Key("cinema-clear-tools")).Absolute().Right(cinemaPadX-3).Top(cinemaPadTop).Size(cinemaToolsW+6, cinemaTopH).Radius(14).Background(shade).PassThrough()
+		ui.Box(c.Key("cinema-clear-tools")).Absolute().Right(cinemaPadX-3).Top(cinemaToolsY).Size(cinemaToolsW+6, cinemaToolsH).Radius(14).Background(shade).PassThrough()
 		ui.Box(c.Key("cinema-clear-words")).Absolute().Left(cinemaPadX+cinemaLyricInset-5).Top(cinemaStageY).Size(cinemaStageW+10, cinemaStageH).Radius(14).Background(shade).PassThrough()
 		ui.Box(c.Key("cinema-clear-transport")).Absolute().Left(cinemaPadX-5).Top(cinemaStaveY).Size(islandOpenW-2*cinemaPadX+10, islandOpenH-cinemaStaveY-7).Radius(16).Background(shade).PassThrough()
 	}
