@@ -85,6 +85,8 @@ type settings struct {
 	// NotchVirtual keeps a notch of the app's own showing at the top of a
 	// display without one; else it shows only while the pointer asks.
 	NotchVirtual    bool            `json:"notchVirtual"`
+	NotchPinOpen    bool            `json:"notchPinOpen,omitempty"`
+	NotchGlassMode  string          `json:"notchGlassMode,omitempty"`
 	NotchLightGlass bool            `json:"notchLightGlass,omitempty"`
 	NotchWidth      string          `json:"notchWidth,omitempty"`
 	NotchScale      float64         `json:"notchScale,omitempty"`

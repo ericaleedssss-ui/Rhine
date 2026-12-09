@@ -37,11 +37,11 @@ func (n *notch) paintIslandPlay(p *ui.Painter, r ui.Rect, playing, hovered bool)
 	p.FillPath(&path, white)
 }
 
-// paintIslandSpeaker draws a balanced 20x20 speaker icon optically centered
-// inside its circular glass orb (fixing left-heavy standard icons).
+// paintIslandSpeaker uses the prototype cone and two waves, centered on
+// their ink silhouette rather than the original 24-unit viewbox.
 func paintIslandSpeaker(p *ui.Painter, r ui.Rect, col ui.Color) {
 	u := min(r.W, r.H) / 24
-	ox := r.X + (r.W-24*u)/2
+	ox := r.X + r.W/2 - 12.45*u
 	oy := r.Y + (r.H-24*u)/2
 	px := func(x float32) float32 { return ox + x*u }
 	py := func(y float32) float32 { return oy + y*u }
@@ -53,12 +53,12 @@ func paintIslandSpeaker(p *ui.Painter, r ui.Rect, col ui.Color) {
 		LineTo(px(7.9), py(14.8)).
 		LineTo(px(12.2), py(18.2)).
 		Close()
-	p.StrokePath(&cone, 1.75*u, col)
+	p.StrokePath(&cone, 1.85*u, col)
 	var inner, outer ui.Path
 	inner.MoveTo(px(15.6), py(9.0)).CubeTo(px(17.4), py(10.7), px(17.4), py(13.3), px(15.6), py(15.0))
 	outer.MoveTo(px(18.2), py(6.6)).CubeTo(px(21.1), py(9.6), px(21.1), py(14.4), px(18.2), py(17.4))
-	p.StrokePath(&inner, 1.75*u, col)
-	p.StrokePath(&outer, 1.75*u, col.Alpha(.72))
+	p.StrokePath(&inner, 1.85*u, col)
+	p.StrokePath(&outer, 1.85*u, col.Mix(ui.Transparent, .28))
 }
 
 func (n *notch) islandStavePulse(c *ui.Context, ink palette, w, h float32) {

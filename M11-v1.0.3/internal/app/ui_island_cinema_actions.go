@@ -17,7 +17,10 @@ const (
 	cinemaStageH = cinemaStaveY - cinemaStageY
 )
 
+const cinemaCopyFeedback = 1100 * time.Millisecond
+
 type cinemaToolState struct {
+	copiedUntil  time.Time
 	comments     bool
 	commentIndex int
 }
@@ -50,20 +53,27 @@ func (n *notch) cinemaActions(c *ui.Context, tr *netease.Track, ink palette, ena
 		link := songLinkAction(tr, func(err error) {
 			if err != nil {
 				c.Announce("复制链接失败")
+				s.copiedUntil = time.Time{}
 			} else {
+				s.copiedUntil = c.Now().Add(cinemaCopyFeedback)
 				c.Announce("已复制链接")
 			}
 		})
 		canCopy := enabled && tr != nil
 		copyButton, col := action("copy-link", link.label, canCopy, false)
-		copyButton.Children(func() { ui.Icon(c, link.icon).Size(17, 17).TextColor(col) })
 		if canCopy && copyButton.Clicked() {
 			link.do()
 		}
+		if remaining := s.copiedUntil.Sub(c.Now()); canCopy && remaining > 0 {
+			c.After(remaining)
+			col = islandAccent
+		}
+		col = copyButton.AnimateColor("copy-ink", col, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut})
+		copyButton.Children(func() { ui.Icon(c, link.icon).Size(17, 17).TextColor(col) })
 
 		output, col := action("output", "输出设备", enabled, false)
 		output.Children(func() {
-			ui.Box(c).Size(20, 20).Draw(func(p *ui.Painter, r ui.Rect) { paintIslandSpeaker(p, r, col) })
+			ui.Box(c).Size(22, 22).Draw(func(p *ui.Painter, r ui.Rect) { paintIslandSpeaker(p, r, col) })
 		})
 		if output.Clicked() {
 			n.toggleIslandOutputs()

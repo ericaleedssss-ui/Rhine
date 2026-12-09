@@ -19,8 +19,8 @@ const (
 	islandMiniW, islandMiniH, islandMiniR = 404, 44, 22
 	islandDockH                           = 38
 	islandOpenW, islandOpenH, islandOpenR = 544, 226, 28
-	islandSettingsW, islandSettingsH      = 424, 268
-	islandOutputW, islandOutputH          = 344, 212
+	islandSettingsW, islandSettingsH      = islandOpenW, islandOpenH
+	islandOutputW, islandOutputH          = islandOpenW, islandOpenH
 	islandMorph                           = 290 * time.Millisecond
 	islandDockCollapseMorph               = 230 * time.Millisecond
 	islandDwell                           = 850 * time.Millisecond
@@ -47,11 +47,7 @@ func (n *notch) islandRadius(h float32) float32 {
 	switch {
 	case n.compactDock().parent != 0:
 		return h / 2
-	case n.sheet == islandSettingsSheet:
-		return 28
-	case n.sheet == islandOutputSheet:
-		return 26
-	case n.open:
+	case n.sheet != islandNoSheet || n.open:
 		return islandOpenR
 	default:
 		return islandMiniR
@@ -262,7 +258,7 @@ func (n *notch) islandView(c *ui.Context) {
 					}
 					alpha := x.AnimateTo("alpha", b2f(current), timing)
 					if key == "full" {
-						cinemaSolid = current && alpha == 1 && w == islandOpenW && h == islandOpenH && radius == islandOpenR
+						cinemaSolid = !n.islandGlassTransmits(clear) && current && alpha == 1 && w == islandOpenW && h == islandOpenH && radius == islandOpenR
 					}
 					if alpha < .002 {
 						x.PassThrough().Opacity(0)

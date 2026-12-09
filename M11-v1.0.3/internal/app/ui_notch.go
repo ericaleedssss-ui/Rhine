@@ -34,6 +34,7 @@ type notch struct {
 	dock               islandDockState
 	sheet              islandSheet
 	outputDevices      []audio.Output
+	opticsDirty        string
 	wakeAt             time.Time
 	dockBackdrop       islandBackdrop
 	openBackdrop       islandBackdrop
@@ -123,6 +124,9 @@ func newNotch(a *app) *notch {
 
 func (n *notch) createWindow() {
 	a := n.a
+	if n.edge && a.settings.Notch && a.settings.NotchPinOpen && !n.hello {
+		n.open = true
+	}
 	n.place()
 	background := ""
 	if n.edge {
@@ -181,7 +185,7 @@ func (n *notch) createWindow() {
 	raiseAboveMenuBar(n.win.NativeHandle())
 	n.ignorePointer(true)
 	n.passing = true
-	if a.settings.Notch && (!n.edge || n.islandPinned()) {
+	if a.settings.Notch && (!n.edge || n.open || n.islandPinned()) {
 		n.clipEdgeTarget()
 		n.win.ShowInactive()
 		if n.edge {
@@ -382,13 +386,7 @@ func (n *notch) target() (w, h float32) {
 		return w / z, h / z
 	}
 	if n.edge {
-		switch n.sheet {
-		case islandSettingsSheet:
-			return islandSettingsW, islandSettingsH
-		case islandOutputSheet:
-			return islandOutputW, islandOutputH
-		}
-		if n.open {
+		if n.sheet != islandNoSheet || n.open {
 			return islandOpenW, islandOpenH
 		}
 		if n.islandPinned() || n.dragStart != nil || !n.wakeAt.IsZero() || !n.hideAt.IsZero() {

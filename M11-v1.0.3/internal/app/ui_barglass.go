@@ -29,6 +29,7 @@ type barGlass struct {
 	opaque      bool
 	dark        bool
 	island      bool
+	clearMode   bool // untinted island glass, not the player's contrast mask
 	surface     bool // rounded navigation controls and player popovers
 	moving      bool // use a tint while the sidebar is changing the player's layout
 	clear, bend float32
@@ -39,7 +40,11 @@ func (a *app) liquidGlass() barGlass {
 }
 
 func (a *app) glassClearValue(write bool) *float64 {
-	if a.pal.dark {
+	return a.glassClearFor(a.pal.dark, write)
+}
+
+func (a *app) glassClearFor(dark, write bool) *float64 {
+	if dark {
 		if write && a.settings.GlassClearDark == nil {
 			clear := a.settings.GlassClear
 			a.settings.GlassClearDark = &clear
@@ -256,11 +261,19 @@ func (g barGlass) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 			surfaceInk, rimFloor = .18, .85
 		}
 	}
+	spread, rim := float32(barGlassSpread), float32(barGlassRim)
+	if g.clearMode {
+		tone = [4]float32{0, 1, 1, 1.04}
+		ink[3] = .02
+		blur = 1.6 * (1 - g.clear) * (1 - g.clear)
+		surfaceInk, rimFloor = .14*(1-g.clear), .42
+		spread, rim = .065, rim*(1+.35*g.bend)
+	}
 	barGlassShader().Draw(p, box, shader.Options{Radius: radii[0], BackdropBlur: blur, Uniforms: map[string]any{
 		"Corner": radii[0], "Surface": surface,
 		"SurfaceInk": surfaceInk, "RimFloor": rimFloor,
-		"Bend": bend, "Bezel": 0.33 + 0.66*g.bend, "Spread": barGlassSpread,
-		"Rim": barGlassRim, "RimWide": barGlassRimWide, "Tone": tone[:], "Ink": ink[:],
+		"Bend": bend, "Bezel": 0.33 + 0.66*g.bend, "Spread": spread,
+		"Rim": rim, "RimWide": barGlassRimWide, "Tone": tone[:], "Ink": ink[:],
 	}})
 }
 

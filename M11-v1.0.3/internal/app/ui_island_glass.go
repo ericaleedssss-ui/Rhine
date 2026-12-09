@@ -8,17 +8,37 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func (s *settings) islandGlassMode() string {
+	switch s.NotchGlassMode {
+	case "dark", "light", "clear":
+		return s.NotchGlassMode
+	}
+	if s.NotchLightGlass {
+		return "light"
+	}
+	return "dark"
+}
+
 func (n *notch) islandInk() palette {
-	return paletteFor(&ui.Theme{Dark: !n.a.settings.NotchLightGlass})
+	mode := n.a.settings.islandGlassMode()
+	dark := mode != "light"
+	if mode == "clear" {
+		dark = n.a.pal.dark // system appearance is the fallback without a trustworthy backdrop sample
+	}
+	return paletteFor(&ui.Theme{Dark: dark})
+}
+
+func (n *notch) islandClearMode() bool {
+	return n.a.settings.islandGlassMode() == "clear" && n.edgeAlpha && !n.a.opaqueGlass
+}
+
+func (n *notch) islandGlassTransmits(clear float32) bool {
+	return n.islandClearMode() || n.edgeAlpha && !n.a.opaqueGlass && clear > 0
 }
 
 func (n *notch) islandOptics() (clear, bend float32) {
-	s := &n.a.settings
-	clear = float32(s.GlassClear)
-	if !s.NotchLightGlass && s.GlassClearDark != nil {
-		clear = float32(*s.GlassClearDark)
-	}
-	return clamp01(clear), clamp01(float32(s.GlassBend))
+	clear = float32(*n.a.glassClearFor(n.islandInk().dark, false))
+	return clamp01(clear), clamp01(float32(n.a.settings.GlassBend))
 }
 
 // paintIslandGlass renders Rhine's real GPU barGlassShader (Snell's-law edge
@@ -30,7 +50,7 @@ func (n *notch) paintIslandGlass(p *ui.Painter, r ui.Rect, panelLeft, panelTop, 
 	if r.W < 1 || r.H < 1 {
 		return
 	}
-	opaque := !n.edgeAlpha || n.a.opaqueGlass
+	opaque, clearMode := !n.edgeAlpha || n.a.opaqueGlass, n.islandClearMode()
 	refracted := false
 	if !opaque {
 		refracted = n.paintIslandBackdrop(p, r, panelLeft, panelTop, radius, zoom)
@@ -40,11 +60,12 @@ func (n *notch) paintIslandGlass(p *ui.Painter, r ui.Rect, panelLeft, panelTop, 
 		// chromatic dispersion, tone compression and directional rim.
 		extraBend := .28 * immerse
 		g := barGlass{
-			dark:    ink.dark,
-			island:  true,
-			surface: true,
-			clear:   clear,
-			bend:    min(1, bend+extraBend),
+			dark:      ink.dark,
+			island:    true,
+			clearMode: clearMode,
+			surface:   true,
+			clear:     clear,
+			bend:      min(1, bend+extraBend),
 		}
 		g.PaintMaterial(p, r, [4]float32{radius, radius, radius, radius})
 	} else {
@@ -55,6 +76,9 @@ func (n *notch) paintIslandGlass(p *ui.Painter, r ui.Rect, panelLeft, panelTop, 
 		alpha := lerp(.72, .44, clear)
 		if ink.dark {
 			base, alpha = ui.Hex("#0d0f16"), lerp(.74, .46, clear)
+		}
+		if clearMode {
+			alpha = lerp(.22, .06, clear)
 		}
 		if opaque {
 			alpha = 1
@@ -102,7 +126,7 @@ func (n *notch) paintIslandGlass(p *ui.Painter, r ui.Rect, panelLeft, panelTop, 
 	}
 
 	// Cover-tinted soft ambient glow (subtle when compact, richer when expanded).
-	if (!opaque || n.open && n.sheet == islandNoSheet) && r.H > 10 {
+	if !clearMode && (!opaque || n.open && n.sheet == islandNoSheet) && r.H > 10 {
 		glow := n.island.glowFor(tint)
 		inset := 1.5 / p.Scale()
 		glowAlpha := float32(.18 + .10*bend)
@@ -307,7 +331,7 @@ func (n *notch) updateIslandPointer(pt mygo.Point, now time.Time) (inside, chang
 			n.hideAt = now.Add(islandMorph)
 		}
 		changed = true
-	} else if n.open && now.Sub(n.lastInside) >= 450*time.Millisecond {
+	} else if n.open && !n.a.settings.NotchPinOpen && now.Sub(n.lastInside) >= 450*time.Millisecond {
 		n.open = false
 		changed = true
 	}

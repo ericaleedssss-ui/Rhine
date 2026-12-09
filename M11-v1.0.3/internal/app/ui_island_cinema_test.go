@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -111,8 +112,9 @@ func TestIslandCinemaCopyLink(t *testing.T) {
 	a.notch = n
 	presetCinemaQABitmap(n, art, photo, true)
 	var copied []string
+	var clipErr error
 	old := copyText
-	copyText = func(text string) error { copied = append(copied, text); return nil }
+	copyText = func(text string) error { copied = append(copied, text); return clipErr }
 	t.Cleanup(func() { copyText = old })
 	for _, zoom := range []float64{1, 1.4} {
 		a.settings.NotchScale = zoom
@@ -138,7 +140,21 @@ func TestIslandCinemaCopyLink(t *testing.T) {
 			out.X+out.W > left+islandOpenW*z || row.Y < 0 || row.Y+row.H > cinemaStaveY*z {
 			t.Fatalf("top bar must fit without overlap at scale %v: %v %v %v %v", zoom, id, hot, row, out)
 		}
-		saveIslandFrame(t, tt, fmt.Sprintf("cinema-link-icon-%d", int(100*zoom)))
+		accentPixels := func() int {
+			image := tt.Image()
+			var count int
+			for y := int(row.Y); y < int(row.Y+row.H); y++ {
+				for x := int(row.X); x < int(row.X+row.W); x++ {
+					p := image.RGBAAt(x, y)
+					if p.R >= 225 && p.G >= 75 && p.G <= 130 && p.B < 100 {
+						count++
+					}
+				}
+			}
+			return count
+		}
+		base := accentPixels()
+		saveIslandFrame(t, tt, fmt.Sprintf("cinema-link-neutral-%d", int(100*zoom)))
 		before := len(copied)
 		click("复制链接")
 		if len(copied) != before+1 || copied[before] != a.pl.Current().URL() || a.nowPlaying || a.menu.open || n.sheet != islandNoSheet {
@@ -148,6 +164,22 @@ func TestIslandCinemaCopyLink(t *testing.T) {
 		if _, ok := tt.Find("分享菜单"); ok {
 			t.Fatal("copying must not open a share menu")
 		}
+		tt.Advance(180 * time.Millisecond)
+		if got := accentPixels(); got <= base+5 {
+			t.Fatalf("successful copy did not tint the chain orange: %d → %d", base, got)
+		}
+		saveIslandFrame(t, tt, fmt.Sprintf("cinema-link-orange-%d", int(100*zoom)))
+		tt.Advance(cinemaCopyFeedback + 180*time.Millisecond)
+		if got := accentPixels(); got != base || tt.FramePending() {
+			t.Fatalf("copy feedback did not return to idle: base=%d got=%d busy=%v", base, got, tt.FramePending())
+		}
+		clipErr = errors.New("clipboard is busy")
+		click("复制链接")
+		tt.Advance(180 * time.Millisecond)
+		if got := accentPixels(); got != base {
+			t.Fatalf("failed copy showed success color: %d → %d", base, got)
+		}
+		clipErr = nil
 		click("输出设备")
 		if n.sheet != islandOutputSheet {
 			t.Fatal("the speaker did not open the island's existing output sheet")

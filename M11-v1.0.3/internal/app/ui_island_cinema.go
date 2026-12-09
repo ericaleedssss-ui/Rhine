@@ -35,9 +35,9 @@ func islandTransportButton(i int) ui.Rect {
 }
 
 type islandCinemaKey struct {
-	trackID int64
-	cover   *ui.Bitmap
-	dark    bool
+	trackID     int64
+	cover       *ui.Bitmap
+	dark, clear bool
 }
 
 type islandCinemaCache struct {
@@ -48,7 +48,7 @@ type islandCinemaCache struct {
 
 func (n *notch) islandPanorama(tr *netease.Track, dark, prepare bool) *ui.Bitmap {
 	s := &n.island.cinema
-	key := islandCinemaKey{dark: dark}
+	key := islandCinemaKey{dark: dark, clear: n.islandClearMode()}
 	if tr != nil {
 		key.trackID = tr.ID
 		url := netease.Sized(tr.Album.PicURL, cinemaCoverSize)
@@ -70,7 +70,7 @@ func (n *notch) islandPanorama(tr *netease.Track, dark, prepare bool) *ui.Bitmap
 				go func() {
 					var frame *ui.Bitmap
 					if img, err := decodeImage(source); err == nil {
-						frame = ui.NewBitmap(composeIslandPanorama(img, dark))
+						frame = ui.NewBitmap(composeIslandPanoramaMode(img, dark, key.clear))
 					}
 					n.a.post(func() {
 						s.busy = false
@@ -90,6 +90,10 @@ func (n *notch) islandPanorama(tr *netease.Track, dark, prepare bool) *ui.Bitmap
 // Cover crop with the prototype's 24% / 46% focus. Build the frost at a
 // quarter linear resolution, then blend it once into the sharp panorama.
 func composeIslandPanorama(img image.Image, dark bool) *image.RGBA {
+	return composeIslandPanoramaMode(img, dark, false)
+}
+
+func composeIslandPanoramaMode(img image.Image, dark, clear bool) *image.RGBA {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
 	if w*cinemaRasterH > h*cinemaRasterW {
@@ -109,6 +113,21 @@ func composeIslandPanorama(img image.Image, dark bool) *image.RGBA {
 	}
 	xdraw.Draw(sharp, sharp.Bounds(), image.NewUniform(base), image.Point{}, xdraw.Src)
 	xdraw.BiLinear.Scale(sharp, sharp.Bounds(), img, b, xdraw.Over, nil)
+	if clear {
+		// Pre-multiply the left cover's feather once. The right is the live glass,
+		// not a second opaque fill or an effect run on each animation frame.
+		for x := range cinemaRasterW {
+			u := float32(x) / (cinemaRasterW - 1)
+			alpha := 1 - islandDockSmooth((u-.20)/.28)
+			for y := range cinemaRasterH {
+				i := y*sharp.Stride + x*4
+				for c := range 4 {
+					sharp.Pix[i+c] = uint8(float32(sharp.Pix[i+c]) * alpha)
+				}
+			}
+		}
+		return sharp
+	}
 	frost := image.NewRGBA(image.Rect(0, 0, cinemaRasterW/4, cinemaRasterH/4))
 	xdraw.BiLinear.Scale(frost, frost.Bounds(), sharp, sharp.Bounds(), xdraw.Src, nil)
 	scratch := image.NewRGBA(frost.Bounds())
@@ -178,8 +197,8 @@ func cinemaBlurPass(dst, src *image.RGBA, radius int, horizontal bool) {
 	}
 }
 
-func paintIslandPanorama(p *ui.Painter, r ui.Rect, pano *ui.Bitmap, dark bool, bend, photoAlpha float32) {
-	if pano == nil || photoAlpha < 1 {
+func paintIslandPanorama(p *ui.Painter, r ui.Rect, pano *ui.Bitmap, dark, liveGlass bool, bend, photoAlpha float32) {
+	if !liveGlass && (pano == nil || photoAlpha < 1) {
 		base := ui.Hex("#101217")
 		if !dark {
 			base = ui.Hex("#f4f6fb")
@@ -188,6 +207,9 @@ func paintIslandPanorama(p *ui.Painter, r ui.Rect, pano *ui.Bitmap, dark bool, b
 	}
 	if pano != nil && photoAlpha > 0 {
 		p.ImageRegion(pano, ui.Rect{}, r, ui.ImageOptions{Tint: white.Alpha(photoAlpha)})
+	}
+	if liveGlass {
+		return // the glass beneath this artwork already paints the optical rim
 	}
 	inset := .65 / p.Scale()
 	rim := islandGlassPath(p, ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}, islandOpenR-inset)
@@ -211,14 +233,29 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui
 	if pl.Loading() {
 		artist = "正在缓冲…"
 	}
-	_, bend := n.islandOptics()
+	clear, bend := n.islandOptics()
+	liveGlass, clearMode := n.islandGlassTransmits(clear), n.islandClearMode()
 	background := ui.Box(c.Key("cinema-bg")).Absolute().Left(0).Top(0).Size(islandOpenW, islandOpenH).PassThrough()
 	// A late cover never pops onto an already-open card. This envelope is
 	// finite; at rest the backdrop is one GPU image and one rim, with no blur.
 	photoAlpha := background.AnimateTo("photo", b2f(panorama != nil), ui.Animation{Duration: 165 * time.Millisecond, Ease: ui.EaseOut})
+	if liveGlass && !clearMode {
+		photoAlpha *= 1 - .24*clear
+	}
 	background.Draw(func(p *ui.Painter, r ui.Rect) {
-		paintIslandPanorama(p, r, panorama, ink.dark, bend, photoAlpha)
+		paintIslandPanorama(p, r, panorama, ink.dark, liveGlass, bend, photoAlpha)
 	})
+	if clearMode {
+		// Local contrast only where controls and lyrics need it. The rest of
+		// the right-hand side remains clear, including around the glass rim.
+		shade := ui.Hex("#f6f7fb").Alpha(.68)
+		if ink.dark {
+			shade = ui.Hex("#101217").Alpha(.64)
+		}
+		ui.Box(c.Key("cinema-clear-tools")).Absolute().Right(cinemaPadX-3).Top(cinemaPadTop).Size(114, cinemaTopH).Radius(14).Background(shade).PassThrough()
+		ui.Box(c.Key("cinema-clear-words")).Absolute().Left(cinemaPadX+cinemaLyricInset-5).Top(cinemaStageY).Size(cinemaStageW+10, cinemaStageH).Radius(14).Background(shade).PassThrough()
+		ui.Box(c.Key("cinema-clear-transport")).Absolute().Left(cinemaPadX-5).Top(cinemaStaveY).Size(islandOpenW-2*cinemaPadX+10, islandOpenH-cinemaStaveY-7).Radius(16).Background(shade).PassThrough()
+	}
 	ui.Row(c.Key("cinema-top")).Absolute().Left(cinemaPadX).Top(cinemaPadTop).Size(islandOpenW-2*cinemaPadX, cinemaTopH).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 		id := ui.ButtonBase(c.Key("island-cover")).Height(30).MaxWidth(390).Radius(15).FocusRing(false).Label("打开正在播放").

@@ -188,15 +188,110 @@ func TestIslandDirectAdjust(t *testing.T) {
 	}
 }
 
+// Settings and outputs share the player footprint at every zoom; the in-place
+// controls persist the pin and write through to the main app's glass values.
+func TestIslandUnifiedSheets(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
+	a.settings.Notch, a.settings.NotchVirtual = true, true
+	a.settings.NotchLightGlass = true // exercise a legacy light profile
+	n := &notch{a: a, edge: true, edgeAlpha: true, open: true, winW: islandWindowW, winH: islandWindowH}
+	a.notch = n
+	if n.islandInk().dark || a.settings.islandGlassMode() != "light" {
+		t.Fatal("legacy light glass was not retained")
+	}
+	for _, z := range []float64{1, 1.4} {
+		a.settings.NotchScale = z
+		for _, sheet := range []islandSheet{islandNoSheet, islandSettingsSheet, islandOutputSheet} {
+			n.sheet = sheet
+			w, h := n.target()
+			if w != 544 || h != 226 || n.islandRadius(h) != 28 || w*n.islandZoom() > n.winW || h*n.islandZoom() > n.winH {
+				t.Fatalf("sheet %v does not match expanded panel at %v: %v×%v", sheet, z, w, h)
+			}
+		}
+	}
+	n.sheet = islandSettingsSheet
+	a.settings.NotchScale = 1
+	tt := ui.NewTester(n.view, islandWindowW, islandWindowH)
+	tt.Frame()
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saveIslandFrame(t, tt, "settings-unified-light")
+	click("暗色玻璃")
+	if !n.islandInk().dark || a.settings.NotchLightGlass {
+		t.Fatal("dark glass did not switch with legacy flag cleared")
+	}
+	saveIslandFrame(t, tt, "settings-unified-dark")
+	for _, slider := range []string{"玻璃透明度", "折射强度"} {
+		r, ok := tt.Find("调节" + slider)
+		if !ok {
+			t.Fatalf("slider %q was not reachable", slider)
+		}
+		tt.Press(r.X+.50*r.W, r.Y+r.H/2)
+		tt.Move(r.X+.88*r.W, r.Y+r.H/2)
+		tt.Release(r.X+.88*r.W, r.Y+r.H/2)
+	}
+	if a.settings.GlassClearDark == nil || *a.settings.GlassClearDark < .8 || a.settings.GlassBend < .8 || a.settings.GlassClear != .6 {
+		t.Fatalf("optics did not update the shared dark slots: dark=%v light=%v bend=%v", a.settings.GlassClearDark, a.settings.GlassClear, a.settings.GlassBend)
+	}
+	click("透明")
+	if !n.islandClearMode() || a.settings.islandGlassMode() != "clear" {
+		t.Fatal("transparent material was not activated")
+	}
+	n.open = false
+	click("切换固定展开")
+	if !n.open || !a.settings.NotchPinOpen {
+		t.Fatal("pin did not open and persist the player")
+	}
+	data, err := os.ReadFile(a.settings.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved settings
+	if err := json.Unmarshal(data, &saved); err != nil || !saved.NotchPinOpen || saved.NotchGlassMode != "clear" || saved.GlassBend < .8 {
+		t.Fatalf("did not save pin, material and optics: %s, %v", data, err)
+	}
+	click("完成")
+	now := time.Now().Add(time.Second)
+	n.updateIslandPointer(mygo.Point{X: -1000, Y: -1000}, now)
+	if !n.open || n.sheet != islandNoSheet {
+		t.Fatal("leaving a pinned panel closed it")
+	}
+	a.settings.NotchPinOpen = false
+	n.updateIslandPointer(mygo.Point{X: -1000, Y: -1000}, now)
+	if n.open {
+		t.Fatal("unpinning did not restore automatic collapse")
+	}
+}
+
 // Selecting the system output returns to the expanded player in the same window.
 func TestIslandOutputMenu(t *testing.T) {
 	a := newTestApp()
 	a.settings.OutputDevice = "second"
 	n := &notch{a: a, edge: true, open: true, winW: islandWindowW, winH: islandWindowH}
 	n.showIslandSheet(islandOutputSheet)
-	n.outputDevices = []audio.Output{{ID: "second", Name: "扬声器"}}
+	n.outputDevices = []audio.Output{{ID: "second", Name: "扬声器"}, {ID: "headset", Name: "AirPods Max"}, {ID: "dac", Name: "USB DAC"}, {ID: "another", Name: "另一台设备"}}
 	tt := ui.NewTester(n.view, islandWindowW, islandWindowH)
 	tt.Frame()
+	first, ok := tt.Find("跟随系统默认")
+	second, ok2 := tt.Find("扬声器")
+	if !ok || !ok2 || first.Y != second.Y || first.W != second.W || first.X+first.W > second.X {
+		t.Fatalf("outputs should occupy equal columns: %v %v", first, second)
+	}
+	saveIslandFrame(t, tt, "output-unified-grid")
+	tt.Scroll(second.X+second.W/2, second.Y+second.H/2, 0, 70)
+	tt.Advance(220 * time.Millisecond)
+	last, found := tt.Find("另一台设备")
+	if !found || last.Y < first.Y || last.Y+last.H > first.Y+128 {
+		t.Fatalf("could not scroll the third device row into the list viewport: %v", last)
+	}
+	tt.Scroll(second.X+second.W/2, second.Y+second.H/2, 0, -70)
+	tt.Advance(220 * time.Millisecond)
 	if err := tt.Click("跟随系统默认"); err != nil {
 		t.Fatal(err)
 	}
@@ -360,5 +455,14 @@ func TestIslandGlassTransmission(t *testing.T) {
 		if tc.opaque && (delta < -2 || delta > 2) {
 			t.Errorf("%s leaked backdrop: delta %d", tc.name, delta)
 		}
+	}
+	a.opaqueGlass = false
+	a.settings.NotchGlassMode = "clear"
+	a.settings.GlassClear = 0
+	low := sample(lightBG) - sample(darkBG)
+	a.settings.GlassClear = 1
+	high := sample(lightBG) - sample(darkBG)
+	if high < 100 || high <= low+15 {
+		t.Errorf("the clear glass slider did not increase transmission: %d → %d", low, high)
 	}
 }
