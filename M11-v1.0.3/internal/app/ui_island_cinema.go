@@ -98,38 +98,50 @@ func (n *notch) islandPanorama(tr *netease.Track, dark, prepare bool) *ui.Bitmap
 	return nil
 }
 
-// Cover crop with the prototype's 24% / 46% focus. Build the frost at a
-// quarter linear resolution, then blend it once into the sharp panorama.
+// Crop to fill without stretching. Bias wide covers left and tall covers
+// slightly up so a non-square source still has a natural left-side focus.
+func cinemaCoverCrop(b image.Rectangle, width, height int, yFocus float64) image.Rectangle {
+	if b.Empty() {
+		return b
+	}
+	w, h := b.Dx(), b.Dy()
+	if w*height > h*width {
+		crop := max(1, h*width/height)
+		b.Min.X += int(math.Round(float64(w-crop) * .24))
+		b.Max.X = b.Min.X + crop
+	} else {
+		crop := max(1, w*height/width)
+		b.Min.Y += int(math.Round(float64(h-crop) * yFocus))
+		b.Max.Y = b.Min.Y + crop
+	}
+	return b
+}
+
 func composeIslandPanorama(img image.Image, dark bool) *image.RGBA {
 	return composeIslandPanoramaMode(img, dark, false)
 }
 
 func composeIslandPanoramaMode(img image.Image, dark, clear bool) *image.RGBA {
-	b := img.Bounds()
-	w, h := b.Dx(), b.Dy()
-	if w*cinemaRasterH > h*cinemaRasterW {
-		crop := max(1, h*cinemaRasterW/cinemaRasterH)
-		b.Min.X += int(math.Round(float64(w-crop) * .24))
-		b.Max.X = b.Min.X + crop
-	} else {
-		crop := max(1, w*cinemaRasterH/cinemaRasterW)
-		b.Min.Y += int(math.Round(float64(h-crop) * .46))
-		b.Max.Y = b.Min.Y + crop
-	}
+	// Fit the sharp art to the card height, not the full card width. A square
+	// album cover keeps its complete vertical composition. Both masks finish
+	// before the square's right edge, so it never reads as a separate tile.
 	sharp := image.NewRGBA(image.Rect(0, 0, cinemaRasterW, cinemaRasterH))
+	cover := image.Rect(0, 0, cinemaRasterH, cinemaRasterH)
+	const fadeEnd = .40
 	// Underlay makes transparent album artwork read as glass, not black holes.
 	base, bottom := color.RGBA{10, 12, 16, 255}, color.RGBA{8, 10, 14, 255}
 	if !dark {
 		base, bottom = color.RGBA{248, 249, 253, 255}, color.RGBA{248, 250, 253, 255}
 	}
-	xdraw.Draw(sharp, sharp.Bounds(), image.NewUniform(base), image.Point{}, xdraw.Src)
-	xdraw.BiLinear.Scale(sharp, sharp.Bounds(), img, b, xdraw.Over, nil)
+	underlay := image.NewUniform(base)
+	xdraw.Draw(sharp, cover, underlay, image.Point{}, xdraw.Src)
+	xdraw.BiLinear.Scale(sharp, cover, img, cinemaCoverCrop(img.Bounds(), cover.Dx(), cover.Dy(), .18), xdraw.Over, nil)
 	if clear {
-		// Pre-multiply the left cover's feather once. The right is the live glass,
-		// not a second opaque fill or an effect run on each animation frame.
-		for x := range cinemaRasterW {
+		// Pre-multiply the feather once. The transparent right side is
+		// still live glass rather than a second opaque fill.
+		for x := range cover.Dx() {
 			u := float32(x) / (cinemaRasterW - 1)
-			alpha := 1 - islandDockSmooth((u-.20)/.28)
+			alpha := 1 - islandDockSmooth((u-.20)/(fadeEnd-.20))
 			for y := range cinemaRasterH {
 				i := y*sharp.Stride + x*4
 				for c := range 4 {
@@ -139,8 +151,12 @@ func composeIslandPanoramaMode(img image.Image, dark, clear bool) *image.RGBA {
 		}
 		return sharp
 	}
+	// Keep the wide sampling only for the low-resolution bloom, under the
+	// old frost and scrim. No second full-size photo or per-frame filter.
 	frost := image.NewRGBA(image.Rect(0, 0, cinemaRasterW/4, cinemaRasterH/4))
-	xdraw.BiLinear.Scale(frost, frost.Bounds(), sharp, sharp.Bounds(), xdraw.Src, nil)
+	xdraw.Draw(frost, frost.Bounds(), underlay, image.Point{}, xdraw.Src)
+	wide := cinemaCoverCrop(img.Bounds(), cinemaRasterW, cinemaRasterH, .46)
+	xdraw.BiLinear.Scale(frost, frost.Bounds(), img, wide, xdraw.Over, nil)
 	scratch := image.NewRGBA(frost.Bounds())
 	for range 3 {
 		cinemaBlurPass(scratch, frost, 8, true)
@@ -151,7 +167,7 @@ func composeIslandPanoramaMode(img image.Image, dark, clear bool) *image.RGBA {
 	var mask, tone [cinemaRasterW]float32
 	for x := range cinemaRasterW {
 		u := float32(x) / (cinemaRasterW - 1)
-		mask[x] = islandDockSmooth((u - .24) / .16)
+		mask[x] = islandDockSmooth((u - .24) / (fadeEnd - .24))
 		if dark {
 			tone[x] = lerp(.76, .84, clamp01((u-.56)/.44))
 		} else {
@@ -175,6 +191,7 @@ func composeIslandPanoramaMode(img image.Image, dark, clear bool) *image.RGBA {
 				glass := lerp(saturated, float32(shade[c]), tone[x])
 				sharp.Pix[i+c] = uint8(lerp(lerp(float32(sharp.Pix[i+c]), glass, mask[x]), float32(foot[c]), scrim) + .5)
 			}
+			sharp.Pix[i+3] = 255
 		}
 	}
 	return sharp

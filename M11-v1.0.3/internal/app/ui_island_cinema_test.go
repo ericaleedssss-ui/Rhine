@@ -84,9 +84,9 @@ func presetCinemaQABitmap(n *notch, art *artwork, img image.Image, dark bool) {
 // High-frequency cover detail survives on the left but is suppressed by both
 // frost variants; the texture stays opaque and carries a contrasting scrim.
 func TestIslandCinemaBackdrop(t *testing.T) {
-	img := image.NewRGBA(image.Rect(0, 0, cinemaRasterW, cinemaRasterH))
+	img := image.NewRGBA(image.Rect(0, 0, cinemaRasterH, cinemaRasterH))
 	for y := range cinemaRasterH {
-		for x := range cinemaRasterW {
+		for x := range cinemaRasterH {
 			v := uint8(24 + 200*(x/6%2))
 			img.SetRGBA(x, y, color.RGBA{v, v, v, 255})
 		}
@@ -101,6 +101,36 @@ func TestIslandCinemaBackdrop(t *testing.T) {
 		}
 		if dark && (c.R > 54 || foot.R > 85) || !dark && (c.R < 230 || foot.R < 228) {
 			t.Fatalf("dark=%v: insufficient contrast for controls: right %v, foot %v", dark, c, foot)
+		}
+	}
+}
+
+// A square cover used to be enlarged to the width of the card, cropping out
+// subjects near the top. Both ends of the source should now remain in frame.
+func TestIslandCinemaBackdropKeepsSquareCoverHeight(t *testing.T) {
+	img := image.NewRGBA(image.Rect(15, 27, 315, 327))
+	for y := 0; y < 300; y++ {
+		for x := 0; x < 300; x++ {
+			col := color.RGBA{R: 50, G: 50, B: 50, A: 255}
+			if y < 50 {
+				col.R = 230
+			} else if y >= 250 {
+				col.B = 230
+			}
+			img.SetRGBA(15+x, 27+y, col)
+		}
+	}
+	for _, clear := range []bool{false, true} {
+		composed := composeIslandPanoramaMode(img, true, clear)
+		top := composed.RGBAAt(90, 32)
+		bottom := composed.RGBAAt(90, 284)
+		if top.R <= top.B+100 || bottom.B <= bottom.R+50 {
+			t.Fatalf("clear=%v: artwork lost its vertical framing: top %v, bottom %v", clear, top, bottom)
+		}
+		if clear {
+			if near, far := composed.RGBAAt(230, 32), composed.RGBAAt(320, 32); top.A != 255 || near.A == 0 || near.A == 255 || far != (color.RGBA{}) {
+				t.Fatalf("clear art must feather into live glass before the square edge: %v, %v, %v", top, near, far)
+			}
 		}
 	}
 }
