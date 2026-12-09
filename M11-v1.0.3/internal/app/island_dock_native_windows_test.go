@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,7 +15,7 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
-// The real Shell receives the composed capsule HWND, but not the expanded panel.
+// Repeatedly handing the HWND to Explorer must not shrink or clip the capsule or the expanded panel.
 func TestIslandNativeTaskbarDock(t *testing.T) {
 	if os.Getenv("RHINE_ISLAND_NATIVE") != "1" {
 		t.Skip("requires an interactive Windows desktop")
@@ -23,6 +24,7 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 	mygo.RunOnMain(func() {
 		a := newTestApp()
 		a.settings.Notch, a.settings.NotchVirtual = true, true
+		a.settings.NotchScale = 1.2
 		a.pl.Cue([]netease.Track{{ID: 1, Name: "Rhine Taskbar Dock", Artists: []netease.Artist{{Name: "Native QA"}}}})
 		original := cursorPoint
 		point := mygo.Point{}
@@ -82,16 +84,16 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 				input := func(kind ui.InputKind, button int) {
 					n.islandDragInput(ui.InputEvent{Kind: kind, Button: button, Time: time.Now()})
 				}
-				point = mygo.Point{X: int(n.screenX + n.winW/2), Y: int(n.screenY) + 20}
-				input(ui.InputPointerDown, 1)
 				point = mygo.Point{X: int(float32(s.box.Min.X+s.box.Dx()/2) / s.scale()), Y: int(float32(s.box.Min.Y+s.box.Dy()/2) / s.scale())}
-				input(ui.InputPointerMove, 1)
-				if n.dock.preview.parent != parent || n.dock.parent != 0 {
+				// Drive the drop on this display without moving the real mouse.
+				preview := func(drop bool) bool {
+					return n.previewIslandDock(d, point, float32(point.X)-100, float32(point.Y)-20, 200, 40, drop)
+				}
+				if !preview(false) || n.dock.preview.parent != parent || n.dock.parent != 0 {
 					finish(fmt.Errorf("right drag did not preview without attaching"))
 					return
 				}
-				input(ui.InputPointerUp, 1)
-				if n.dock.move == nil || n.dock.parent != 0 {
+				if !preview(true) || n.dock.move == nil || n.dock.parent != 0 {
 					finish(fmt.Errorf("right release did not start the handoff animation"))
 					return
 				}
@@ -137,22 +139,38 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 							return
 						}
 					}
-					n.openDock()
-					if m := n.dock.move; m != nil {
-						point = mygo.Point{X: int(m.toX + n.winW/2), Y: int(m.toY + 30)}
+					sample := func(label string, width, height float32) error {
+						px := func(x float32) int { return int(math.Round(float64(x * s.scale()))) }
+						want := image.Pt(px(n.winW), px(n.winH))
+						if got := islandBarRect(hwnd).Size(); got != want {
+							return fmt.Errorf("%s: backing HWND shrank to %v, want %v", label, got, want)
+						}
+						img := captureBehind(hwnd)
+						if img == nil {
+							return fmt.Errorf("%s: no desktop pixels", label)
+						}
+						// Probe both edges that used to be cropped, just inside the
+						// silhouette and away from the text and transport controls.
+						spots := []image.Point{
+							{X: px((n.winW+width)/2) - 2, Y: px(height / 2)},
+							{X: px(n.winW / 2), Y: px(height) - 2},
+						}
+						for _, at := range spots {
+							r, g, b, a := img.At(at.X, at.Y).RGBA()
+							if a == 0 || r>>8 < 8 || r>>8 > 55 || g>>8 > 65 || b>>8 > 80 {
+								return fmt.Errorf("%s: missing panel at %v (RGBA %d,%d,%d,%d)", label, at, r>>8, g>>8, b>>8, a>>8)
+							}
+						}
+						return nil
 					}
-					frame(300*time.Millisecond, func() {
-						if p, _, _ := islandGetParent.Call(hwnd); p != 0 || !n.open || n.dock.slot.parent != parent {
-							finish(fmt.Errorf("opening docked capsule did not detach its panel: parent %x, open %v, slot %x", p, n.open, n.dock.slot.parent))
+					var cycle func(int)
+					cycle = func(i int) {
+						w, h := s.size()
+						if err := sample(fmt.Sprintf("docked %d", i), w, h); err != nil {
+							finish(err)
 							return
 						}
-						n.open = false
-						n.animateDock()
-						frame(320*time.Millisecond, func() {
-							if p, _, _ := islandGetParent.Call(hwnd); p != parent {
-								finish(fmt.Errorf("collapsed panel did not return to the taskbar"))
-								return
-							}
+						if i == 5 {
 							point = mygo.Point{X: int(n.screenX + n.winW/2), Y: int(n.screenY) + 12}
 							input(ui.InputPointerDown, 1)
 							point.Y -= 160
@@ -163,8 +181,36 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 								return
 							}
 							finish(nil)
+							return
+						}
+						n.openDock()
+						if m := n.dock.move; m != nil {
+							point = mygo.Point{X: int(m.toX + n.winW/2), Y: int(m.toY + 30)}
+						}
+						frame(330*time.Millisecond, func() {
+							if p, _, _ := islandGetParent.Call(hwnd); p != 0 || !n.open || n.dock.slot.parent != parent {
+								finish(fmt.Errorf("opening docked capsule did not detach its panel: parent %x, open %v, slot %x", p, n.open, n.dock.slot.parent))
+								return
+							}
+							z := n.islandZoom()
+							if err := sample(fmt.Sprintf("expanded %d", i), islandOpenW*z, islandOpenH*z); err != nil {
+								finish(err)
+								return
+							}
+							point = mygo.Point{X: -10000, Y: -10000}
+							// Skip the hover grace period but use the real close path.
+							n.lastInside = time.Now().Add(-time.Second)
+							n.poll()
+							frame(330*time.Millisecond, func() {
+								if p, _, _ := islandGetParent.Call(hwnd); p != parent || n.open {
+									finish(fmt.Errorf("collapsed panel did not return to the taskbar"))
+									return
+								}
+								cycle(i + 1)
+							})
 						})
-					})
+					}
+					cycle(0)
 				})
 			})
 		}()

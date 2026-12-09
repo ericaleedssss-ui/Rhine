@@ -191,7 +191,7 @@ func (n *notch) finishDock() {
 		return
 	}
 	n.dock.parent = s.parent
-	n.moveDockWindow()
+	n.positionDockWindow(true)
 	n.clipEdgeTarget()
 	n.win.Invalidate()
 }
@@ -209,20 +209,40 @@ func (n *notch) detachDockWindow() bool {
 	style, _, _ := notchGetExStyle.Call(hwnd, islandGWLStyle)
 	islandSetStyle.Call(hwnd, islandGWLStyle, (style&^islandWSChild)|islandWSPopup)
 	n.dock.parent = 0
-	n.applyIslandPosition()
-	n.win.SetAlwaysOnTop(true)
+	pt, w, h := n.dockWindowPixels()
+	const topmost = ^uintptr(0)
+	floatSetWindowPos.Call(hwnd, topmost, uintptr(pt.x), uintptr(pt.y), w, h, islandDockNoActivate|islandDockFrameChanged)
 	return true
 }
 
-func (n *notch) moveDockWindow() bool {
+const (
+	islandDockNoSize       = 0x0001
+	islandDockNoActivate   = 0x0010
+	islandDockFrameChanged = 0x0020
+)
+
+// Cross-process SetParent can rescale the outer HWND even when both windows
+// report the same DPI awareness. Reapply the full backing size on each handoff
+// rather than carrying the shrunken rectangle into the next transition.
+func (n *notch) dockWindowPixels() (trayPoint, uintptr, uintptr) {
+	z := n.dock.slot.scale()
+	px := func(d float32) int32 { return int32(math.Round(float64(d * z))) }
+	return trayPoint{x: px(n.screenX), y: px(n.screenY)}, uintptr(px(n.winW)), uintptr(px(n.winH))
+}
+
+func (n *notch) moveDockWindow() bool { return n.positionDockWindow(false) }
+
+func (n *notch) positionDockWindow(reframe bool) bool {
 	if n.dock.parent == 0 || n.win == nil {
 		return false
 	}
-	z := n.dock.slot.scale()
-	pt := trayPoint{x: int32(math.Round(float64(n.screenX * z))), y: int32(math.Round(float64(n.screenY * z)))}
+	pt, w, h := n.dockWindowPixels()
 	if ok, _, _ := islandScreenToClient.Call(n.dock.parent, uintptr(unsafe.Pointer(&pt))); ok != 0 {
-		const noSize, noActivate, frameChanged = 1, 0x10, 0x20
-		floatSetWindowPos.Call(n.win.NativeHandle(), 0, uintptr(pt.x), uintptr(pt.y), 0, 0, noSize|noActivate|frameChanged)
+		flags := uintptr(islandDockNoActivate | islandDockNoSize)
+		if reframe {
+			flags = islandDockNoActivate | islandDockFrameChanged
+		}
+		floatSetWindowPos.Call(n.win.NativeHandle(), 0, uintptr(pt.x), uintptr(pt.y), w, h, flags)
 	}
 	return true
 }
