@@ -171,17 +171,27 @@ func TestMiniModeNativeRoundTrip(t *testing.T) {
 	var capsuleHeight float32
 	onMain(func() { capsuleHeight = islandMiniH * n.islandZoom() })
 	click(mini, "返回主窗口")
-	wait("returning capsule with the mini window gone", func() bool {
+	wait("expanded panel folded to a visible capsule before flight", func() bool {
+		fold := a.mini.fold
+		return fold != nil && fold.ready && !n.open && n.win == mini && mini.IsVisible() &&
+			a.mini.flight == nil && !a.win.IsVisible()
+	})
+	capture(func() error { return desktop(mini, "05-return-folded") })
+	wait("returning capsule with both regular windows hidden", func() bool {
 		m := a.mini.flight
 		return m != nil && !m.toMini && m.box[1].H == capsuleHeight &&
 			m.win.IsVisible() && !m.at.IsZero() && time.Since(m.at) >= 70*time.Millisecond &&
-			a.win.IsVisible() && n.win == nil
+			!a.win.IsVisible() && n.win == nil
 	})
 	capture(func() error {
 		if a.mini.flight == nil {
 			return fmt.Errorf("return flight ended before capture")
 		}
 		return desktop(a.mini.flight.win, "05-return-flight")
+	})
+	wait("main window appears during the latter part of the flight", func() bool {
+		m := a.mini.flight
+		return m != nil && m.mainShown && a.win.IsVisible() && n.win == nil
 	})
 	wait("restored main and closed temporary mini", func() bool {
 		return !a.nowPlaying && a.win.IsVisible() && !a.mini.active && a.mini.flight == nil && n.win == nil && a.settings.NotchPinOpen

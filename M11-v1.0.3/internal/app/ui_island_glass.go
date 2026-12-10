@@ -306,7 +306,7 @@ func (n *notch) islandHoverZone(px, py float32) bool {
 }
 
 func (n *notch) updateIslandPointer(pt mygo.Point, now time.Time) (inside, changed bool) {
-	if n.dragStart != nil || n.returnMove != nil || n.dock.move != nil || n.sheet != islandNoSheet || n.scrub.held || now.Before(n.returnUntil) {
+	if n.dragStart != nil || n.returnMove != nil || n.dock.move != nil || n.sheet != islandNoSheet || n.scrub.held || n.a.mini.fold != nil || now.Before(n.returnUntil) {
 		changed = !n.wakeAt.IsZero()
 		n.wakeAt = time.Time{}
 		n.lastInside = now

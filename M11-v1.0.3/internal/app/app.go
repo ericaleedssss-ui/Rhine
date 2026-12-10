@@ -411,6 +411,9 @@ func (a *app) redraw() {
 var shotHook func(a *app)
 
 func (a *app) showMain() {
+	if m := a.mini.flight; m != nil && !m.toMini {
+		return
+	}
 	if a.mini.active {
 		a.closeMini()
 		return

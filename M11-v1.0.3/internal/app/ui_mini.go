@@ -12,6 +12,11 @@ import (
 type miniMode struct {
 	active bool
 	flight *miniFlight
+	fold   *miniFold
+}
+
+type miniFold struct {
+	ready bool
 }
 
 func (m miniMode) present() bool {
@@ -29,6 +34,9 @@ func (n *notch) enabled() bool {
 var onShowMini func(*app)
 
 func (a *app) toggleMini() {
+	if m := a.mini.flight; m != nil && !m.toMini {
+		return
+	}
 	if a.mini.active {
 		a.closeMini()
 	} else {
@@ -84,18 +92,52 @@ func (a *app) landMini() {
 }
 
 func (a *app) closeMini() {
-	if !a.mini.active {
+	if !a.mini.active || a.mini.fold != nil {
 		return
 	}
 	n := a.notch
-	incoming := !a.mini.present()
+	if a.canFlyBack() && (n.open || n.sheet != islandNoSheet) {
+		fold := &miniFold{}
+		a.mini.fold = fold
+		n.closeIslandOutputs()
+		n.open, n.wakeAt = false, time.Time{}
+		if n.dock.slot.parent != 0 {
+			n.beginDockCollapse()
+		}
+		n.win.Invalidate()
+		// A suspended renderer must not prevent the main window from returning.
+		a.finishMiniFoldAfter(fold, 850*time.Millisecond)
+		return
+	}
+	a.finishMiniReturn()
+}
+
+func (a *app) canFlyBack() bool {
+	n := a.notch
+	return a.mini.present() && n.edge && n.win != nil && n.win.IsVisible() &&
+		a.motion != motionOff && !a.nowPlaying && !a.win.IsMinimized() && !automationQuiet()
+}
+
+func (a *app) finishMiniFoldAfter(fold *miniFold, delay time.Duration) {
+	time.AfterFunc(delay, func() {
+		mygo.RunOnMain(func() {
+			if a.mini.fold == fold && !a.quitting {
+				a.finishMiniReturn()
+			}
+		})
+	})
+}
+
+func (a *app) finishMiniReturn() {
+	n := a.notch
+	animate := a.canFlyBack()
+	a.mini.fold = nil
 	a.stopMiniFlight()
 	a.mini.active = false
-	if !incoming && !a.nowPlaying && n.win != nil && n.win.IsVisible() &&
-		!a.win.IsMinimized() && !automationQuiet() {
-		a.startMiniFlight(false)
-	}
 	n.returnUntil = time.Time{}
+	if animate && a.startMiniFlight(false) {
+		return
+	}
 	n.setEnabled(n.enabled())
 	if automationQuiet() {
 		a.win.ShowInactive()
@@ -106,6 +148,7 @@ func (a *app) closeMini() {
 
 const miniFlightTime = 460 * time.Millisecond
 const miniFlightHandoff = 65 * time.Millisecond
+const miniReturnHandoff = 40 * time.Millisecond
 
 // Only the traveling silhouette uses a transient flyout. The destination is
 // always the existing notch window (including a player seated in the taskbar).
@@ -117,16 +160,21 @@ type miniFlight struct {
 	at        time.Time
 	duration  time.Duration
 	landed    time.Time
+	departed  bool
+	mainShown bool
 	barShown  bool
 	done      bool
 }
 
-func (n *notch) miniFlightCapsule() (box, disc ui.Rect, radius float32) {
+func (n *notch) miniFlightCapsule(toMini bool) (box, disc ui.Rect, radius float32) {
 	display := n.resolveIslandDisplay()
 	z := n.islandZoomFor(display)
 	w, h := n.islandWidth()*z, islandMiniH*z
 	inset, discSize := 6*z, 32*z
-	x, y := n.floatingIslandOrigin(display.WorkArea, w, h)
+	x, y := n.screenX, n.screenY
+	if toMini {
+		x, y = n.floatingIslandOrigin(display.WorkArea, w, h)
+	}
 	if slot := n.dock.slot; slot.parent != 0 {
 		w, h = slot.size()
 		inset = min(5*z, h/4)
@@ -151,7 +199,7 @@ func (a *app) startMiniFlight(toMini bool) bool {
 		return r
 	}
 	bar, cover := onScreen(a.barBox), onScreen(a.barSpot.cover)
-	box, disc, radius := n.miniFlightCapsule()
+	box, disc, radius := n.miniFlightCapsule(toMini)
 	left := int(math.Floor(float64(min(bar.X, box.X)))) - 8
 	top := int(math.Floor(float64(min(bar.Y, box.Y)))) - 8
 	w := int(math.Ceil(float64(max(bar.X+bar.W, box.X+box.W)))) + 8 - left
@@ -196,7 +244,21 @@ func (a *app) miniFlightView(c *ui.Context, m *miniFlight) {
 	if m.at.IsZero() {
 		m.at = c.Now()
 	}
-	t := clamp01(float32(c.Now().Sub(m.at)) / float32(m.duration))
+	elapsed := c.Now().Sub(m.at)
+	if !m.toMini {
+		// Let the overlay present at the capsule's position before removing
+		// the native player underneath it.
+		elapsed -= miniReturnHandoff
+		if elapsed >= 0 && !m.departed {
+			m.departed = true
+			a.post(func() {
+				if a.mini.flight == m {
+					a.notch.setEnabled(false)
+				}
+			})
+		}
+	}
+	t := clamp01(float32(elapsed) / float32(m.duration))
 	k := 1 - (1-t)*(1-t)*(1-t)
 	fill := float32(1)
 	if m.toMini {
@@ -206,6 +268,14 @@ func (a *app) miniFlightView(c *ui.Context, m *miniFlight) {
 	} else {
 		k = 1 - k
 		fill = 1 - easeRange(t, .8, 1)
+		if t >= .55 && !m.mainShown {
+			m.mainShown = true
+			a.post(func() {
+				if a.mini.flight == m {
+					a.showMainWindow()
+				}
+			})
+		}
 		if t >= .8 && !m.barShown {
 			m.barShown = true
 			a.win.Invalidate()

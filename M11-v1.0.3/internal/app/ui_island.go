@@ -273,6 +273,12 @@ func (n *notch) islandView(c *ui.Context) {
 						x.Jump("alpha", b2f(current))
 					}
 					alpha := x.AnimateTo("alpha", b2f(current), timing)
+					fold := a.mini.fold
+					if fold != nil && !fold.ready && current && (key == "mini" || key == "dock") &&
+						settled && alpha >= .995 && !n.dock.collapsing && n.dock.move == nil {
+						fold.ready = true
+						a.finishMiniFoldAfter(fold, 65*time.Millisecond)
+					}
 					if key == "full" {
 						cinemaSolid = !n.islandGlassTransmits(clear) && current && alpha == 1 && w == islandOpenW && h == islandOpenH && radius == islandOpenR
 					}
@@ -407,7 +413,8 @@ func (n *notch) islandMini(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
 	if tr != nil {
 		title, artist = tr.Name, tr.ArtistNames()
 	}
-	button := ui.ButtonBase(c.Key("island-mini")).Fill().FocusRing(false).Label("展开迷你播放器").Disabled(n.open || n.sheet != islandNoSheet || n.compactDock().parent != 0)
+	button := ui.ButtonBase(c.Key("island-mini")).Fill().FocusRing(false).Label("展开迷你播放器").
+		Disabled(n.open || n.sheet != islandNoSheet || n.compactDock().parent != 0 || n.a.mini.fold != nil)
 	button.Children(func() {
 		// Exact concentricity: H=44 (R=22), Cover=32 (r=16) -> 6px gap on top/bottom/left.
 		ui.Row(c).Fill().Padding(0, 14, 0, 6).Gap(10).AlignItems(ui.Center).Children(func() {
@@ -518,7 +525,8 @@ func islandMarquee(elapsed time.Duration, overflow float32) (float32, time.Durat
 
 func (n *notch) islandDockCapsule(c *ui.Context, tr *netease.Track, cover *ui.Bitmap, w, h float32) {
 	ink := n.islandInk()
-	button := ui.ButtonBase(c.Key("island-docked")).Fill().Center().FocusRing(false).Label("展开任务栏迷你播放器").Disabled(n.open || n.sheet != islandNoSheet || n.dock.parent == 0)
+	button := ui.ButtonBase(c.Key("island-docked")).Fill().Center().FocusRing(false).Label("展开任务栏迷你播放器").
+		Disabled(n.open || n.sheet != islandNoSheet || n.dock.parent == 0 || n.a.mini.fold != nil)
 	button.Children(func() {
 		// Exact concentricity: H=38 (R=19), Cover=28 (r=14) -> 5px gap all around.
 		inset := min(5, h/4)

@@ -247,7 +247,7 @@ func (n *notch) advanceIslandReturn(now time.Time) {
 func (n *notch) islandDragInput(event ui.InputEvent) bool {
 	switch event.Kind {
 	case ui.InputPointerDown:
-		if n.dock.move != nil {
+		if n.dock.move != nil || n.a.mini.fold != nil {
 			return true
 		}
 		if event.Button != 1 && event.Button != 2 {
