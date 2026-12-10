@@ -5,7 +5,7 @@
 ## 下一轮从这里接续（当前有效状态）
 
 - **源码**：`H:\Development\Rhine\M11-Source\M11-architecture` 的 `develop`，迷你模式由 `b8239aa4` 接续。不动 `M11-release`、不改版本、不推送或发布。接手先看 `git status -sb`、`git log -1 --oneline`，从实际 `develop` 继续。
-- **本地试用**：`H:\Development\Rhine\builds\Rhine-M11-v1.1.5-preview-37a7995-windows-x64\Rhine-M11.exe`，已核对 `vcs.revision=37a7995d8ef58224b22e8301b26b9c8e2722c729`、`vcs.modified=false`。定向测试与 Windows 原生往返通过；整应用测试未全绿（页面位置断言失败，听歌室用例导致应用包 120 秒超时），未扩大修复范围。
+- **本地试用**：`H:\Development\Rhine\builds\Rhine-M11-v1.1.5-preview-41f55ec-windows-x64\Rhine-M11.exe`，已核对 `vcs.revision=41f55ec626d2fb26b4cc5047aca1f48b7088952d`、`vcs.modified=false`。定向测试与 Windows 原生往返通过；恢复旧图标后的实机顶栏截图在 `QA/mini-mode-original-icon-2026-12-10/01-header.png`。上一轮整应用测试未全绿（页面位置断言失败，听歌室用例导致应用包 120 秒超时），未扩大修复范围。
 - **统一入口**：原小窗与其菜单已删除。Windows 光幕播放器为唯一「迷你模式」，主界面顶部和播放栏保留原小窗图标与布局，托盘仅有一个「迷你模式」项；卡片封面／托盘可回主窗。替代主窗的会话状态独立于 `Notch` 持久显示偏好，运行中复用既有播放器 HWND，主窗播放栏飞行动画不修改原生光幕 HWND 的透明度。原生截图在 `H:\Development\Rhine\QA\mini-mode-2026-12-10`，`TestMiniModeNativeRoundTrip` 覆盖飞入、热评／词幕、往返与已有 HWND 复用。
 - **展开态**：卡片仍 `544×226 / R28`，保留封面构图、链接一键复制、固定展开和中间五个播控的坐标；删底栏热评和桌面歌词按钮。播放页与迷你模式自动在间奏等无唱词区显示热评，歌词设置的两个热评选项固定开启，旧 JSON 不改变此规则。桌面歌词仍可由主窗或托盘单独开启。词幕保留 `350×114`、原文／双语排版、长句滑动和动态羽化。
 - **停靠及基线**：仍用原悬停、右键凹槽预览与松手沉降、单 HWND 停靠和光学折射链路。原生亮玻璃透射失败和 `TestQuietCard` 律动页保留页签失败为历史基线，本轮不修。下方记录是历史状态，不代表当前按钮布局。
