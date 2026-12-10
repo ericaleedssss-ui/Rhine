@@ -15,7 +15,9 @@ type miniMode struct {
 	flight *miniFlight
 }
 
-func (m miniMode) present() bool { return m.active && m.flight == nil }
+func (m miniMode) present() bool {
+	return m.active && (m.flight == nil || !m.flight.landed.IsZero())
+}
 
 func (n *notch) enabled() bool { return n.a.settings.Notch || n.a.mini.present() }
 
@@ -41,10 +43,10 @@ func (a *app) showMini() {
 	}
 	if a.mini.flight != nil {
 		a.stopMiniFlight()
-		a.win.SetOpacity(1)
 	}
 	a.mini.active = true
-	if !automationQuiet() && a.win.IsVisible() && !a.win.IsMinimized() && a.startMiniFlight(true) {
+	if !automationQuiet() && a.win.IsVisible() && !a.win.IsMinimized() &&
+		(n.win == nil || !n.win.IsVisible()) && a.startMiniFlight(true) {
 		return
 	}
 	a.landMini()
@@ -52,17 +54,17 @@ func (a *app) showMini() {
 
 func (a *app) landMini() {
 	n := a.notch
+	wasExpanded := n.open || n.sheet != islandNoSheet
 	n.closeIslandOutputs()
-	// Let the user reach the window before normal hover-to-collapse resumes.
-	n.returnUntil = time.Now().Add(1300 * time.Millisecond)
-	if !n.open && n.dock.slot.parent != 0 {
-		n.open = true
-		if !n.beginDockExpand() {
-			n.open = false
-		}
-	} else {
-		n.open = true
-		if n.win != nil && n.dock.slot.parent == 0 {
+	n.open, n.wakeAt = false, time.Time{}
+	// Give the capsule time to land before a pointer already over it can open it.
+	n.returnUntil = time.Now().Add(200 * time.Millisecond)
+	if n.win != nil {
+		if n.dock.slot.parent != 0 {
+			if wasExpanded {
+				n.beginDockCollapse()
+			}
+		} else {
 			n.place()
 		}
 	}
@@ -75,7 +77,6 @@ func (a *app) landMini() {
 		a.mini.active = false
 		n.setEnabled(n.enabled())
 	}
-	a.win.SetOpacity(1)
 }
 
 func (a *app) closeMini() {
@@ -83,28 +84,26 @@ func (a *app) closeMini() {
 		return
 	}
 	n := a.notch
-	incoming := a.mini.flight != nil
+	incoming := !a.mini.present()
 	a.stopMiniFlight()
 	a.mini.active = false
 	// A background player may stay visible, so don't make a second copy of it
 	// fly to the bar. Never fade the native DirectComposition HWND itself.
-	animate := !incoming && !n.enabled() && n.open && n.sheet == islandNoSheet &&
-		n.win != nil && n.win.IsVisible() && !a.win.IsMinimized() && !automationQuiet() && a.startMiniFlight(false)
-	n.returnUntil = time.Time{}
-	n.setEnabled(n.enabled())
-	if animate {
-		a.win.SetOpacity(0)
-	} else {
-		a.win.SetOpacity(1)
+	if !incoming && !n.enabled() && n.open && n.sheet == islandNoSheet &&
+		n.win != nil && n.win.IsVisible() && !a.win.IsMinimized() && !automationQuiet() {
+		a.startMiniFlight(false)
 	}
+	n.returnUntil = time.Time{}
 	if automationQuiet() {
 		a.win.ShowInactive()
 	} else {
 		a.showMainWindow()
 	}
+	n.setEnabled(n.enabled())
 }
 
 const miniFlightTime = 460 * time.Millisecond
+const miniFlightHandoff = 65 * time.Millisecond
 
 // Only the traveling silhouette uses a transient flyout. The destination is
 // always the existing notch window (including a player seated in the taskbar).
@@ -114,22 +113,36 @@ type miniFlight struct {
 	box, disc [2]ui.Rect
 	corner    [2]float32
 	at        time.Time
+	landed    time.Time
 	done      bool
 }
 
-func (n *notch) miniFlightTarget() (box, disc ui.Rect, radius float32) {
+func (n *notch) miniFlightTarget(compact bool) (box, disc ui.Rect, radius float32) {
 	display := n.resolveIslandDisplay()
 	z := n.islandZoomFor(display)
-	x, y := n.floatingIslandOrigin(display.WorkArea, islandOpenW*z, islandOpenH*z)
-	wasOpen, sheet := n.open, n.sheet
-	if slot := n.dock.slot; slot.parent != 0 {
-		n.open, n.sheet = true, islandNoSheet
-		x, y = n.dockCoordinates(slot)
-		n.open, n.sheet = wasOpen, sheet
+	w, h := float32(islandOpenW)*z, float32(islandOpenH)*z
+	discX, discY, discSize := (cinemaPadX+3)*z, (cinemaPadTop+3)*z, 24*z
+	radius = islandOpenR * z
+	if compact {
+		w, h = n.islandWidth()*z, islandMiniH*z
+		discX, discY, discSize = 6*z, 6*z, 32*z
+		radius = h / 2
 	}
-	box = ui.Rect{X: x + (n.winW-islandOpenW*z)/2, Y: y, W: islandOpenW * z, H: islandOpenH * z}
-	disc = ui.Rect{X: box.X + (cinemaPadX+3)*z, Y: box.Y + (cinemaPadTop+3)*z, W: 24 * z, H: 24 * z}
-	return box, disc, islandOpenR * z
+	x, y := n.floatingIslandOrigin(display.WorkArea, w, h)
+	if slot := n.dock.slot; slot.parent != 0 {
+		if compact {
+			w, h = slot.size()
+			discX, discY = min(5*z, h/4), min(5*z, h/4)
+			discSize, radius = h-2*discY, h/2
+			x = float32(slot.box.Min.X+slot.box.Dx()/2)/slot.scale() - n.winW/2
+			y = float32(slot.box.Min.Y) / slot.scale()
+		} else {
+			x, y = n.dockCoordinates(slot)
+		}
+	}
+	box = ui.Rect{X: x + (n.winW-w)/2, Y: y, W: w, H: h}
+	disc = ui.Rect{X: box.X + discX, Y: box.Y + discY, W: discSize, H: discSize}
+	return box, disc, radius
 }
 
 func (a *app) startMiniFlight(toMini bool) bool {
@@ -144,7 +157,7 @@ func (a *app) startMiniFlight(toMini bool) bool {
 		return r
 	}
 	bar, cover := onScreen(a.barBox), onScreen(a.barSpot.cover)
-	box, disc, radius := n.miniFlightTarget()
+	box, disc, radius := n.miniFlightTarget(toMini)
 	left := int(math.Floor(float64(min(bar.X, box.X)))) - 8
 	top := int(math.Floor(float64(min(bar.Y, box.Y)))) - 8
 	w := int(math.Ceil(float64(max(bar.X+bar.W, box.X+box.W)))) + 8 - left
@@ -159,7 +172,12 @@ func (a *app) startMiniFlight(toMini bool) bool {
 	m.win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: w, Height: h, Content: ui.View(func(c *ui.Context) { a.miniFlightView(c, m) })})
 	m.win.SetPosition(left, top)
 	m.win.SetAlwaysOnTop(true)
-	m.win.SetIgnoreMouseEvents(true)
+	if hwnd := m.win.NativeHandle(); notchUsesAlpha(hwnd) {
+		disableNotchWindowFrame(hwnd)
+		disableMiniFlightInput(hwnd)
+	} else {
+		m.win.SetIgnoreMouseEvents(true)
+	}
 	m.win.ShowInactive()
 	return true
 }
@@ -169,23 +187,31 @@ func (a *app) stopMiniFlight() {
 		a.mini.flight = nil
 		m.win.Hide()
 		m.win.Destroy()
+		if m.toMini && a.win.IsVisible() {
+			a.win.Invalidate()
+		}
 	}
 }
 
 func (a *app) miniFlightView(c *ui.Context, m *miniFlight) {
+	c.Root().Background(ui.Transparent)
 	if a.mini.flight != m {
 		return
 	}
 	if m.at.IsZero() {
 		m.at = c.Now()
+		if m.toMini {
+			a.win.Invalidate()
+		}
 	}
 	t := clamp01(float32(c.Now().Sub(m.at)) / float32(miniFlightTime))
 	k := 1 - (1-t)*(1-t)*(1-t)
 	fill := float32(1)
 	if m.toMini {
-		a.win.SetOpacity(float64(1 - easeRange(t, 0, .75)))
+		if !m.landed.IsZero() {
+			fill = 1 - clamp01(float32(c.Now().Sub(m.landed))/float32(miniFlightHandoff))
+		}
 	} else {
-		a.win.SetOpacity(float64(easeRange(t, .2, .8)))
 		k = 1 - k
 		fill = 1 - easeRange(t, .55, 1)
 	}
@@ -195,7 +221,7 @@ func (a *app) miniFlightView(c *ui.Context, m *miniFlight) {
 	if tr := a.pl.Current(); tr != nil && disc.W > 0 {
 		a.barDisc(c, tr, disc.W, discSmooth).Absolute().Left(disc.X).Top(disc.Y).Opacity(fill).PassThrough()
 	}
-	if t < 1 {
+	if t < 1 || !m.landed.IsZero() && fill > 0 {
 		c.AnimationFrame()
 	} else if !m.done {
 		m.done = true
@@ -203,12 +229,14 @@ func (a *app) miniFlightView(c *ui.Context, m *miniFlight) {
 			if a.mini.flight != m {
 				return
 			}
-			a.stopMiniFlight()
-			if m.toMini {
+			if m.toMini && m.landed.IsZero() {
+				m.landed = time.Now()
 				a.landMini()
-			} else {
-				a.win.SetOpacity(1)
+				m.done = false
+				m.win.Invalidate()
+				return
 			}
+			a.stopMiniFlight()
 		})
 	}
 }

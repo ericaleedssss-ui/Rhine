@@ -14,8 +14,8 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
-// The main player morphs to the real mini window, and the cover returns to
-// Now Playing. Reopening an existing mini player uses its original HWND.
+// The main player lands collapsed even with the pin saved. The return
+// button restores the main view, and an existing player keeps its HWND.
 func TestMiniModeNativeRoundTrip(t *testing.T) {
 	if os.Getenv("RHINE_ISLAND_NATIVE") != "1" {
 		t.Skip("requires an interactive Windows desktop")
@@ -49,7 +49,7 @@ func TestMiniModeNativeRoundTrip(t *testing.T) {
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Rhine Mini QA", Hidden: true, Width: min(1080, d.Width), Height: min(750, d.Height-80), X: d.X, Y: d.Y + 70, Content: ui.View(a.view)})
 		a.initNotch()
 		n = a.notch
-		cursorPoint = func() mygo.Point { return mygo.Point{X: int(n.screenX + n.winW/2), Y: int(n.screenY + 70)} }
+		cursorPoint = func() mygo.Point { return mygo.Point{X: d.X, Y: d.Y} }
 		a.win.Show()
 	})
 	t.Cleanup(func() {
@@ -125,12 +125,20 @@ func TestMiniModeNativeRoundTrip(t *testing.T) {
 		}
 		return desktop(a.mini.flight.win, "02-flight")
 	})
-	wait("expanded mini HWND and hidden main window", func() bool {
-		return a.mini.present() && n.open && n.win != nil && n.win.IsVisible() && !a.win.IsVisible()
+	wait("collapsed mini HWND and hidden main window", func() bool {
+		return a.mini.present() && a.mini.flight == nil && !n.open && n.win != nil && n.win.IsVisible() && !a.win.IsVisible()
 	})
 	var mini *mygo.Window
 	var hwnd uintptr
 	onMain(func() { mini, hwnd = n.win, n.win.NativeHandle() })
+	capture(func() error { return desktop(mini, "03-mini-capsule") })
+	onMain(func() {
+		cursorPoint = func() mygo.Point {
+			return mygo.Point{X: int(n.screenX + n.winW/2), Y: int(n.screenY + 22)}
+		}
+		n.poll()
+	})
+	wait("hover expanded the capsule", func() bool { return n.open })
 	time.Sleep(islandMorph + 160*time.Millisecond)
 	capture(func() error {
 		lines, loaded := a.pl.Lyrics()
@@ -158,9 +166,9 @@ func TestMiniModeNativeRoundTrip(t *testing.T) {
 		}
 		return saveNativeCinemaFrame(img, panel, "04-mini-comment")
 	})
-	click(mini, "打开正在播放")
+	click(mini, "返回主窗口")
 	wait("restored main and closed temporary mini", func() bool {
-		return a.nowPlaying && a.win.IsVisible() && !a.mini.active && a.mini.flight == nil && n.win == nil && !a.settings.Notch
+		return !a.nowPlaying && a.win.IsVisible() && !a.mini.active && a.mini.flight == nil && n.win == nil && !a.settings.Notch && a.settings.NotchPinOpen
 	})
 	capture(func() error { return desktop(a.win, "05-returned") })
 	onMain(func() {
@@ -171,7 +179,7 @@ func TestMiniModeNativeRoundTrip(t *testing.T) {
 		a.showMini()
 	})
 	wait("same existing mini window", func() bool {
-		return n.win == mini && n.win.NativeHandle() == hwnd && n.win.IsVisible() && !a.win.IsVisible()
+		return n.win == mini && n.win.NativeHandle() == hwnd && n.win.IsVisible() && !a.win.IsVisible() && !n.open
 	})
 	onMain(a.showMain)
 	wait("background setting preserved after return", func() bool {

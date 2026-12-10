@@ -11,7 +11,13 @@ var (
 	notchCreateRoundRectRgn = gdi32.NewProc("CreateRoundRectRgn")
 	notchSetWindowRgn       = user32.NewProc("SetWindowRgn")
 	notchGetDpiForWindow    = user32.NewProc("GetDpiForWindow")
+	miniFlightEnableWindow  = user32.NewProc("EnableWindow")
 )
+
+// Disable input without WS_EX_LAYERED, which interferes with DirectComposition.
+func disableMiniFlightInput(hwnd uintptr) {
+	miniFlightEnableWindow.Call(hwnd, 0)
+}
 
 // DWM can paint a border and shadow around the whole HWND even after the
 // application clips its surface to a much smaller region.

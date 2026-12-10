@@ -9,7 +9,7 @@ import (
 
 const (
 	trayPopupWidth  = 288 // 240 DIP menu, with room for its transparent shadow
-	trayPopupHeight = 481 // fits the transport and all command rows
+	trayPopupHeight = 440 // fits eight command rows, the transport, and shadow
 	trayPopupMargin = 24
 	// trayPopupGap is between the icon and the card, not the window: the
 	// window's transparent margin reaches over it.
@@ -245,7 +245,7 @@ func (a *app) trayCommands() [][]trayCommand {
 		{
 			{icon: iconLyrics, label: "桌面歌词", status: lyricsState, run: a.toggleDeskLyrics},
 			{icon: iconLock, label: lockLabel, status: lockState, run: a.toggleDeskLock},
-			{icon: iconMiniTray, label: "迷你模式", status: miniState, run: a.toggleMini},
+			{icon: iconMiniWin, label: "迷你模式", status: miniState, run: a.toggleMini},
 		},
 		{
 			{icon: iconSettings, label: "设置…", run: front(a.openSettings)},

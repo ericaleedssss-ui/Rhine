@@ -22,18 +22,22 @@ type cinemaToolState struct {
 }
 
 const (
-	cinemaToolsY   = 12 // link and lock keep their pre-lyric-stage coordinates
+	cinemaToolsY   = 12
 	cinemaToolsH   = 34
 	cinemaToolSize = 32
 	cinemaToolGap  = 6
-	cinemaToolsW   = 2*cinemaToolSize + cinemaToolGap
 )
+
+func (n *notch) cinemaToolsWidth() float32 {
+	if n.a.mini.present() {
+		return 3*cinemaToolSize + 2*cinemaToolGap
+	}
+	return 2*cinemaToolSize + cinemaToolGap
+}
 
 func (n *notch) cinemaActions(c *ui.Context, tr *netease.Track, ink palette, enabled bool) {
 	s := &n.island.tools
-	// Anchor both tools to the right edge so moving comments to the transport
-	// row doesn't shift the copy link or the trailing control.
-	ui.Row(c).Absolute().Right(cinemaPadX).Top(cinemaToolsY).Size(cinemaToolsW, cinemaToolsH).
+	ui.Row(c).Absolute().Right(cinemaPadX).Top(cinemaToolsY).Size(n.cinemaToolsWidth(), cinemaToolsH).
 		Gap(cinemaToolGap).AlignItems(ui.Center).Children(func() {
 		link := songLinkAction(tr, func(err error) {
 			if err != nil {
@@ -78,6 +82,15 @@ func (n *notch) cinemaActions(c *ui.Context, tr *netease.Track, ink palette, ena
 				n.setIslandPinOpen(!locked)
 			}
 		})
+		if n.a.mini.present() {
+			ui.Box(c.Key("main-window-slot")).Size(cinemaToolSize, cinemaToolSize).Center().Children(func() {
+				back := iconButton(c.Key("main-window"), iconMiniWin, 17, ink.text.Alpha(.86), "返回主窗口").
+					Size(26, 26).FocusRing(false).Disabled(!enabled).Cursor(ui.CursorPointer)
+				if back.Clicked() {
+					n.a.post(n.a.closeMini)
+				}
+			})
+		}
 	})
 }
 

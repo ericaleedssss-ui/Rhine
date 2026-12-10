@@ -126,7 +126,7 @@ func newNotch(a *app) *notch {
 
 func (n *notch) createWindow() {
 	a := n.a
-	if n.edge && n.enabled() && a.settings.NotchPinOpen && !n.hello {
+	if n.edge && n.enabled() && a.settings.NotchPinOpen && !n.hello && !a.mini.present() {
 		n.open = true
 	}
 	n.place()
