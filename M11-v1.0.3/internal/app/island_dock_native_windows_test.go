@@ -23,7 +23,7 @@ func TestIslandNativeTaskbarDock(t *testing.T) {
 	result := make(chan error, 1)
 	mygo.RunOnMain(func() {
 		a := newTestApp()
-		a.settings.Notch, a.settings.NotchVirtual = true, true
+		a.mini.active = true
 		a.settings.NotchScale = 1.4
 		a.opaqueGlass = true // keep captured edge pixels independent of the wallpaper
 		seedCinemaQA(a, art)

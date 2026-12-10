@@ -303,11 +303,7 @@ func (n *notch) islandAdjustView(c *ui.Context) {
 					n.resetIslandPosition(c.Now())
 				case 2:
 					n.flushIslandOptics()
-					if n.a.mini.active {
-						n.a.closeMini()
-					} else {
-						n.a.setNotchEnabled(false)
-					}
+					n.a.post(n.a.closeMini)
 				}
 			}
 		})

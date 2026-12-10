@@ -138,7 +138,7 @@ func TestIslandCinemaBackdropRetainsVerticalFraming(t *testing.T) {
 // The toolbar icon copies the URL in one click without opening a share popup.
 func TestIslandCinemaCopyLink(t *testing.T) {
 	a := newTestApp()
-	a.settings.Notch, a.settings.NotchVirtual = true, true
+	a.mini.active = true
 	art, photo := loadCinemaQA(t)
 	seedCinemaQA(a, art)
 	longTitle := strings.Repeat("很长的歌名", 18)
@@ -168,12 +168,14 @@ func TestIslandCinemaCopyLink(t *testing.T) {
 		row, ok := tt.Find("复制链接")
 		id, idOK := tt.Find("打开正在播放")
 		lock, lockOK := tt.Find("锁定展开")
+		back, backOK := tt.Find("返回主窗口")
 		z := float32(zoom)
 		left := (islandWindowW - islandOpenW*z) / 2
-		// 456,13 was the chain's card-relative origin before comments moved.
-		if !ok || !idOK || !lockOK || id.X+id.W > row.X || row.X+row.W > lock.X ||
-			math.Abs(float64(row.X-left-456*z)) > .1 || math.Abs(float64(row.Y-13*z)) > .1 {
-			t.Fatalf("chain moved or overlaps a header control at scale %v: %v %v %v", zoom, id, row, lock)
+		if !ok || !idOK || !lockOK || !backOK || id.X+id.W > row.X || row.X+row.W > lock.X || lock.X+lock.W > back.X ||
+			math.Abs(float64(back.X+back.W/2-left-510*z)) > .1 ||
+			math.Abs(float64((back.X+back.W/2)-(lock.X+lock.W/2)-38*z)) > .1 ||
+			math.Abs(float64((lock.X+lock.W/2)-(row.X+row.W/2)-38*z)) > .1 {
+			t.Fatalf("header controls overlap or are out of position at scale %v: %v %v %v %v", zoom, id, row, lock, back)
 		}
 		accentPixels := func() int {
 			image := tt.Image()
@@ -222,7 +224,7 @@ func TestIslandCinemaCopyLink(t *testing.T) {
 // lyrics during vocals in interval mode and can open the shared drawer.
 func TestIslandCinemaHotCommentsStayInSync(t *testing.T) {
 	a, _, _ := quietApp(5 * time.Second)
-	a.settings.Notch, a.settings.NotchVirtual = true, true
+	a.mini.active = true
 	a.motion = motionOff
 	n := &notch{a: a, edge: true, open: true, winW: islandWindowW, winH: islandWindowH}
 	a.notch = n
@@ -272,7 +274,7 @@ func TestIslandCinemaHotCommentsStayInSync(t *testing.T) {
 // The five transport controls keep the center and the speaker controls playback volume without switching devices.
 func TestIslandCinemaVolumeTransport(t *testing.T) {
 	a := newTestApp()
-	a.settings.Notch, a.settings.NotchVirtual = true, true
+	a.mini.active = true
 	art, photo := loadCinemaQA(t)
 	seedCinemaQA(a, art)
 	n := &notch{a: a, edge: true, open: true, winW: islandWindowW, winH: islandWindowH}
@@ -336,7 +338,7 @@ func TestIslandCinemaVolumeTransport(t *testing.T) {
 // The lock and settings act on the same persisted pin.
 func TestIslandCinemaPinOpen(t *testing.T) {
 	a := newTestApp()
-	a.settings.Notch, a.settings.NotchVirtual = true, true
+	a.mini.active = true
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
 	n := &notch{a: a, edge: true, open: true, winW: islandWindowW, winH: islandWindowH}
 	a.notch = n

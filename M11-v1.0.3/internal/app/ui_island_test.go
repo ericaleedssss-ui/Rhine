@@ -20,7 +20,7 @@ import (
 // The pinned capsule expands on click and gives its progress control the pointer.
 func TestIslandClickAndSeek(t *testing.T) {
 	a := newTestApp()
-	a.settings.Notch, a.settings.NotchVirtual = true, true
+	a.mini.active = true
 	a.pl.Cue([]netease.Track{{ID: 7, Name: "成れの果て", Artists: []netease.Artist{{Name: "Trooper Salute"}}, Duration: 395000}})
 	n := &notch{a: a, edge: true, winW: islandWindowW, winH: 240}
 	a.pl.SetLyrics([]lyrics.Line{{Text: "自由を知って", Translation: "终于懂得自由", Words: []lyrics.Word{
@@ -86,7 +86,7 @@ func TestIslandMarquee(t *testing.T) {
 func TestIslandDirectAdjust(t *testing.T) {
 	a := newTestApp()
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
-	a.settings.Notch, a.settings.NotchVirtual = true, true
+	a.mini.active = true
 	display := mygo.Display{WorkArea: mygo.Rectangle{Width: 1200, Height: 800}}
 	n := &notch{a: a, edge: true, winW: islandWindowW, winH: 260, islandDisplay: display}
 	original := cursorPoint
@@ -183,7 +183,7 @@ func TestIslandUnifiedSheets(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
-	a.settings.Notch, a.settings.NotchVirtual = true, true
+	a.mini.active = true
 	a.settings.NotchLightGlass = true // exercise a legacy light profile
 	n := &notch{a: a, edge: true, edgeAlpha: true, open: true, winW: islandWindowW, winH: islandWindowH}
 	a.notch = n
@@ -305,7 +305,7 @@ func TestIslandLyricFollowsSungPosition(t *testing.T) {
 func TestIslandVisualGallery(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.settings.Notch, a.settings.NotchVirtual, a.settings.NotchActivity = true, true, true
+	a.mini.active, a.settings.NotchActivity = true, true
 	a.settings.GlassClear, a.settings.GlassBend = .62, .55
 	art, photo := loadCinemaQA(t)
 	seedCinemaQA(a, art)
@@ -407,7 +407,7 @@ func TestIslandVisualGallery(t *testing.T) {
 func TestIslandGlassTransmission(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.settings.Notch, a.settings.NotchVirtual = true, true
+	a.mini.active = true
 	a.settings.GlassClear = .6
 	n := &notch{a: a, edge: true, edgeAlpha: true, winW: islandWindowW, winH: islandWindowH}
 	sample := func(bg ui.Color) int {

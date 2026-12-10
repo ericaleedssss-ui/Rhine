@@ -8,8 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Mini mode temporarily replaces the main window. The saved Notch preference
-// independently controls whether the same player also appears with main open.
+// Mini mode temporarily replaces the main window.
 type miniMode struct {
 	active bool
 	flight *miniFlight
@@ -19,7 +18,12 @@ func (m miniMode) present() bool {
 	return m.active && (m.flight == nil || !m.flight.landed.IsZero())
 }
 
-func (n *notch) enabled() bool { return n.a.settings.Notch || n.a.mini.present() }
+func (n *notch) enabled() bool {
+	if n.edge {
+		return n.a.mini.present()
+	}
+	return n.a.settings.Notch || n.a.mini.present()
+}
 
 // onShowMini stands in for the window switch in input tests.
 var onShowMini func(*app)
@@ -46,9 +50,6 @@ func (a *app) showMini() {
 	}
 	a.mini.active = true
 	if !automationQuiet() && a.win.IsVisible() && !a.win.IsMinimized() && a.startMiniFlight(true) {
-		if n.win != nil && n.win.IsVisible() {
-			n.win.Hide()
-		}
 		a.hideMainForMini()
 		return
 	}
@@ -64,20 +65,10 @@ func (a *app) hideMainForMini() {
 
 func (a *app) landMini() {
 	n := a.notch
-	wasExpanded := n.open || n.sheet != islandNoSheet
 	n.closeIslandOutputs()
 	n.open, n.wakeAt = false, time.Time{}
 	// Give the capsule time to land before a pointer already over it can open it.
 	n.returnUntil = time.Now().Add(200 * time.Millisecond)
-	if n.win != nil {
-		if n.dock.slot.parent != 0 {
-			if wasExpanded {
-				n.beginDockCollapse()
-			}
-		} else {
-			n.place()
-		}
-	}
 	n.setEnabled(true)
 	if n.win != nil && n.win.IsVisible() {
 		n.win.Invalidate()
@@ -100,19 +91,17 @@ func (a *app) closeMini() {
 	incoming := !a.mini.present()
 	a.stopMiniFlight()
 	a.mini.active = false
-	// A background player may stay visible, so don't make a second copy of it
-	// fly to the bar. Never fade the native DirectComposition HWND itself.
-	if !incoming && !n.enabled() && n.open && n.sheet == islandNoSheet &&
-		n.win != nil && n.win.IsVisible() && !a.win.IsMinimized() && !automationQuiet() {
+	if !incoming && !a.nowPlaying && n.win != nil && n.win.IsVisible() &&
+		!a.win.IsMinimized() && !automationQuiet() {
 		a.startMiniFlight(false)
 	}
 	n.returnUntil = time.Time{}
+	n.setEnabled(n.enabled())
 	if automationQuiet() {
 		a.win.ShowInactive()
 	} else {
 		a.showMainWindow()
 	}
-	n.setEnabled(n.enabled())
 }
 
 const miniFlightTime = 460 * time.Millisecond
@@ -128,35 +117,26 @@ type miniFlight struct {
 	at        time.Time
 	duration  time.Duration
 	landed    time.Time
+	barShown  bool
 	done      bool
 }
 
-func (n *notch) miniFlightTarget(compact bool) (box, disc ui.Rect, radius float32) {
+func (n *notch) miniFlightCapsule() (box, disc ui.Rect, radius float32) {
 	display := n.resolveIslandDisplay()
 	z := n.islandZoomFor(display)
-	w, h := float32(islandOpenW)*z, float32(islandOpenH)*z
-	discX, discY, discSize := (cinemaPadX+3)*z, (cinemaPadTop+3)*z, 24*z
-	radius = islandOpenR * z
-	if compact {
-		w, h = n.islandWidth()*z, islandMiniH*z
-		discX, discY, discSize = 6*z, 6*z, 32*z
-		radius = h / 2
-	}
+	w, h := n.islandWidth()*z, islandMiniH*z
+	inset, discSize := 6*z, 32*z
 	x, y := n.floatingIslandOrigin(display.WorkArea, w, h)
 	if slot := n.dock.slot; slot.parent != 0 {
-		if compact {
-			w, h = slot.size()
-			discX, discY = min(5*z, h/4), min(5*z, h/4)
-			discSize, radius = h-2*discY, h/2
-			x = float32(slot.box.Min.X+slot.box.Dx()/2)/slot.scale() - n.winW/2
-			y = float32(slot.box.Min.Y) / slot.scale()
-		} else {
-			x, y = n.dockCoordinates(slot)
-		}
+		w, h = slot.size()
+		inset = min(5*z, h/4)
+		discSize = h - 2*inset
+		x = float32(slot.box.Min.X+slot.box.Dx()/2)/slot.scale() - n.winW/2
+		y = float32(slot.box.Min.Y) / slot.scale()
 	}
 	box = ui.Rect{X: x + (n.winW-w)/2, Y: y, W: w, H: h}
-	disc = ui.Rect{X: box.X + discX, Y: box.Y + discY, W: discSize, H: discSize}
-	return box, disc, radius
+	disc = ui.Rect{X: box.X + inset, Y: box.Y + inset, W: discSize, H: discSize}
+	return box, disc, h / 2
 }
 
 func (a *app) startMiniFlight(toMini bool) bool {
@@ -171,7 +151,7 @@ func (a *app) startMiniFlight(toMini bool) bool {
 		return r
 	}
 	bar, cover := onScreen(a.barBox), onScreen(a.barSpot.cover)
-	box, disc, radius := n.miniFlightTarget(toMini)
+	box, disc, radius := n.miniFlightCapsule()
 	left := int(math.Floor(float64(min(bar.X, box.X)))) - 8
 	top := int(math.Floor(float64(min(bar.Y, box.Y)))) - 8
 	w := int(math.Ceil(float64(max(bar.X+bar.W, box.X+box.W)))) + 8 - left
@@ -225,7 +205,11 @@ func (a *app) miniFlightView(c *ui.Context, m *miniFlight) {
 		}
 	} else {
 		k = 1 - k
-		fill = 1 - easeRange(t, .55, 1)
+		fill = 1 - easeRange(t, .8, 1)
+		if t >= .8 && !m.barShown {
+			m.barShown = true
+			a.win.Invalidate()
+		}
 	}
 	box, disc := lerpRect(m.box[0], m.box[1], k), lerpRect(m.disc[0], m.disc[1], k)
 	ui.Box(c.Key("mini-flight")).Absolute().Left(box.X).Top(box.Y).Size(box.W, box.H).Radius(lerp(m.corner[0], m.corner[1], k)).

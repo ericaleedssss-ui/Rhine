@@ -14,8 +14,8 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
-// The main player lands collapsed even with the pin saved. The return
-// button restores the main view, and an existing player keeps its HWND.
+// The two windows replace each other, even with the old background option
+// saved. Both directions travel between the main bar and the compact capsule.
 func TestMiniModeNativeRoundTrip(t *testing.T) {
 	if os.Getenv("RHINE_ISLAND_NATIVE") != "1" {
 		t.Skip("requires an interactive Windows desktop")
@@ -31,6 +31,7 @@ func TestMiniModeNativeRoundTrip(t *testing.T) {
 	a.art.art[netease.Sized(cinemaQACoverURL, 120)] = art
 	a.comments = commentState{track: 9, loaded: true, hot: []netease.Comment{{ID: 1, Content: "黄昏的风从屋檐下吹来。", LikedCount: 318}}}
 	a.settings = defaultSettings()
+	a.settings.Notch, a.settings.NotchVirtual = true, true
 	a.settings.NotchScale, a.settings.NotchPinOpen = 1, true
 	a.settings.NotchPosition = &islandPosition{X: .78, Y: .11}
 	a.motion = motionFull
@@ -112,7 +113,9 @@ func TestMiniModeNativeRoundTrip(t *testing.T) {
 		}
 		t.Fatalf("no usable %q button", label)
 	}
-	wait("main player bar", func() bool { return a.barBox.W > 0 })
+	wait("main player bar without a background capsule", func() bool {
+		return a.barBox.W > 0 && a.win.IsVisible() && n.win == nil
+	})
 	capture(func() error { return desktop(a.win, "01-main") })
 	click(a.win, "迷你模式")
 	wait("visible traveling silhouette with the main window already hidden", func() bool {
@@ -129,16 +132,15 @@ func TestMiniModeNativeRoundTrip(t *testing.T) {
 		return a.mini.present() && a.mini.flight == nil && !n.open && n.win != nil && n.win.IsVisible() && !a.win.IsVisible()
 	})
 	var mini *mygo.Window
-	var hwnd uintptr
-	onMain(func() { mini, hwnd = n.win, n.win.NativeHandle() })
+	onMain(func() { mini = n.win })
 	capture(func() error { return desktop(mini, "03-mini-capsule") })
 	onMain(func() {
 		cursorPoint = func() mygo.Point {
 			return mygo.Point{X: int(n.screenX + n.winW/2), Y: int(n.screenY + 22)}
 		}
-		n.poll()
 	})
-	wait("hover expanded the capsule", func() bool { return n.open })
+	click(mini, "展开迷你播放器")
+	wait("click expanded the capsule", func() bool { return n.open })
 	time.Sleep(islandMorph + 160*time.Millisecond)
 	capture(func() error {
 		lines, loaded := a.pl.Lyrics()
@@ -166,60 +168,51 @@ func TestMiniModeNativeRoundTrip(t *testing.T) {
 		}
 		return saveNativeCinemaFrame(img, panel, "04-mini-comment")
 	})
+	var capsuleHeight float32
+	onMain(func() { capsuleHeight = islandMiniH * n.islandZoom() })
 	click(mini, "返回主窗口")
+	wait("returning capsule with the mini window gone", func() bool {
+		m := a.mini.flight
+		return m != nil && !m.toMini && m.box[1].H == capsuleHeight &&
+			m.win.IsVisible() && !m.at.IsZero() && time.Since(m.at) >= 70*time.Millisecond &&
+			a.win.IsVisible() && n.win == nil
+	})
+	capture(func() error {
+		if a.mini.flight == nil {
+			return fmt.Errorf("return flight ended before capture")
+		}
+		return desktop(a.mini.flight.win, "05-return-flight")
+	})
 	wait("restored main and closed temporary mini", func() bool {
-		return !a.nowPlaying && a.win.IsVisible() && !a.mini.active && a.mini.flight == nil && n.win == nil && !a.settings.Notch && a.settings.NotchPinOpen
+		return !a.nowPlaying && a.win.IsVisible() && !a.mini.active && a.mini.flight == nil && n.win == nil && a.settings.NotchPinOpen
 	})
 	capture(func() error { return desktop(a.win, "05-returned") })
 	onMain(func() {
-		a.settings.Notch = true
 		a.settings.Motion = "lite"
 		a.motion = motionLite
-		n.setEnabled(n.enabled())
-		mini, hwnd = n.win, n.win.NativeHandle()
-	})
-	wait("existing mini visible with the main window", func() bool {
-		return a.win.IsVisible() && mini.IsVisible()
+		cursorPoint = func() mygo.Point { return mygo.Point{} }
 	})
 	click(a.win, "迷你模式")
-	wait("short animation from the main window with a background mini already present", func() bool {
+	wait("short animation to mini mode", func() bool {
 		m := a.mini.flight
 		return m != nil && m.win.IsVisible() && !m.at.IsZero() && time.Since(m.at) >= 90*time.Millisecond && m.duration < miniFlightTime &&
-			!a.win.IsVisible() && !mini.IsVisible()
+			!a.win.IsVisible() && n.win == nil
 	})
 	capture(func() error {
 		if a.mini.flight == nil {
 			return fmt.Errorf("short mini flight ended before capture")
 		}
-		return desktop(a.mini.flight.win, "05-existing-mini-flight")
+		return desktop(a.mini.flight.win, "05-lite-flight")
 	})
-	wait("same existing mini window", func() bool {
-		return a.mini.flight == nil && n.win == mini && n.win.NativeHandle() == hwnd && n.win.IsVisible() && !a.win.IsVisible() && !n.open
+	wait("second entry starts collapsed", func() bool {
+		return a.mini.flight == nil && n.win != nil && n.win.IsVisible() && !a.win.IsVisible() && !n.open
 	})
 	onMain(a.showMain)
-	wait("background setting preserved after return", func() bool {
-		return a.win.IsVisible() && n.win == mini && n.win.NativeHandle() == hwnd && a.settings.Notch && !a.mini.active
+	wait("return from the collapsed capsule also dismisses mini mode", func() bool {
+		return a.win.IsVisible() && n.win == nil && !a.mini.active && a.mini.flight == nil
 	})
 	if frames != "" {
 		onMain(func() {
-			n.setEnabled(false)
-			a.settings.Notch = false
-			a.toggleTrayPopup()
-		})
-		time.Sleep(300 * time.Millisecond)
-		capture(func() error {
-			w, ok := a.trayPopup.(interface{ NativeHandle() uintptr })
-			if !ok {
-				return fmt.Errorf("no native tray popup")
-			}
-			img := captureBehind(w.NativeHandle())
-			if img == nil {
-				return fmt.Errorf("no tray popup pixels")
-			}
-			return saveNativeCinemaFrame(img, img.Bounds(), "06-tray")
-		})
-		onMain(func() {
-			a.closeTrayPopup()
 			a.settingsOpen, a.settingsTab, a.settingsQuery = true, settingsSystem, "迷你模式"
 			a.redraw()
 		})

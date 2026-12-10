@@ -23,7 +23,7 @@ func TestIslandNativeFloatingRefraction(t *testing.T) {
 	mygo.RunOnMain(func() {
 		a := newTestApp()
 		a.settings = defaultSettings()
-		a.settings.Notch, a.settings.NotchVirtual = true, true
+		a.mini.active = true
 		a.settings.NotchGlassMode = "clear"
 		a.settings.GlassClear, a.settings.GlassBend = 1, 0
 		a.opaqueGlass = false

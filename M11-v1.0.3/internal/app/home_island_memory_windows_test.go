@@ -42,8 +42,7 @@ func TestNativeHomeIslandMemory(t *testing.T) {
 	a := rhineM6Fixture(t, "comments")
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
 	main(func() {
-		a.settings.NotchVirtual = true
-		a.settings.Notch = false
+		a.settings.Motion = "off"
 		a.settings.SidebarWeather = false
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Rhine memory QA", Width: 1500, Height: 900, Content: ui.View(a.view)})
 		a.initNotch()
@@ -86,21 +85,21 @@ func TestNativeHomeIslandMemory(t *testing.T) {
 	stage("playlist, island off")
 	main(func() { a.open(route{page: pageHome}); a.win.Invalidate() })
 	stage("home, island off")
-	main(func() { a.toggleNotch() })
+	main(a.toggleMini)
 	stage("home, island on")
 	var window *mygo.Window
-	main(func() { window = a.notch.win; a.toggleNotch() })
+	main(func() { window = a.notch.win; a.toggleMini() })
 	if window == nil || !window.IsDestroyed() {
 		t.Fatal("turning off the island did not destroy its window")
 	}
 	stage("home, island off again")
-	main(func() { a.toggleNotch() })
+	main(a.toggleMini)
 	var restored bool
 	main(func() { restored = a.notch.win != nil && a.notch.win != window && a.notch.edgeAlpha })
 	if !restored {
 		t.Fatal("turning the island on again did not restore its transparent window")
 	}
-	main(func() { a.toggleNotch() })
+	main(a.toggleMini)
 	// Keep repainting during the sample to exercise the glass renderer under load.
 	active := func(label string) {
 		for range 90 {

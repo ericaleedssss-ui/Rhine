@@ -1162,40 +1162,36 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 	})
 	if a.notch != nil {
 		k.group("迷你模式", func() {
-			hint := "在屏幕顶部展开播放控件"
-			activityLabel, activityHint := "播放时显示封面和波形", "在刘海两侧显示，可能遮挡附近的菜单栏图标"
-			pinLabel, pinHint := "在没有刘海的屏幕上常驻", "关闭时，将鼠标移到屏幕顶部中央可展开播放器"
-			if a.notch.edge {
-				hint = "鼠标在主屏幕顶部中央停留片刻即可展开，移开后自动收起"
-				activityLabel, activityHint = "收起时显示波形", "在歌词右侧显示音频波形"
-				pinLabel, pinHint = "收起时常驻", "关闭时只在鼠标移到屏幕顶部后出现"
-			}
-			k.row("显示迷你模式", hint, func() {
-				k.toggle("notch-player", "显示迷你模式", &s.Notch, false, nil)
-			})
-			k.sub(activityLabel, activityHint, s.Notch, func() {
-				k.toggle("notch-activity", activityLabel, &s.NotchActivity, false, nil)
-			})
-			k.sub(pinLabel, pinHint, s.Notch, func() {
-				k.toggle("notch-virtual", pinLabel, &s.NotchVirtual, false, nil)
-			})
-			if a.notch.edge {
-				k.sub("迷你模式大小和位置", "等比缩放，拖动时可吸附屏幕四边", s.Notch, func() {
-					if k.button("adjust-island", "调整迷你模式", iconSettings, !s.Notch, false).Clicked() {
-						a.notch.beginIslandAdjust()
-					}
+			if !a.notch.edge {
+				k.row("显示迷你模式", "在屏幕顶部展开播放控件", func() {
+					k.toggle("notch-player", "显示迷你模式", &s.Notch, false, nil)
 				})
-				k.sub("收起宽度", "歌词区域随宽度调整，窄屏上自动收窄", s.Notch, func() {
-					selected := s.NotchWidth
-					if selected == "" {
-						selected = islandWidths[1]
-					}
-					if a.paneSelect(k.c.Key("island-width"), "收起宽度", &selected, islandWidths[:]) {
-						s.NotchWidth = selected
-						a.changed()
-					}
+				k.sub("播放时显示封面和波形", "在刘海两侧显示，可能遮挡附近的菜单栏图标", s.Notch, func() {
+					k.toggle("notch-activity", "播放时显示封面和波形", &s.NotchActivity, false, nil)
 				})
+				k.sub("在没有刘海的屏幕上常驻", "关闭时，将鼠标移到屏幕顶部中央可展开播放器", s.Notch, func() {
+					k.toggle("notch-virtual", "在没有刘海的屏幕上常驻", &s.NotchVirtual, false, nil)
+				})
+				return
 			}
+			k.row("迷你模式", "点击胶囊展开，可在面板内调整大小和位置", func() {
+				if k.button("notch-player", "进入迷你模式", iconMiniWin, false, false).Clicked() {
+					a.post(a.showMini)
+				}
+			})
+			k.row("收起时显示波形", "在歌词右侧显示音频波形", func() {
+				k.toggle("notch-activity", "收起时显示波形", &s.NotchActivity, false, nil)
+			})
+			k.row("收起宽度", "歌词区域随宽度调整，窄屏上自动收窄", func() {
+				selected := s.NotchWidth
+				if selected == "" {
+					selected = islandWidths[1]
+				}
+				if a.paneSelect(k.c.Key("island-width"), "收起宽度", &selected, islandWidths[:]) {
+					s.NotchWidth = selected
+					a.changed()
+				}
+			})
 		})
 	}
 	k.group("系统媒体", func() {

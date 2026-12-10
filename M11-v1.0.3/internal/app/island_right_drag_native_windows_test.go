@@ -67,7 +67,7 @@ func TestIslandNativeRightDrag(t *testing.T) {
 	var start image.Point
 	main(func() {
 		a = newTestApp()
-		a.settings.Notch, a.settings.NotchVirtual = true, true
+		a.mini.active = true
 		a.initNotch()
 		n = a.notch
 		hwnd = n.win.NativeHandle()

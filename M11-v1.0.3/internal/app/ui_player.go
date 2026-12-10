@@ -682,6 +682,9 @@ func (a *app) playerBar(c *ui.Context) {
 	} else {
 		bar.Background(ui.RGB(29, 29, 34))
 	}
+	if flight := a.mini.flight; flight != nil && !flight.toMini && !flight.barShown {
+		bar.Opacity(0)
+	}
 	available := ww - left - right - 72*unit
 	songChrome := discSize + infoGap + 2*slot + 2*actionGap
 	sideTarget := max(toolsWidth, songChrome+152*unit)

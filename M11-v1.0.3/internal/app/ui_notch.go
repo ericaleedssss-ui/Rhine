@@ -126,9 +126,6 @@ func newNotch(a *app) *notch {
 
 func (n *notch) createWindow() {
 	a := n.a
-	if n.edge && n.enabled() && a.settings.NotchPinOpen && !n.hello && !a.mini.present() {
-		n.open = true
-	}
 	n.place()
 	background := ""
 	if n.edge {
@@ -265,8 +262,6 @@ func (n *notch) resolveIslandDisplay() mygo.Display {
 	}
 	return mygo.Screen.PrimaryDisplay()
 }
-
-func (a *app) toggleNotch() { a.setNotchEnabled(!a.settings.Notch) }
 
 func (a *app) setNotchEnabled(on bool) {
 	a.settings.Notch = on

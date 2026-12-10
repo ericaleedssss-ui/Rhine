@@ -50,7 +50,7 @@ func testIslandNativeFlyout(t *testing.T) {
 	result := make(chan error, 1)
 	mygo.RunOnMain(func() {
 		a := newTestApp()
-		a.settings.Notch, a.settings.NotchVirtual = true, true
+		a.mini.active = true
 		a.opaqueGlass = true // isolate silhouette coverage from glass tint
 		a.pl.Cue([]netease.Track{{ID: 1, Name: "Rhine Island", Artists: []netease.Artist{{Name: "Native QA"}}}})
 		d := mygo.Screen.PrimaryDisplay()

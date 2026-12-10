@@ -71,8 +71,8 @@ type settings struct {
 	DeskFont           string  `json:"deskFont,omitempty"`
 	DeskWholeLines     bool    `json:"deskWholeLines,omitempty"`
 
-	// Notch shows the quick player around the notch: the listener turns
-	// it on.
+	// Notch shows the quick player around the macOS notch. Windows mini mode
+	// is temporary and ignores this saved preference.
 	Notch bool `json:"notch"`
 	// NotchActivity shows the cover and the music's levels beside the
 	// notch while music plays, which hides the menu bar there.
