@@ -45,11 +45,21 @@ func (a *app) showMini() {
 		a.stopMiniFlight()
 	}
 	a.mini.active = true
-	if !automationQuiet() && a.win.IsVisible() && !a.win.IsMinimized() &&
-		(n.win == nil || !n.win.IsVisible()) && a.startMiniFlight(true) {
+	if !automationQuiet() && a.win.IsVisible() && !a.win.IsMinimized() && a.startMiniFlight(true) {
+		if n.win != nil && n.win.IsVisible() {
+			n.win.Hide()
+		}
+		a.hideMainForMini()
 		return
 	}
 	a.landMini()
+}
+
+func (a *app) hideMainForMini() {
+	if a.win.IsVisible() {
+		a.closePrivateMessages()
+		a.win.Hide()
+	}
 }
 
 func (a *app) landMini() {
@@ -71,11 +81,14 @@ func (a *app) landMini() {
 	n.setEnabled(true)
 	if n.win != nil && n.win.IsVisible() {
 		n.win.Invalidate()
-		a.win.Hide()
+		a.hideMainForMini()
 	} else {
 		// A failed native window switch must not strand the user.
 		a.mini.active = false
 		n.setEnabled(n.enabled())
+		if !a.win.IsVisible() {
+			a.win.ShowInactive()
+		}
 	}
 }
 
@@ -113,6 +126,7 @@ type miniFlight struct {
 	box, disc [2]ui.Rect
 	corner    [2]float32
 	at        time.Time
+	duration  time.Duration
 	landed    time.Time
 	done      bool
 }
@@ -147,7 +161,7 @@ func (n *notch) miniFlightTarget(compact bool) (box, disc ui.Rect, radius float3
 
 func (a *app) startMiniFlight(toMini bool) bool {
 	n := a.notch
-	if !n.edge || n.dragStart != nil || n.returnMove != nil || n.dock.move != nil || a.motion != motionFull || a.tray == nil || a.mini.flight != nil || a.barBox.W <= 0 {
+	if !n.edge || n.dragStart != nil || n.returnMove != nil || n.dock.move != nil || a.motion == motionOff || a.tray == nil || a.mini.flight != nil || a.barBox.W <= 0 {
 		return false
 	}
 	cb := a.win.ContentBounds()
@@ -167,7 +181,11 @@ func (a *app) startMiniFlight(toMini bool) bool {
 		r.Y -= float32(top)
 		return r
 	}
-	m := &miniFlight{toMini: toMini, box: [2]ui.Rect{in(bar), in(box)}, disc: [2]ui.Rect{in(cover), in(disc)}, corner: [2]float32{bar.H / 2, radius}}
+	duration := miniFlightTime
+	if a.motion == motionLite {
+		duration = 280 * time.Millisecond
+	}
+	m := &miniFlight{toMini: toMini, duration: duration, box: [2]ui.Rect{in(bar), in(box)}, disc: [2]ui.Rect{in(cover), in(disc)}, corner: [2]float32{bar.H / 2, radius}}
 	a.mini.flight = m
 	m.win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: w, Height: h, Content: ui.View(func(c *ui.Context) { a.miniFlightView(c, m) })})
 	m.win.SetPosition(left, top)
@@ -187,9 +205,6 @@ func (a *app) stopMiniFlight() {
 		a.mini.flight = nil
 		m.win.Hide()
 		m.win.Destroy()
-		if m.toMini && a.win.IsVisible() {
-			a.win.Invalidate()
-		}
 	}
 }
 
@@ -200,11 +215,8 @@ func (a *app) miniFlightView(c *ui.Context, m *miniFlight) {
 	}
 	if m.at.IsZero() {
 		m.at = c.Now()
-		if m.toMini {
-			a.win.Invalidate()
-		}
 	}
-	t := clamp01(float32(c.Now().Sub(m.at)) / float32(miniFlightTime))
+	t := clamp01(float32(c.Now().Sub(m.at)) / float32(m.duration))
 	k := 1 - (1-t)*(1-t)*(1-t)
 	fill := float32(1)
 	if m.toMini {

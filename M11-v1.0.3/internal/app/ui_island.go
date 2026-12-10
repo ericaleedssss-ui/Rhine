@@ -91,6 +91,15 @@ func (n *notch) islandView(c *ui.Context) {
 		targetOffY = (slotTop - n.screenY) / z
 	}
 	tw, th := n.target()
+	flight := a.mini.flight
+	landingMini := flight != nil && !flight.landed.IsZero() && !n.open && !n.dock.collapsing
+	if landingMini {
+		// The traveling capsule already performed the morph.
+		stage.Jump("width", tw)
+		stage.Jump("height", th)
+		stage.Jump("radius", n.islandRadius(th))
+		stage.Jump("wake", 0)
+	}
 	w := stage.AnimateTo("width", tw, morph)
 	h := stage.AnimateTo("height", th, morph)
 	radius := stage.AnimateTo("radius", n.islandRadius(th), morph)
@@ -259,6 +268,9 @@ func (n *notch) islandView(c *ui.Context) {
 						} else {
 							timing.Duration, timing.Delay = 195*time.Millisecond, 95*time.Millisecond
 						}
+					}
+					if landingMini {
+						x.Jump("alpha", b2f(current))
 					}
 					alpha := x.AnimateTo("alpha", b2f(current), timing)
 					if key == "full" {

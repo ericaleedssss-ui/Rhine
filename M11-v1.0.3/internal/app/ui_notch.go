@@ -428,7 +428,7 @@ var cursorPoint = func() mygo.Point { return mygo.Screen.CursorScreenPoint() }
 // poll follows the pointer, which the window cannot always see: it lets
 // clicks through where it draws nothing, and opens while over it.
 func (n *notch) poll() {
-	if n.a.quitting || !n.enabled() && !n.hello {
+	if n.a.quitting || !n.enabled() && !n.hello || n.a.mini.active && !n.a.mini.present() {
 		return
 	}
 	now := time.Now()

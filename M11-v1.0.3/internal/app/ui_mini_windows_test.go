@@ -115,9 +115,9 @@ func TestMiniModeNativeRoundTrip(t *testing.T) {
 	wait("main player bar", func() bool { return a.barBox.W > 0 })
 	capture(func() error { return desktop(a.win, "01-main") })
 	click(a.win, "迷你模式")
-	wait("visible traveling silhouette", func() bool {
+	wait("visible traveling silhouette with the main window already hidden", func() bool {
 		m := a.mini.flight
-		return m != nil && !m.at.IsZero() && time.Since(m.at) >= 70*time.Millisecond
+		return m != nil && m.win.IsVisible() && !a.win.IsVisible() && !m.at.IsZero() && time.Since(m.at) >= 70*time.Millisecond
 	})
 	capture(func() error {
 		if a.mini.flight == nil {
@@ -173,13 +173,28 @@ func TestMiniModeNativeRoundTrip(t *testing.T) {
 	capture(func() error { return desktop(a.win, "05-returned") })
 	onMain(func() {
 		a.settings.Notch = true
-		a.motion = motionOff
+		a.settings.Motion = "lite"
+		a.motion = motionLite
 		n.setEnabled(n.enabled())
 		mini, hwnd = n.win, n.win.NativeHandle()
-		a.showMini()
+	})
+	wait("existing mini visible with the main window", func() bool {
+		return a.win.IsVisible() && mini.IsVisible()
+	})
+	click(a.win, "迷你模式")
+	wait("short animation from the main window with a background mini already present", func() bool {
+		m := a.mini.flight
+		return m != nil && m.win.IsVisible() && !m.at.IsZero() && time.Since(m.at) >= 90*time.Millisecond && m.duration < miniFlightTime &&
+			!a.win.IsVisible() && !mini.IsVisible()
+	})
+	capture(func() error {
+		if a.mini.flight == nil {
+			return fmt.Errorf("short mini flight ended before capture")
+		}
+		return desktop(a.mini.flight.win, "05-existing-mini-flight")
 	})
 	wait("same existing mini window", func() bool {
-		return n.win == mini && n.win.NativeHandle() == hwnd && n.win.IsVisible() && !a.win.IsVisible() && !n.open
+		return a.mini.flight == nil && n.win == mini && n.win.NativeHandle() == hwnd && n.win.IsVisible() && !a.win.IsVisible() && !n.open
 	})
 	onMain(a.showMain)
 	wait("background setting preserved after return", func() bool {
