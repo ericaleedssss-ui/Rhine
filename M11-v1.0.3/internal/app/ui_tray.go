@@ -245,7 +245,7 @@ func (a *app) trayCommands() [][]trayCommand {
 		{
 			{icon: iconLyrics, label: "桌面歌词", status: lyricsState, run: a.toggleDeskLyrics},
 			{icon: iconLock, label: lockLabel, status: lockState, run: a.toggleDeskLock},
-			{icon: iconMiniWin, label: "迷你模式", status: miniState, run: a.toggleMini},
+			{icon: iconMiniTray, label: "迷你模式", status: miniState, run: a.toggleMini},
 		},
 		{
 			{icon: iconSettings, label: "设置…", run: front(a.openSettings)},
