@@ -61,3 +61,9 @@ func (p *Player) tellListened(ended bool) {
 	p.sampleListening(time.Now())
 	p.Listened(*p.track, p.Position(), ended)
 }
+
+// FinishListening settles the current play before an orderly app exit.
+func (p *Player) FinishListening() {
+	p.tellListened(false)
+	p.ResetListeningSample()
+}

@@ -32,7 +32,8 @@ const (
 // Player plays a queue of tracks. Its methods run on the main thread;
 // loading happens on goroutines, whose results post brings back there.
 type Player struct {
-	post func(func())
+	skippedUnplayable bool
+	post              func(func())
 	// Quality returns the stream level to load, as the settings say.
 	Quality func() string
 	// Normalize reports whether to even out the loudness of tracks, as
@@ -554,6 +555,10 @@ func (p *Player) Queue() []netease.Track { return p.queue }
 // Playing reports what the listener wants: false while paused.
 func (p *Player) Playing() bool { return p.playing }
 
+// SkippedUnplayable reports whether the current load selected a fallback
+// track after an unplayable one, including after the fallback opens.
+func (p *Player) SkippedUnplayable() bool { return p.track != nil && p.skippedUnplayable }
+
 // Loading reports whether the current track is still loading.
 func (p *Player) Loading() bool { return p.loading || p.awaiting || p.stalled() }
 
@@ -992,6 +997,7 @@ func (p *Player) loadAudio(at, skipped int, play bool, from time.Duration, direc
 	}
 	p.track = &t
 	p.loading, p.playing, p.err = true, play, ""
+	p.skippedUnplayable = skipped > 0
 	p.awaiting = false
 	p.pending = from
 	if !sameTrack {

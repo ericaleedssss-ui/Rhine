@@ -28,10 +28,10 @@ type nameStat struct {
 	Cover string
 }
 
-// weekReport is one week of the ledger, Monday to Sunday by Beijing's
+// weekReport is one week of the ledger, Sunday to Saturday by Beijing's
 // clock.
 type weekReport struct {
-	start time.Time // Monday, Beijing's midnight
+	start time.Time // Sunday, Beijing's midnight
 	plays []listenEntry
 
 	secs  int // heard, all told
@@ -57,7 +57,7 @@ type weekReport struct {
 	partial bool
 }
 
-// end is the Monday after the week.
+// end is the Sunday after the week.
 func (r *weekReport) end() time.Time { return r.start.AddDate(0, 0, 7) }
 
 // tracks is the week's songs, the most played first.
@@ -72,7 +72,7 @@ func (r *weekReport) tracks() []netease.Track {
 // isPhone reports whether NetEase's device name is a phone's or a tablet's.
 func isPhone(dev string) bool {
 	switch dev {
-	case "android", "iphone", "ios", "ipad", "harmony", "harmonyos", "wp", "aphone":
+	case "phone", "android", "iphone", "ios", "ipad", "harmony", "harmonyos", "wp", "aphone":
 		return true
 	}
 	return false

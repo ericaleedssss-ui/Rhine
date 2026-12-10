@@ -195,10 +195,15 @@ func (a *app) settingsNowPlayingPage(k *settingsKit) {
 		k.sub(label, "", on, func() { a.settingSlider(c.Key(label), label, v, true, k.ink) })
 	}
 	if !k.probe && !k.searching {
-		a.nowPlayingPreview(c)
+		if a.previewPinned() {
+			// Its place, kept, while it stays at the top of the view.
+			ui.Box(c.Key("np-preview-slot")).Height(previewHeight).Margin(18, 0, 0, 0).Draw(func(p *ui.Painter, r ui.Rect) { a.placePreview(r) })
+		} else {
+			a.nowPlayingPreview(c, false)
+		}
 	}
 	k.group("背景", func() {
-		k.block("背景 动态背景 静态 烟雾 丝绸 光斑 极光 星空 深海 波纹 月夜 封面色", func() { a.backdropCards(c) })
+		k.block("背景 动态背景 静态 烟雾 光斑 极光 星空 深海 波纹 月夜 丝绸 隐现 像素 封面色", func() { a.backdropCards(c) })
 		// Of the scene chosen alone: each keeps its own answer.
 		scene := backdropSceneOf(s.FogStyle)
 		_, own := sceneTints[scene.id]
@@ -215,6 +220,7 @@ func (a *app) settingsNowPlayingPage(k *settingsKit) {
 				}
 			})
 		})
+		a.latentSettings(k, s.Fog && scene.latent)
 	})
 	k.group("光效", func() {
 		k.row("微光", "当前歌词、进度条与音量带一层柔光", func() {
@@ -639,6 +645,8 @@ func (k *settingsKit) disclosure(key, label string, open bool) ui.Element {
 // npPreview is Now Playing in small, at the head of its settings: its
 // backdrop, alive, and a few lines of lyrics set as the settings say.
 type npPreview struct {
+	top         float32
+	placed      bool
 	canvas      *ui.Canvas
 	start       time.Time
 	at          time.Time
@@ -646,6 +654,7 @@ type npPreview struct {
 	style       string
 	tint        ui.Color
 	fog, moving bool
+	tune        latentTune // 隐现 as set out, which it shows as it changes
 }
 
 // previewDrops are drops as music lets them fall, one after another,
@@ -665,7 +674,7 @@ func previewDrops(drift float32) []float32 {
 
 // nowPlayingPreview shows Now Playing in small: what the settings under
 // it change, as they change it.
-func (a *app) nowPlayingPreview(c *ui.Context) {
+func (a *app) nowPlayingPreview(c *ui.Context, pinned bool) {
 	s := &a.settings
 	pv := &a.settingsPreview
 	still := c.Preferences().ReduceMotion || s.Motion == "off" || a.win != nil && !a.win.IsFocused()
@@ -676,9 +685,23 @@ func (a *app) nowPlayingPreview(c *ui.Context) {
 		tint = s.tintOf(backdropSceneOf(style).id, cover)
 	}
 	fog := s.Fog
-	box := ui.Box(c.Key("np-preview")).Height(196).Radius(20).Margin(18, 0, 0, 0).Background(white.Alpha(0.06)).Label("播放页预览")
+	scene := backdropSceneOf(style)
+	var tune latentTune
+	if scene.latent {
+		tune = s.latentTune()
+	}
+	box := ui.Box(c.Key("np-preview")).Height(previewHeight).Radius(20).Background(a.pal.bg).Label("播放页预览")
+	if !pinned {
+		box.Margin(18, 0, 0, 0)
+	}
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		if !pinned {
+			a.placePreview(r)
+		}
 		w, h := int(r.W/2), int(r.H/2)
+		if fog && scene.latent {
+			w, h = int(r.W*p.Scale()), int(r.H*p.Scale())
+		}
 		if w < 2 || h < 2 {
 			return
 		}
@@ -695,12 +718,16 @@ func (a *app) nowPlayingPreview(c *ui.Context) {
 		if !moving {
 			drift = 6.4
 		}
-		if pv.at.IsZero() || pv.tint != tint || pv.style != style || pv.fog != fog || pv.moving != moving || moving && now.Sub(pv.at) >= backdropFrame-2*time.Millisecond {
-			pv.at, pv.tint, pv.style, pv.fog, pv.moving = now, tint, style, fog, moving
+		if pv.at.IsZero() || pv.tint != tint || pv.style != style || pv.fog != fog || pv.moving != moving || pv.tune != tune || moving && now.Sub(pv.at) >= backdropFrame-2*time.Millisecond {
+			pv.at, pv.tint, pv.style, pv.fog, pv.moving, pv.tune = now, tint, style, fog, moving, tune
 			pv.canvas.Draw(p, func(cp *ui.Painter) {
 				b := ui.Rect{W: float32(w), H: float32(h)}
 				if !fog {
 					drawBackdrop(cp, b, nil, tint)
+					return
+				}
+				if scene.latent {
+					drawLatent(cp, b, tint, latentPicture(drift, 0.3, tune))
 					return
 				}
 				var drops []float32
@@ -778,4 +805,73 @@ func (a *app) nowPlayingPreview(c *ui.Context) {
 			})
 		})
 	})
+}
+
+// latentSettings set 隐现 out, under its card while it is the backdrop
+// (on): a switch to set it out by hand, and turned on, what it sets, each
+// slider at its middle Folia's own. Turned off, it is as Folia sets it,
+// and keeps what was set for when it is turned on again.
+func (a *app) latentSettings(k *settingsKit, on bool) {
+	c, s := k.c, &a.settings
+	if s.Latent == nil {
+		d := defaultLatentTune()
+		s.Latent = &d
+	}
+	t := s.Latent
+	k.sub("自定义隐现", "打开后可以调隐现的图层、像素、流速和网格；关闭时用默认的样子，调过的值会留着", on, func() {
+		k.toggle("latent-tuned", "自定义隐现", &s.LatentTuned, false, nil)
+	})
+	shown := on && s.LatentTuned
+	grain, mesh := t.Layers != 2, t.Layers != 1
+	const mid = "。滑块在中间（50%）是默认值"
+	// A layer not shown keeps its rows, dimmed.
+	slider := func(key, label, desc string, v *float64, lit bool) {
+		k.sub(label, desc+mid, shown, func() { a.settingSlider(c.Key("latent-"+key), label, v, lit, k.ink) })
+	}
+	k.sub("图层", "叠加是像素光带以柔光叠在流动的网格上；也可以只看其中一层", shown, func() {
+		labels := []string{"叠加", "只像素", "只网格"}
+		k.choose("latent-layers", "图层", labels[min(max(t.Layers, 0), len(labels)-1)], labels, func(i int) {
+			t.Layers = i
+			a.changed()
+		})
+	})
+	slider("over", "底色遮罩", "盖在最上面的一层底色，越大画面越暗、歌词越清楚", &t.Over, true)
+	slider("px", "像素大小", "每个像素方格的大小", &t.Px, grain)
+	slider("opacity", "像素浓度", "像素光带有多浓", &t.Opacity, grain)
+	k.sub("像素随低音变小", "Folia 的做法：低音越重像素越小，鼓点时整片像素会跟着跳动", shown, func() {
+		k.toggle("latent-bass-px", "像素随低音变小", &t.BassPx, !grain, nil)
+	})
+	k.sub("对齐整像素", "像素方格对齐屏幕的像素，缩放 125%、150% 时不出现一宽一窄的条纹", shown, func() {
+		snap := !t.Loose
+		k.toggle("latent-snap", "对齐整像素", &snap, !grain, func() { t.Loose = !snap })
+	})
+	slider("grain-speed", "光带流速", "安静时像素光带流动的速度", &t.GrainSpeed, grain)
+	slider("grain-beat", "光带随乐加速", "鼓点时像素光带最快流多快", &t.GrainBeat, grain)
+	slider("mesh-speed", "网格流速", "安静时网格颜色流动的速度", &t.MeshSpeed, mesh)
+	slider("mesh-beat", "网格随乐加速", "鼓点时网格颜色最快流多快", &t.MeshBeat, mesh)
+	slider("distortion", "扭曲", "网格颜色被拉扯、弯曲的程度", &t.Distortion, mesh)
+	slider("swirl", "旋涡", "网格绕中心旋转的程度", &t.Swirl, mesh)
+	k.sub("恢复默认", "隐现的参数都回到默认值", shown, func() {
+		if k.button("latent-reset", "恢复", nil, *t == defaultLatentTune(), false).Clicked() {
+			*t = defaultLatentTune()
+			a.changed()
+		}
+	})
+}
+
+// previewHeight is the height of Now Playing in small.
+const previewHeight = 196
+
+// placePreview notes where the preview, at r, stands in its page.
+func (a *app) placePreview(r ui.Rect) {
+	pv := &a.settingsPreview
+	pv.top = r.Y - a.settingsViewTop + a.settingsScroll[settingsNowPlaying].Y
+	pv.placed = true
+}
+
+func (a *app) previewPinned() bool {
+	pv := &a.settingsPreview
+	return a.settingsTab == settingsNowPlaying && strings.TrimSpace(a.settingsQuery) == "" &&
+		a.settings.Fog && backdropSceneOf(a.settings.FogStyle).latent && a.settings.LatentTuned &&
+		pv.placed && a.settingsScroll[settingsNowPlaying].Y > pv.top
 }

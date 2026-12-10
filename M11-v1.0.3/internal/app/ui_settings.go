@@ -575,6 +575,7 @@ func (a *app) settingsBody(c *ui.Context) {
 	// Clear of the pane's round corners, above and below, where its
 	// scroll bar would stand out past them.
 	viewport := ui.Box(c.Key("settings-viewport")).Grow(1).Shrink(1).MinWidth(0).Margin(22, 0, 22, 0)
+	viewport.Draw(func(p *ui.Painter, r ui.Rect) { a.settingsViewTop = r.Y })
 	// Keep settings text on the final target. An edge Effect resamples the
 	// entire viewport, softening even the text well outside its fade band.
 	viewport.Children(func() {
@@ -583,7 +584,8 @@ func (a *app) settingsBody(c *ui.Context) {
 				Padding(4, 30, 12, 26).Children(func() { a.supportPage(k) })
 			return
 		}
-		ui.Scroll(c.Key(key)).Label(label+"设置项").TrackScroll(scroll).Fill().Padding(4, 30, 12, 26).Children(func() {
+		page := ui.Scroll(c.Key(key)).Label(label+"设置项").TrackScroll(scroll).Fill().Padding(4, 30, 12, 26)
+		body := func() {
 			if k.query == "" {
 				cat := settingsCategories[a.settingsTab]
 				section := ui.Column(c.Key(a.settingsTab))
@@ -623,6 +625,17 @@ func (a *app) settingsBody(c *ui.Context) {
 					ui.Icon(c, iconSearch).Size(28, 28).TextColor(k.ink.faint)
 					ui.Text(c, "没有找到「"+strings.TrimSpace(a.settingsQuery)+"」相关的设置").FontSize(14).TextColor(k.ink.muted)
 				})
+			}
+		}
+		page.Children(func() {
+			body()
+			if a.previewPinned() {
+				// Scrolled past, Now Playing in small stays at the top of
+				// the view, where it stood as it reached it, over the
+				// settings passing under it: a scroll's absolute child
+				// stays where it is in it. In the scroll, not over it, so
+				// that the wheel over it scrolls the page.
+				ui.Column(c.Key("np-preview-pin")).Absolute().Top(0).Left(26).Right(30).Children(func() { a.nowPlayingPreview(c, true) })
 			}
 		})
 	})
@@ -704,8 +717,9 @@ func (a *app) settingsAccountPage(k *settingsKit) {
 			})
 			return
 		}
-		k.rowOf(settingRow{label: "计入网易云听歌记录", desc: "以网易云 Mac 客户端的身份上报，理论上有账号风险，社区暂无封号案例",
-			tip: "听完或听满 30 秒的歌会计入最近播放、听歌排行和累计听歌，网易云几分钟后才显示。这是网易云未公开的接口，以官方 Mac 客户端的身份发送：理论上存在账号风险，目前社区里还没有因此被封号的案例；网易云也可能随时不再计入。首次使用默认开启，可随时关闭", warn: true}, func() {
+		row := settingRow{label: "计入网易云听歌记录", desc: "使用网易云 Windows 客户端的播放日志格式，默认关闭", warn: true,
+			tip: "开启后向网易云发送歌曲开始和结束的播放日志。网易云可能延迟处理，也可能更改或关闭此接口。"}
+		k.rowOf(row, func() {
 			k.toggle("scrobble", "计入网易云听歌记录", &s.Scrobble, a.profile == nil, nil)
 		})
 	})
@@ -994,6 +1008,7 @@ func (a *app) settingsThemeGroup(k *settingsKit) {
 				a.redraw()
 			}
 		})
+
 	})
 }
 

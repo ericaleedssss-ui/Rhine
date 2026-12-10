@@ -230,9 +230,9 @@ func (a *app) trayCommands() [][]trayCommand {
 	if a.settings.DeskLyrics {
 		lyricsState = "已开启"
 	}
-	miniState := ""
+	miniLabel := "迷你模式"
 	if a.mini.active {
-		miniState = "已打开"
+		miniLabel = "关闭迷你模式"
 	}
 	front := func(fn func()) func() {
 		return func() { mygo.App.Focus(); fn() }
@@ -245,7 +245,7 @@ func (a *app) trayCommands() [][]trayCommand {
 		{
 			{icon: iconLyrics, label: "桌面歌词", status: lyricsState, run: a.toggleDeskLyrics},
 			{icon: iconLock, label: lockLabel, status: lockState, run: a.toggleDeskLock},
-			{icon: iconMiniWin, label: "迷你模式", status: miniState, run: a.toggleMini},
+			{icon: iconMiniWin, label: miniLabel, run: a.toggleMini},
 		},
 		{
 			{icon: iconSettings, label: "设置…", run: front(a.openSettings)},

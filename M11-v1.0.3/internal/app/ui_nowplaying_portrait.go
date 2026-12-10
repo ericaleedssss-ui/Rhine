@@ -25,10 +25,9 @@ func (a *app) npPortraitView(w, h float32) bool {
 
 func (a *app) npPortraitBody(c *ui.Context, tr *netease.Track, art *artwork, accent ui.Color, w, h float32, pointerIn bool, calm float32) {
 	pad := min(42, w*0.07)
-	right := pad + a.npDrawer*npDrawerWidth(w)
 	cover := min(w*0.28, h*0.23, npSideMax(w))
-	a.more.npPaneW = max(1, w-pad-right)
-	page := ui.Column(c.Key("np-portrait")).Grow(1).MinHeight(0).Padding(0, right, 34, pad)
+	a.more.npPaneW = max(1, w-2*pad)
+	page := ui.Column(c.Key("np-portrait")).Grow(1).MinHeight(0).Padding(0, pad, 34, pad)
 	page.Children(func() {
 		ui.Row(c.Key("np-head")).Height(max(cover, 188)).Gap(min(24, w*0.04)).AlignItems(ui.Center).Children(func() {
 			a.npCover(c, tr, art, cover)
@@ -49,7 +48,7 @@ func (a *app) npPortraitBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 					a.npSpot.play = a.playSpot
 				})
 				a.npFold(c, "np-portrait-volume", calm, func() {
-					a.npVolume(c, max(120, w-cover-pad-right-36), white.Alpha(0.7), white.Alpha(0.18), white.Alpha(0.5), white.Alpha(0.45), accent)
+					a.npVolume(c, max(120, w-cover-2*pad-36), white.Alpha(0.7), white.Alpha(0.18), white.Alpha(0.5), white.Alpha(0.45), accent)
 				})
 			})
 		})

@@ -159,7 +159,7 @@ func (a *app) styleCard(c *ui.Context, cell float32) {
 		Padding(stylePad, stylePad).Gap(18).FocusRing(false).Label("风格推荐").TextColor(white)
 	hovered := card.Hovered()
 	still := c.Preferences().ReduceMotion
-	deep, rich, glow := dailyColors(art)
+	deep, rich, glow := deckColors(art, a.pageTone())
 	fade := ui.Animation{Duration: 600 * time.Millisecond}
 	deep, rich, glow = card.AnimateColor("deep", deep, fade), card.AnimateColor("rich", rich, fade), card.AnimateColor("glow", glow, fade)
 	card.Background(deep)
@@ -303,7 +303,7 @@ func drawStyleBackdrop(p *ui.Painter, r ui.Rect, blurred *ui.Bitmap, deep, rich,
 			{Color: rich, At: 0}, {Color: deep, At: 0.8},
 		}}, 0)
 		if blurred != nil {
-			p.ImageRegion(blurred, ui.Rect{W: 48, H: 48}, coverRect(r, 48, 48), ui.ImageOptions{Tint: white.Alpha(0.24)})
+			p.ImageRegion(blurred, ui.Rect{W: 48, H: 48}, coverRect(r, 48, 48), ui.ImageOptions{Tint: white.Alpha(0.1)})
 		}
 		p.FillGradient(r, ui.LinearGradient{Angle: angle, Stops: []ui.GradientStop{
 			{Color: deep.Alpha(0), At: 0.25}, {Color: deep.Alpha(0.8), At: 1},

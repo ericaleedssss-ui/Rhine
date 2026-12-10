@@ -43,6 +43,12 @@
 - 跟唱高亮在 lyric_sweep.go 和 desk_sweep.go，设备时钟在 MyGo 的 audio/output_windows.go。播放页高亮由当前行的 Painter 更新，换句时继续用 timedLyricsState。竖屏在 ui_nowplaying_portrait.go，复用现有的详情页签和拖动进度条。
 - 本地专辑归组用 internal/local 的专辑艺人标签和 ui_playlist.go 的归组逻辑。崩溃记录由 crashlog.go 在获得单实例锁后开启。上游参考为 [Cloudy ceb8475](https://github.com/nya-owo/cloudy/commit/ceb84752d4cb833aaf6951e904e3d2831e2eba15) 和 [MyGo 20688508](https://github.com/nya-owo/mygo/commit/206885080849955e45aa710016dd70ee2f39d4f7)。
 
+### Cloudy 1.5.0-preview.3 适配入口
+
+- 播放页的隐现背景和设置固定预览由 `backdrop_latent.go` 与 `ui_settings_pages.go` 持有。间奏提示走 `lyric_interlude.go`，评论抽屉覆盖歌词层。界面及歌词的分语言字体由 `fonts.go`、`settings_fonts.go` 和 MyGo 的 `internal/text/script.go` 处理。
+- 周报在 `listen_log.go`、`listen_netease.go` 和 `ui_week.go` 迁移周界并合并完整播放记录、听歌足迹。NCBL 由 `scrobble.go` 和 `internal/netease/scrobble_ncbl.go` 按账号顺序上报，播放时长沿用 Rhine 已确认的音频输出时间。首页周谱的官方排行与最近播放入口见 `home_week.go`。
+- 智能混音的 BPM 预测与过渡调整在 `internal/player`。Windows 的 `MYGO_D3D_COMPAT=1` 只切换普通窗口的 Direct3D 呈现方式，迷你模式的 DirectComposition 窗口继续共用原硬件路径。上游参考为 [Cloudy 5f64ed68](https://github.com/nya-owo/cloudy/commit/5f64ed685423ee327962aae557ade98e0b0e81fd) 和 [MyGo c3b881bd](https://github.com/nya-owo/mygo/commit/c3b881bdda68)。
+
 ## 改动前先确认的性能契约
 
 - **首页**：入场翻票冻结 `homeAdmission.faces` 位图，`c.After` 只在阶段边界唤醒视图，翻转 Painter 局部最高 120 Hz；音符 Painter 最高 60 Hz，未到下一段用 `p.After`。不能换成全窗逐帧重建，也不要把局部上限当实测帧率。

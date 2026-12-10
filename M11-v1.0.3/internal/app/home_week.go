@@ -216,7 +216,7 @@ func (a *app) keepHomeScorePlays(ledger []listenEntry, recent []netease.Play, no
 	cache.plays = append(slices.Clone(plays), added...)
 	sortPlays(cache.plays)
 	if cache.path != "" {
-		writeListeningEntries(cache.path, cache.plays)
+		writeListeningEntries(cache.path, cache.plays, nil)
 	}
 }
 

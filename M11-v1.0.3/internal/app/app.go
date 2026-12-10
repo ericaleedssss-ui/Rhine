@@ -62,6 +62,12 @@ type pageVisit struct {
 // app is the state both windows show. Everything in it is read and changed
 // on the main thread: by the views, and by goroutines through post.
 type app struct {
+	scrobbleStart   netease.ScrobblePlay
+	scrobbleReceipt *scrobbleReceipt
+	scrobbleDone    <-chan struct{}
+
+	fontLang           int
+	settingsViewTop    float32
 	automix            automixState
 	lyricClock         lyricClock
 	deskClock          lyricClock
@@ -536,6 +542,7 @@ func Run() error {
 		a.pl.Changed = func() {
 			a.syncPresence()
 			a.togetherNoteLocal()
+			a.scrobbleStarted()
 			a.followResume()
 			a.syncTrayIcon()
 			a.noteQueueSource()
@@ -656,6 +663,7 @@ func Run() error {
 		mygo.Theme.OnUpdated(func() { a.post(func() { a.refreshGlassOpacity(); a.readTaskbarDark(); a.redraw() }) })
 		// A version that came out since the app last ran shows soon after
 		// it opens, and one a day after that, if the listener asks for it.
+		a.npFull = a.win.IsFullScreen()
 		if a.updates {
 			go a.autoCheckUpdates(updateChecksDone)
 		}
@@ -672,15 +680,42 @@ func Run() error {
 			e.PreventDefault()
 			a.closePrivateMessages()
 			if runtime.GOOS == "darwin" || a.tray != nil {
-				a.win.Hide()
+				a.hideMain()
 			} else {
 				mygo.App.Quit()
 			}
 		})
 	})
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
-		a.closePrivateMessages()
+	waitingForScrobble := false
+	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		if waitingForScrobble {
+			e.PreventDefault()
+			return
+		}
 		a.quitting = true
+		if a.pl != nil && a.scrobbleReceipt != nil {
+			a.pl.FinishListening()
+		}
+		if done := a.scrobbleDone; done != nil {
+			e.PreventDefault()
+			waitingForScrobble = true
+			go func() {
+				timer := time.NewTimer(2 * time.Second)
+				defer timer.Stop()
+				select {
+				case <-done:
+				case <-timer.C:
+				}
+				mygo.RunOnMain(func() {
+					a.scrobbleDone = nil
+					waitingForScrobble = false
+					mygo.App.Quit()
+				})
+			}()
+			return
+		}
+		a.closePrivateMessages()
+		a.setNpFull(false)
 		a.musicLinks.cancelFocus()
 		a.musicLinks.clear()
 		a.musicLinks.stopSearch()

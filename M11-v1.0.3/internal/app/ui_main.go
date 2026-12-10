@@ -75,9 +75,6 @@ func (a *app) view(c *ui.Context) {
 		root.HandleInput(a.dismissMenuOnInput)
 	}
 	a.animateWindow(c, root)
-	if !a.nowPlaying && a.npFull {
-		a.setNpFull(false)
-	}
 	npOpen, npSettled := a.npState(c)
 	a.npK = a.npProgress(root, npOpen)
 	root.Children(func() {
@@ -203,12 +200,16 @@ func (a *app) shortcuts(c *ui.Context) {
 		a.nowPlaying = false
 		a.searchBox.Focus(c)
 	})
-	if !a.nowPlaying && !a.menu.open && a.ordering(a.route.id) {
-		c.OnShortcut(0, ui.KeyEscape, a.cancelBatch)
+	c.OnShortcut(0, ui.KeyF11, func() { a.setNpFull(!a.npFull) })
+	if !a.nowPlaying && !a.menu.open {
+		if a.ordering(a.route.id) {
+			c.OnShortcut(0, ui.KeyEscape, a.cancelBatch)
+		} else if a.npFull {
+			c.OnShortcut(0, ui.KeyEscape, func() { a.setNpFull(false) })
+		}
 	}
 	if a.nowPlaying {
 		if !a.menu.open {
-			c.OnShortcut(0, ui.KeyF11, func() { a.setNpFull(!a.npFull) })
 			c.OnShortcut(0, ui.KeyEscape, func() {
 				if a.npPane == paneWall && a.wallState.find.open {
 					a.closeWallFind()

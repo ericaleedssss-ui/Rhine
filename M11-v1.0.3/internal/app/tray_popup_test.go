@@ -234,6 +234,40 @@ func TestTrayPopupCommands(t *testing.T) {
 	}
 }
 
+// The mini window's tray row opens it while closed and closes it while open (#429).
+func TestTrayPopupMiniWindowToggle(t *testing.T) {
+	a, tt, windows := trayPopupFixture(t)
+	origShow := onShowMini
+	t.Cleanup(func() { onShowMini = origShow })
+	shown := 0
+	onShowMini = func(*app) { shown++ }
+	click := func(label string) {
+		t.Helper()
+		a.toggleTrayPopup()
+		tt.Frame()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		w := (*windows)[len(*windows)-1]
+		w.flush()
+		if a.trayPopup != nil {
+			t.Fatal("the menu stayed open")
+		}
+	}
+
+	click("迷你模式")
+	if shown != 1 {
+		t.Fatalf("opening mini mode called the show hook %d times", shown)
+	}
+	a.notch = &notch{a: a, edge: true}
+	a.mini.active = true
+	click("关闭迷你模式")
+	if a.mini.active || shown != 1 {
+		t.Fatal("the tray command did not return from mini mode")
+	}
+}
+
 // Repeated right-click, outside dismissal and Escape must release only their own popup.
 func TestTrayPopupLifecycle(t *testing.T) {
 	a, tt, windows := trayPopupFixture(t)

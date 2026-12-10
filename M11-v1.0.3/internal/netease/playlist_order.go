@@ -146,17 +146,19 @@ func movePlaylistSongsWith(ends <-chan struct{}, askTrackIDs func(int64) ([]int6
 		return nil, err
 	}
 	var got []int64
-	for range 4 {
+	for check := range 5 {
 		if !active() {
 			return nil, context.Canceled
 		}
 		if got, err = askTrackIDs(pid); err == nil && slices.Equal(got, want) {
 			return got, nil
 		}
-		select {
-		case <-ends:
-			return nil, context.Canceled
-		case <-time.After(orderWait):
+		if check < 4 {
+			select {
+			case <-ends:
+				return nil, context.Canceled
+			case <-time.After(orderWait):
+			}
 		}
 	}
 	if err != nil {

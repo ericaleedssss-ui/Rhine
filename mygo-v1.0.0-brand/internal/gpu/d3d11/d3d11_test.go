@@ -17,6 +17,57 @@ import (
 	"github.com/egoist/mygo/internal/wait"
 )
 
+func TestSwapChainPresentation(t *testing.T) {
+	for _, tt := range []struct {
+		name, env string
+		composed  bool
+		effect    uint32
+		count     uint32
+		flags     uint32
+		alpha     uint32
+	}{
+		{"default", "", false, swapEffectFlipSequential, 2, swapChainWaitable, 0},
+		{"disabled", "0", false, swapEffectFlipSequential, 2, swapChainWaitable, 0},
+		{"compat", "1", false, swapEffectSequential, 1, 0, 0},
+		{"composition", "1", true, swapEffectFlipSequential, 2, swapChainWaitable, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("MYGO_D3D_COMPAT", tt.env)
+			r := Renderer{composed: tt.composed, bitblt: useBitBlt(tt.composed)}
+			got := r.swapChainDesc(640, 480, 2)
+			want := swapChainDesc1{Width: 640, Height: 480, Format: formatB8G8R8A8Unorm, SampleCount: 1,
+				BufferUsage: dxgiUsageShaderInput | dxgiUsageRenderTargetOutput,
+				BufferCount: tt.count, SwapEffect: tt.effect, Flags: tt.flags, AlphaMode: tt.alpha}
+			if got != want {
+				t.Errorf("swap chain descriptor = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestBitBltPresentsAfterResize(t *testing.T) {
+	t.Setenv("MYGO_D3D_COMPAT", "1")
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	r, err := New(hiddenWindow(t, 200, 150))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Release()
+	for _, size := range [][2]int{{200, 150}, {220, 160}, {185, 140}} {
+		w, h := size[0], size[1]
+		if err := r.draw(&scene.Scene{Width: w, Height: h}); err != nil {
+			t.Fatal(err)
+		}
+		if r.bw != w || r.bh != h || r.resizing {
+			t.Fatalf("bitblt buffers %dx%d, resizing %v; want %dx%d and settled", r.bw, r.bh, r.resizing, w, h)
+		}
+		if err := r.present(0); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // hiddenWindow creates a window that never shows, for a swap chain.
 func hiddenWindow(t *testing.T, w, h int) uintptr {
 	hwnd, err := newHiddenWindow(w, h)

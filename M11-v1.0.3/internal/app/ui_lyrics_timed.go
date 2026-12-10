@@ -17,6 +17,7 @@ type timedLyricsState struct {
 	at     int
 	scroll ui.ScrollState
 	glide  lyricGlide
+	dots   lyricDots
 }
 
 // showTrack starts a new viewport only when the displayed track ID changes.
@@ -119,7 +120,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolS
 		scroll.Invisible()
 	}
 	defer a.quietCard(c, dim, h*0.18)
-	st.quiet = quiet
+	st.quiet, st.dots = quiet, !quiet
 	a.timedLines(c, scroll, lines, pos, cur, lag, st, nil)
 	return lyricToolsAll
 }
@@ -142,6 +143,7 @@ type linesStyle struct {
 	tilt       float32 // 1 preserves the original arc, 0 uses the flat layout
 	bounce     float32 // the strength of the automatic scroll's overshoot
 	quiet      bool
+	dots       bool
 	shift      time.Duration // how early they run, as a line clicked seeks
 }
 
@@ -149,6 +151,34 @@ type linesStyle struct {
 func lineEdge(b, view ui.Rect, scrolled, lag float32) float32 {
 	mid := b.Y + b.H/2 - scrolled - lag - view.Y
 	return min(easeRange(mid, 0, npLyricEdge), easeRange(view.H-mid, 0, npLyricEdge))
+}
+
+// placeLine sets line where the lyrics show it, as laid out last in view
+// and held back by lag: faded by the pane's edges, and round the arc or
+// the drum.
+func (a *app) placeLine(line ui.Element, st linesStyle, view ui.Rect, lag float32) {
+	edge := float32(1)
+	if b := line.LayoutBounds(); st.edges && view.H > 0 && b.H > 0 {
+		if edge = lineEdge(b, view, st.scrolled, lag); edge < 1 && !st.center {
+			line.Opacity(edge)
+		}
+	}
+	if bounds := line.LayoutBounds(); !st.center && st.arcRadius > 0 && bounds.H > 0 {
+		// The left end follows a circle; the line turns gently
+		// outward with its radius as the lyrics roll past.
+		r := st.arcRadius
+		dy := bounds.Y + bounds.H/2 - st.arcY
+		dy = max(-0.8*r, min(0.8*r, dy))
+		dx := float32(math.Sqrt(float64(r*r - dy*dy)))
+		angle := float32(math.Atan2(float64(dy), float64(dx))) * (0.45 * 180 / math.Pi)
+		line.Rotate(angle*st.tilt).Translate(max(0, st.arcInset-(r-dx))*st.tilt, 0)
+	}
+	if bounds := line.LayoutBounds(); st.center && st.arcRadius > 0 && bounds.H > 0 {
+		d := npDrumAt(bounds.Y+bounds.H/2-st.arcY, st.arcRadius)
+		// Its light follows the drum frame by frame, not on the
+		// fade's curve, which would lag behind it turning.
+		line.Translate(0, d.shift).Scale(d.scale, d.scale*d.squash).Opacity(d.light * edge)
+	}
 }
 
 // timedLines fills scroll with lines that follow the track playing at
@@ -160,12 +190,31 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 	pl := a.pl
 	var active ui.Element
 	view := scroll.LayoutBounds()
+	v := &a.timedLyrics
+	d := &v.dots
+	dotsOn := false
+	if st.dots {
+		if next, from, to := interludeAfterLine(lines, cur); next >= 0 && pos >= from && pos < to {
+			if !d.shown || d.next != next {
+				*d = lyricDots{shown: true, fresh: true, next: next}
+			}
+			d.from, d.to, dotsOn = from, to, true
+		} else if next >= 0 && pos < from && pl.Playing() {
+			c.After(from - pos + 20*time.Millisecond)
+		}
+	}
+	dotsLaid, dotsWere, dotsNext := d.space, d.shown, d.next
 	scroll.Children(func() {
-		ui.Column(c).Gap(6).Translate(0, -lag).Children(func() {
+		ui.Column(c).Gap(interludeGap).Translate(0, -lag).Children(func() {
 			for i, l := range lines {
+				if d.shown && i == d.next {
+					if dots := a.interludeDots(c, d, dotsOn, pos, st, view, lag); dotsOn {
+						active = dots
+					}
+				}
 				l = a.npLine(l)
 				line := ui.ButtonBase(c.Key(i)).Column().AlignItems(ui.Start).Padding(10, 12).Radius(14).Gap(6).FocusRing(false).Label(l.Text)
-				on := i == cur
+				on := i == cur && !dotsOn
 				hovered := line.Hovered()
 				alpha := float32(0.28)
 				if on {
@@ -268,9 +317,7 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 			foot()
 		}
 	})
-	v := &a.timedLyrics
 	box := scroll.LayoutBounds()
-	// The comments drawer can rewrap lines in either lyrics layout.
 	focus := lyricFocus{st.focusY, box.W, box.H, st.size, st.tilt, a.lyricFamily(), a.settings.LyricTrans, a.settings.LyricRoman}
 	// Wait for layout to take the new padding or type size before measuring the target.
 	if focus != v.glide.focus {
@@ -284,14 +331,25 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 	}
 	// Bring the line sung to the center of the arc, or a third of the way down.
 	// Not while the listener looks through the lines.
-	if cur != v.at && !v.glide.holding(c, scroll) {
+	at := cur
+	if dotsOn {
+		at = -3 - d.next
+	}
+	if at != v.at && !v.glide.holding(c, scroll) {
 		if st.focusY == 0 {
 			box = scroll.Bounds()
 		}
 		target := float32(0)
 		if active.Valid() {
 			// Where the glide is going, without where it still is.
-			if lb := active.LayoutBounds(); lb.H > 0 && box.H > 0 {
+			lb := active.LayoutBounds()
+			laid := lb.H > 0
+			if dotsOn {
+				laid, lb.H = lb.W > 0, interludeHeight(st)
+			} else if dotsWere && dotsNext <= cur {
+				lb.Y -= dotsLaid
+			}
+			if laid && box.H > 0 {
 				target = lb.Y - box.Y + v.scroll.Y - box.H*0.3
 				if st.focusY > 0 {
 					target = lb.Y + lb.H/2 - box.Y + v.scroll.Y - st.focusY
@@ -300,7 +358,7 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 				return // not laid out yet: the next frame scrolls
 			}
 		}
-		v.at = cur
+		v.at = at
 		v.glide.to(c, &v.scroll, min(max(0, target), v.scroll.MaxY), st.bounce)
 		if a.npK < 0.5 {
 			// Opening: they are there, rather than scrolling as the view grows.

@@ -14,11 +14,15 @@ import (
 // settings are the listener's choices, kept in settings.json in the user
 // data directory.
 type settings struct {
-	Crossfade                bool `json:"crossfade,omitempty"`
-	CrossfadeSec             int  `json:"crossfadeSec,omitempty"`
-	SmartTransition          bool `json:"smartTransition,omitempty"`
-	BuildUp                  bool `json:"buildUp,omitempty"`
-	AutomixUse               bool `json:"automixUse,omitempty"`
+	FontLatin                string `json:"fontLatin,omitempty"`
+	FontJa                   string `json:"fontJa,omitempty"`
+	LyricFontLatin           string `json:"lyricFontLatin,omitempty"`
+	LyricFontJa              string `json:"lyricFontJa,omitempty"`
+	Crossfade                bool   `json:"crossfade,omitempty"`
+	CrossfadeSec             int    `json:"crossfadeSec,omitempty"`
+	SmartTransition          bool   `json:"smartTransition,omitempty"`
+	BuildUp                  bool   `json:"buildUp,omitempty"`
+	AutomixUse               bool   `json:"automixUse,omitempty"`
 	pathErr                  error
 	ClipboardMusicLinks      bool              `json:"clipboardMusicLinks"`
 	SidebarPlaylistOrder     string            `json:"sidebarPlaylistOrder,omitempty"`
@@ -202,9 +206,17 @@ type settings struct {
 	// cover's color in place of their own (sceneTints): a pool's
 	// blue-green, an aurora's green. Each is set by itself.
 	SceneCover map[string]bool `json:"sceneCover,omitempty"`
+	// Latent is how the listener has set 隐现 out (latentTune), nil as
+	// Folia sets it; it does so only while LatentTuned, which keeps it for
+	// when it is on again.
+	Latent      *latentTune `json:"latent,omitempty"`
+	LatentTuned bool        `json:"latentTuned,omitempty"`
 	// AppIcon is where the app's icon shows on macOS (appIcons); elsewhere
 	// it is always in the notification area.
 	AppIcon string `json:"appIcon"`
+	// IconLook is the app's icon as it runs (iconLooks): "" the gradient,
+	// "solid", or "custom", the listener's own picture.
+	IconLook string `json:"iconLook,omitempty"`
 	// Captions writes down episodes as they play, for their captions,
 	// once the listener has downloaded the model.
 	Captions bool `json:"captions"`
@@ -280,7 +292,7 @@ type settings struct {
 
 // The island is opt-in. A saved Notch preference is loaded over this default.
 func defaultSettings() settings {
-	return settings{HotComments: true, ClipboardMusicLinks: true, Scrobble: true, SidebarWeather: true, SidebarWeatherAutoIP: true, HomeGlass: true, SidebarFrost: .5, NpCalm: true, LyricBlur: true, LyricBlurLevel: .5, LyricTilt: .5, LyricBounce: .5, UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true}
+	return settings{HotComments: true, ClipboardMusicLinks: true, SidebarWeather: true, SidebarWeatherAutoIP: true, HomeGlass: true, SidebarFrost: .5, NpCalm: true, LyricBlur: true, LyricBlurLevel: .5, LyricTilt: .5, LyricBounce: .5, UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true}
 }
 
 func settingsPath() (string, error) {
