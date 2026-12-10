@@ -24,6 +24,16 @@ type Content interface {
 	AttachContent(conn *surface.Conn)
 }
 
+// ReleaseHiddenGraphics releases the native renderer of a hidden UI window.
+// Its next frame recreates the renderer without replacing the window or view.
+func (w *Window) ReleaseHiddenGraphics() {
+	onMain(func() {
+		if w.native != nil && !w.native.IsVisible() && w.conn != nil && w.conn.ReleaseGraphics != nil {
+			w.conn.ReleaseGraphics()
+		}
+	})
+}
+
 // attachContent connects the window's Content to its surface. Main thread
 // only.
 func (w *Window) attachContent() {

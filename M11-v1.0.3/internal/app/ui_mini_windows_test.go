@@ -48,6 +48,7 @@ func TestMiniModeNativeRoundTrip(t *testing.T) {
 	onMain(func() {
 		d := mygo.Screen.PrimaryDisplay().WorkArea
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Rhine Mini QA", Hidden: true, Width: min(1080, d.Width), Height: min(750, d.Height-80), X: d.X, Y: d.Y + 70, Content: ui.View(a.view)})
+		a.win.OnHide(func() { a.scheduleHeavyViewMemory(memoryWindowDelay) })
 		a.initNotch()
 		n = a.notch
 		cursorPoint = func() mygo.Point { return mygo.Point{X: d.X, Y: d.Y} }
@@ -56,6 +57,7 @@ func TestMiniModeNativeRoundTrip(t *testing.T) {
 	t.Cleanup(func() {
 		onMain(func() {
 			a.quitting = true
+			a.viewMemory.stop()
 			cursorPoint = pointer
 			a.stopMiniFlight()
 			a.closeTrayPopup()
@@ -168,6 +170,7 @@ func TestMiniModeNativeRoundTrip(t *testing.T) {
 		}
 		return saveNativeCinemaFrame(img, panel, "04-mini-comment")
 	})
+	wait("hidden main renderer reclamation", func() bool { return !a.viewMemory.last.IsZero() })
 	var capsuleHeight float32
 	onMain(func() { capsuleHeight = islandMiniH * n.islandZoom() })
 	click(mini, "返回主窗口")

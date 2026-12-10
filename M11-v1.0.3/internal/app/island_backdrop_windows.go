@@ -18,6 +18,7 @@ import (
 type islandBackdrop struct {
 	bmp     *ui.Bitmap
 	rgba    *image.RGBA
+	scratch *image.RGBA     // reused for floating captures while rgba is displayed
 	rect    image.Rectangle // physical screen pixels
 	scale   float32
 	refresh time.Time // floating snapshot throttle; zero for dock and drag
@@ -27,10 +28,19 @@ type islandBackdrop struct {
 // Callers only sample unobstructed destinations (taskbar slot before docking,
 // work-area region above the taskbar before blooming upward, or monitor on drag start).
 func captureScreenRect(r image.Rectangle) *image.RGBA {
-	return captureScreenRectAfterBlit(r, nil)
+	if r.Empty() {
+		return nil
+	}
+	return captureScreenRectInto(r, image.NewRGBA(r.Sub(r.Min)), nil)
 }
 
-func captureScreenRectAfterBlit(r image.Rectangle, afterBlit func()) *image.RGBA {
+var (
+	islandStretchBlt     = gdi32.NewProc("StretchBlt")
+	islandStretchMode    = gdi32.NewProc("SetStretchBltMode")
+	islandSetBrushOrigin = gdi32.NewProc("SetBrushOrgEx")
+)
+
+func captureScreenRectInto(r image.Rectangle, out *image.RGBA, afterBlit func()) *image.RGBA {
 	if afterBlit != nil {
 		defer func() {
 			if afterBlit != nil {
@@ -38,10 +48,7 @@ func captureScreenRectAfterBlit(r image.Rectangle, afterBlit func()) *image.RGBA
 			}
 		}()
 	}
-	w, h := r.Dx(), r.Dy()
-	if w <= 0 || h <= 0 {
-		return nil
-	}
+	w, h := out.Rect.Dx(), out.Rect.Dy()
 	screen, _, _ := procGetDC.Call(0)
 	if screen == 0 {
 		return nil
@@ -76,14 +83,24 @@ func captureScreenRectAfterBlit(r image.Rectangle, afterBlit func()) *image.RGBA
 		return nil
 	}
 	defer procSelectObject.Call(dc, old)
-	if ok, _, _ := procBitBlt.Call(dc, 0, 0, uintptr(w), uintptr(h), screen, uintptr(r.Min.X), uintptr(r.Min.Y), 0x00CC0020|0x40000000); ok == 0 {
+	const copyScreen = 0x00CC0020 | 0x40000000
+	var ok uintptr
+	if w == r.Dx() && h == r.Dy() {
+		ok, _, _ = procBitBlt.Call(dc, 0, 0, uintptr(w), uintptr(h), screen, uintptr(r.Min.X), uintptr(r.Min.Y), copyScreen)
+	} else {
+		const halftone = 4
+		islandStretchMode.Call(dc, halftone)
+		islandSetBrushOrigin.Call(dc, 0, 0, 0)
+		ok, _, _ = islandStretchBlt.Call(dc, 0, 0, uintptr(w), uintptr(h), screen,
+			uintptr(r.Min.X), uintptr(r.Min.Y), uintptr(r.Dx()), uintptr(r.Dy()), copyScreen)
+	}
+	if ok == 0 {
 		return nil
 	}
 	if afterBlit != nil {
 		afterBlit()
 		afterBlit = nil
 	}
-	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	pix := unsafe.Slice((*byte)(bits), len(out.Pix))
 	for i := 0; i < len(pix); i += 4 {
 		out.Pix[i], out.Pix[i+1], out.Pix[i+2], out.Pix[i+3] = pix[i+2], pix[i+1], pix[i], 255
@@ -103,7 +120,7 @@ var (
 // captureIslandUnderlay excludes just our top-level flyout from this screen
 // read, without hiding, moving, changing the alpha or creating another HWND.
 // Keep the exclusion scoped to the native copy, not image conversion/upload.
-func captureIslandUnderlay(hwnd uintptr, r image.Rectangle) *image.RGBA {
+func captureIslandUnderlay(hwnd uintptr, r image.Rectangle, dst *image.RGBA) *image.RGBA {
 	if !islandCanExcludeCapture() || hwnd == 0 {
 		return nil
 	}
@@ -118,12 +135,12 @@ func captureIslandUnderlay(hwnd uintptr, r image.Rectangle) *image.RGBA {
 	}
 	const excludeFromCapture = 0x11
 	if previous == excludeFromCapture {
-		return captureScreenRect(r)
+		return captureScreenRectInto(r, dst, nil)
 	}
 	if ok, _, _ := islandSetCaptureAffinity.Call(hwnd, excludeFromCapture); ok == 0 {
 		return nil
 	}
-	return captureScreenRectAfterBlit(r, func() { islandSetCaptureAffinity.Call(hwnd, uintptr(previous)) })
+	return captureScreenRectInto(r, dst, func() { islandSetCaptureAffinity.Call(hwnd, uintptr(previous)) })
 }
 
 func (n *notch) watchesIslandFloatingBackdrop() bool {
@@ -158,7 +175,10 @@ func (n *notch) updateIslandFloatingBackdrop(now time.Time) {
 	if rect.Empty() {
 		return
 	}
-	img := captureIslandUnderlay(n.win.NativeHandle(), rect)
+	if bounds := rect.Sub(rect.Min); b.scratch == nil || b.scratch.Rect != bounds {
+		b.scratch = image.NewRGBA(bounds)
+	}
+	img := captureIslandUnderlay(n.win.NativeHandle(), rect, b.scratch)
 	if img == nil {
 		if b.bmp != nil {
 			*b = islandBackdrop{refresh: b.refresh}
@@ -169,7 +189,13 @@ func (n *notch) updateIslandFloatingBackdrop(now time.Time) {
 	if b.rect == rect && b.scale == scale && b.rgba != nil && bytes.Equal(img.Pix, b.rgba.Pix) {
 		return
 	}
-	*b = islandBackdrop{bmp: ui.NewBitmap(img), rgba: img, rect: rect, scale: scale, refresh: b.refresh}
+	if b.bmp == nil {
+		b.bmp = ui.NewBitmap(img)
+	} else {
+		b.bmp.Update(img)
+	}
+	b.rgba, b.scratch = img, b.rgba
+	b.rect, b.scale = rect, scale
 	n.win.Invalidate()
 }
 
@@ -286,7 +312,12 @@ func (n *notch) startIslandDragBackdrop(d mygo.Display) {
 	n.backdropGen = gen
 	win := n.win
 	go func() {
-		img := captureScreenRect(rect)
+		// Bound the drag-only texture. The glass samples physical coordinates
+		// across the same monitor; resting and dock snapshots remain full size.
+		const maxDragPixels = 1920 * 1080
+		shrink := min(1, math.Sqrt(float64(maxDragPixels)/float64(rect.Dx()*rect.Dy())))
+		w, h := max(1, int(float64(rect.Dx())*shrink)), max(1, int(float64(rect.Dy())*shrink))
+		img := captureScreenRectInto(rect, image.NewRGBA(image.Rect(0, 0, w, h)), nil)
 		if img == nil {
 			return
 		}
@@ -294,7 +325,7 @@ func (n *notch) startIslandDragBackdrop(d mygo.Display) {
 			if n.backdropGen != gen || n.dragStart == nil || n.win != win || n.a.quitting {
 				return
 			}
-			n.dragBackdrop = islandBackdrop{bmp: ui.NewBitmap(img), rgba: img, rect: rect, scale: z}
+			n.dragBackdrop = islandBackdrop{bmp: ui.NewBitmap(img), rect: rect, scale: z}
 			n.win.Invalidate()
 		})
 	}()
@@ -356,6 +387,9 @@ func (n *notch) paintIslandBackdrop(p *ui.Painter, r ui.Rect, panelLeft, panelTo
 		W: max(1, min(w, bw-max(0, left))),
 		H: max(1, min(h, bh-max(0, top))),
 	}
+	tw, th := b.bmp.Size()
+	scaleX, scaleY := float32(tw)/bw, float32(th)/bh
+	src.X, src.Y, src.W, src.H = src.X*scaleX, src.Y*scaleY, src.W*scaleX, src.H*scaleY
 	p.Clip(r, radius, func() {
 		p.ImageRegion(b.bmp, src, r, ui.ImageOptions{})
 	})

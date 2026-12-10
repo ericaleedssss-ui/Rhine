@@ -110,6 +110,9 @@ func (a *app) tryReleaseViewMemory(now time.Time, gap time.Duration, worth uint6
 	if a.viewMemoryBusy(now) {
 		return reclaimableViewMemory() >= worth
 	}
+	if a.mini.present() && a.notch != nil && a.notch.edge && a.win != nil {
+		a.win.ReleaseHiddenGraphics()
+	}
 	a.trimPageCaches()
 	a.trimAutoCache()
 	var droppedArt uint64
@@ -127,6 +130,10 @@ func (a *app) tryReleaseViewMemory(now time.Time, gap time.Duration, worth uint6
 }
 
 func (a *app) viewMemoryBusy(now time.Time) bool {
+	if a.mini.active && a.notch != nil && (a.mini.flight != nil || a.mini.fold != nil ||
+		a.notch.dragStart != nil || a.notch.returnMove != nil || a.notch.dock.move != nil || a.notch.scrub.held) {
+		return true
+	}
 	if a.win != nil {
 		if !a.win.IsVisible() || a.win.IsMinimized() {
 			return false

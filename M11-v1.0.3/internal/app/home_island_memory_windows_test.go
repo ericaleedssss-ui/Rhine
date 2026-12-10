@@ -44,7 +44,14 @@ func TestNativeHomeIslandMemory(t *testing.T) {
 	main(func() {
 		a.settings.Motion = "off"
 		a.settings.SidebarWeather = false
+		a.settings.NotchGlassMode = "clear"
+		a.settings.NotchPinOpen = true
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Rhine memory QA", Width: 1500, Height: 900, Content: ui.View(a.view)})
+		a.win.OnHide(func() {
+			a.art.setHidden(true)
+			a.scheduleHeavyViewMemory(memoryWindowDelay)
+		})
+		a.win.OnShow(func() { a.art.setHidden(false) })
 		a.initNotch()
 		b := a.win.ContentBounds()
 		t.Logf("window %dx%d logical, scale %.2f", b.Width, b.Height, mygo.Screen.PrimaryDisplay().ScaleFactor)
@@ -86,7 +93,47 @@ func TestNativeHomeIslandMemory(t *testing.T) {
 	main(func() { a.open(route{page: pageHome}); a.win.Invalidate() })
 	stage("home, island off")
 	main(a.toggleMini)
-	stage("home, island on")
+	stage("mini collapsed")
+	main(func() {
+		n := a.notch
+		n.open = true
+		n.place()
+		n.win.Invalidate()
+	})
+	stage("mini expanded")
+	main(func() {
+		n := a.notch
+		n.open = false
+		n.place()
+		n.dragStart = &islandDrag{moved: true, button: 1}
+		n.startIslandDragBackdrop(n.islandDisplay)
+	})
+	for i := range 45 {
+		main(func() {
+			n := a.notch
+			n.moveIslandDrag(n.screenX+float32(1-2*(i%2)), n.screenY, false)
+		})
+		time.Sleep(time.Second / 60)
+	}
+	var dragWidth, dragHeight int
+	main(func() {
+		if bitmap := a.notch.dragBackdrop.bmp; bitmap != nil {
+			dragWidth, dragHeight = bitmap.Size()
+		}
+	})
+	if dragWidth == 0 || dragHeight == 0 {
+		t.Fatal("drag backdrop was not captured")
+	}
+	t.Logf("drag backdrop %dx%d", dragWidth, dragHeight)
+	sample("mini moving")
+	main(func() {
+		n := a.notch
+		n.dragStart = nil
+		n.clearIslandDragBackdrop()
+		n.place()
+		n.win.Invalidate()
+	})
+	stage("mini after movement")
 	var window *mygo.Window
 	main(func() { window = a.notch.win; a.toggleMini() })
 	if window == nil || !window.IsDestroyed() {

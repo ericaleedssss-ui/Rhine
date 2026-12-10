@@ -103,10 +103,10 @@ func TestIslandNativeFloatingRefraction(t *testing.T) {
 					finish(fmt.Errorf("missing 0%% desktop screenshot"))
 					return
 				}
-				still := n.floatBackdrop.bmp
+				still, pixels := n.floatBackdrop.bmp, n.floatBackdrop.rgba
 				later(func() {
-					if n.floatBackdrop.bmp != still {
-						finish(fmt.Errorf("static background replaced its texture"))
+					if n.floatBackdrop.bmp != still || n.floatBackdrop.rgba != pixels {
+						finish(fmt.Errorf("static background replaced its texture or pixels"))
 						return
 					}
 					a.settings.GlassBend = 1
@@ -135,7 +135,7 @@ func TestIslandNativeFloatingRefraction(t *testing.T) {
 						bg.Invalidate()
 						var checkRefresh func(int)
 						checkRefresh = func(attempts int) {
-							if n.floatBackdrop.bmp != still && n.floatBackdrop.bmp != nil {
+							if n.floatBackdrop.bmp == still && n.floatBackdrop.rgba != pixels {
 								finish(nil)
 							} else if attempts == 0 {
 								finish(fmt.Errorf("changed backdrop did not refresh"))

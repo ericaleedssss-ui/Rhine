@@ -90,6 +90,7 @@ func (v *Content) AttachContent(conn *surface.Conn) {
 		rt.changed()
 	}
 	conn.Capture = h.capture
+	conn.ReleaseGraphics = h.releaseGraphics
 	conn.Detach = h.detach
 	rt.insp.enabled = conn.DevTools
 	conn.ToggleDevTools = func() {
@@ -675,11 +676,17 @@ func (h *windowHost) detach() {
 		h.idleTimer.Stop()
 	}
 	h.rt.close()
+	h.releaseGraphics()
+}
+
+func (h *windowHost) releaseGraphics() {
+	h.waiting, h.waitingOn = false, nil
 	h.soft.Release()
 	if h.gpu != nil {
 		h.gpu.Release()
 		h.gpu = nil
 	}
+	h.gpuTried, h.retryAt = false, time.Time{}
 }
 
 func (h *windowHost) requestFrame() { h.conn.Surface.RequestFrame() }
