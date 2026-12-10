@@ -314,7 +314,7 @@ func (n *notch) startIslandDragBackdrop(d mygo.Display) {
 	go func() {
 		// Bound the drag-only texture. The glass samples physical coordinates
 		// across the same monitor; resting and dock snapshots remain full size.
-		const maxDragPixels = 1920 * 1080
+		const maxDragPixels = 1600 * 900
 		shrink := min(1, math.Sqrt(float64(maxDragPixels)/float64(rect.Dx()*rect.Dy())))
 		w, h := max(1, int(float64(rect.Dx())*shrink)), max(1, int(float64(rect.Dy())*shrink))
 		img := captureScreenRectInto(rect, image.NewRGBA(image.Rect(0, 0, w, h)), nil)
@@ -332,6 +332,9 @@ func (n *notch) startIslandDragBackdrop(d mygo.Display) {
 }
 
 func (n *notch) clearIslandDragBackdrop() {
+	if n.dragBackdrop.bmp != nil {
+		n.a.scheduleMiniMemory()
+	}
 	n.backdropGen++
 	n.dragBackdrop = islandBackdrop{}
 }

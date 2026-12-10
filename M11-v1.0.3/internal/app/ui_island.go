@@ -16,6 +16,7 @@ import (
 const (
 	islandGap                             = 10
 	islandWindowW, islandWindowH          = 780, 448 // fits 140% Cinema Panorama + bottom-taskbar bloom
+	islandStandardW, islandStandardH      = 592, 300 // fits the 100% card and its docked capsule in one surface
 	islandMiniW, islandMiniH, islandMiniR = 404, 44, 22
 	islandDockH                           = 38
 	islandOpenW, islandOpenH, islandOpenR = 544, 226, 28
@@ -219,6 +220,11 @@ func (n *notch) islandView(c *ui.Context) {
 	}
 	if tw == 0 {
 		active = ""
+	}
+	previous := ui.Local(stage, "memory-shape", func() string { return active })
+	if *previous != active {
+		*previous = active
+		n.a.scheduleMiniMemory()
 	}
 	if active != "full" {
 		n.island.volumeOpen = false

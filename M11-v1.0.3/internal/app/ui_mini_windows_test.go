@@ -170,6 +170,26 @@ func TestMiniModeNativeRoundTrip(t *testing.T) {
 		}
 		return saveNativeCinemaFrame(img, panel, "04-mini-comment")
 	})
+	var compactHWND uintptr
+	onMain(func() {
+		compactHWND = mini.NativeHandle()
+		n.setIslandScale(1.4)
+	})
+	wait("larger scale resizes the backing surface on the original HWND", func() bool {
+		w, h := mini.ContentSize()
+		return n.win == mini && n.win.NativeHandle() == compactHWND && w == islandWindowW && h == islandWindowH
+	})
+	time.Sleep(islandMorph + 100*time.Millisecond)
+	capture(func() error {
+		if frames == "" {
+			return nil
+		}
+		img, panel, err := nativeCinemaCapture(n, n.islandZoom())
+		if err != nil {
+			return err
+		}
+		return saveNativeCinemaFrame(img, panel, "06-mini-140-percent")
+	})
 	wait("hidden main renderer reclamation", func() bool { return !a.viewMemory.last.IsZero() })
 	var capsuleHeight float32
 	onMain(func() { capsuleHeight = islandMiniH * n.islandZoom() })

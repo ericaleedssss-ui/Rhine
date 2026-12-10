@@ -334,13 +334,24 @@ func (n *notch) dockWindowPixels() (trayPoint, uintptr, uintptr) {
 	return trayPoint{x: px(x), y: px(y)}, uintptr(px(n.winW)), uintptr(px(n.winH))
 }
 
-func (n *notch) positionFloatingIsland() {
+func (n *notch) resizeIslandBacking() {
+	if !n.positionDockWindow(true) {
+		n.positionFloatingIsland(true)
+	}
+}
+
+func (n *notch) positionFloatingIsland(reframe bool) {
 	x, y := n.islandWindowOrigin()
 	z := max(1, n.islandDisplay.ScaleFactor)
 	px := func(v float32) int { return int(math.Round(float64(v) * z)) }
 	hwnd := n.win.NativeHandle()
 	flags := uintptr(islandDockNoSize | islandDockNoActivate | 0x0004) // SWP_NOZORDER
-	floatSetWindowPos.Call(hwnd, 0, uintptr(px(x)), uintptr(px(y)), 0, 0, flags)
+	var width, height uintptr
+	if reframe {
+		flags &^= islandDockNoSize
+		width, height = uintptr(px(n.winW)), uintptr(px(n.winH))
+	}
+	floatSetWindowPos.Call(hwnd, 0, uintptr(px(x)), uintptr(px(y)), width, height, flags)
 }
 
 func (n *notch) keepDockOverTaskbar() {

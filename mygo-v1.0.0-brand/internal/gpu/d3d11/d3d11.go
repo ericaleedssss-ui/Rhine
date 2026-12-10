@@ -1660,7 +1660,9 @@ func (r *Renderer) Idle() {
 			t.b.Idle()
 		}
 	}
+	var freedBytes int
 	for _, t := range []*texture{&r.mask, &r.color, &r.grab, &r.backdrop[0], &r.backdrop[1], &r.blurTmp[0], &r.blurTmp[1]} {
+		freedBytes += t.w * t.h * 4
 		free(&t.rtv)
 		free(&t.srv)
 		free(&t.tex)
@@ -1668,6 +1670,7 @@ func (r *Renderer) Idle() {
 	}
 	for i := range r.blurred {
 		t := &r.blurred[i]
+		freedBytes += t.w * t.h * 4
 		free(&t.rtv)
 		free(&t.srv)
 		free(&t.tex)
@@ -1675,7 +1678,7 @@ func (r *Renderer) Idle() {
 	r.blurred = nil
 	r.trimAt, r.trimFrame = time.Time{}, 0
 	r.grabNeed, r.backNeed, r.blurNeed = image.Point{}, image.Point{}, image.Point{}
-	if r.trimAfterResize {
+	if r.trimAfterResize || r.composed && freedBytes >= 8<<20 {
 		r.trimResizeMemory()
 	}
 }

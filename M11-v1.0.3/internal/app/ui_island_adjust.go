@@ -107,7 +107,7 @@ func (n *notch) applyIslandPosition() {
 		n.win.Invalidate()
 	}
 	if !n.moveDockWindow() {
-		n.positionFloatingIsland()
+		n.positionFloatingIsland(false)
 	}
 }
 
@@ -132,6 +132,13 @@ func (n *notch) beginIslandAdjust() {
 
 func (n *notch) setIslandScale(scale float64) {
 	n.a.settings.NotchScale = scale
+	if n.win != nil && n.winW == islandStandardW && n.islandScale() > 1 {
+		// Reserve room once, before zooming. Keep the backing size fixed
+		// through the subsequent hover and taskbar transitions.
+		n.screenX += (n.winW - islandWindowW) / 2
+		n.winW, n.winH = islandWindowW, islandWindowH
+		n.resizeIslandBacking()
+	}
 	if n.win != nil && n.dock.slot.parent != 0 && (n.open || n.sheet != islandNoSheet) {
 		n.beginDockExpand() // retarget the bottom-up bloom cleanly at the new sheet height
 	} else if n.win != nil && n.dock.move != nil {

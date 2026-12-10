@@ -18,6 +18,8 @@ const (
 	memoryQuietGap    = time.Minute
 	memoryEventWorth  = 16 << 20
 	memoryQuietWorth  = 16 << 20 // a quiet home can keep this much between periodic collections
+	memoryMiniGap     = 4 * time.Second
+	memoryMiniWorth   = 8 << 20
 )
 
 // The timers and deadlines are owned by the main thread.
@@ -67,6 +69,12 @@ func (a *app) scheduleViewMemory(delay time.Duration) {
 	m.event.Reset(delay)
 }
 
+func (a *app) scheduleMiniMemory() {
+	if a.mini.present() {
+		a.scheduleViewMemory(max(memoryViewDelay, time.Until(a.viewMemory.last.Add(memoryMiniGap))))
+	}
+}
+
 func (a *app) releaseViewMemoryDue() {
 	now, m := time.Now(), &a.viewMemory
 	if m.due.IsZero() || now.Before(m.due) {
@@ -74,6 +82,9 @@ func (a *app) releaseViewMemoryDue() {
 	}
 	m.due = time.Time{}
 	gap, worth := memoryEventGap, uint64(memoryEventWorth)
+	if a.mini.present() {
+		gap, worth = memoryMiniGap, memoryMiniWorth
+	}
 	if m.force {
 		gap, worth = 0, 0
 	}

@@ -126,6 +126,12 @@ func newNotch(a *app) *notch {
 
 func (n *notch) createWindow() {
 	a := n.a
+	if n.edge {
+		n.winW, n.winH = islandWindowW, islandWindowH
+		if n.islandScale() <= 1 {
+			n.winW, n.winH = islandStandardW, islandStandardH
+		}
+	}
 	n.place()
 	background := ""
 	if n.edge {

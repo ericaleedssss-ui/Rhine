@@ -16,7 +16,9 @@ func (n *notch) requestIslandDock()          {}
 func (n *notch) warmDockLayout(mygo.Display) {}
 func (n *notch) keepDockOverTaskbar()        {}
 
-func (n *notch) positionFloatingIsland() {
+func (n *notch) resizeIslandBacking() {}
+
+func (n *notch) positionFloatingIsland(bool) {
 	x, y := n.islandWindowOrigin()
 	n.win.SetPosition(int(x), int(y))
 }
