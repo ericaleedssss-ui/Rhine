@@ -218,45 +218,72 @@ func TestIslandCinemaCopyLink(t *testing.T) {
 	}
 }
 
-// The borderless comment action swaps in the current song's card, cycles
-// usable hot comments, and returns to lyrics without changing the HWND.
-func TestIslandCinemaHotCommentAction(t *testing.T) {
-	a := newTestApp()
+// The Island follows the same song-time rotation as Now Playing, restores
+// lyrics during vocals in interval mode and can open the shared drawer.
+func TestIslandCinemaHotCommentsStayInSync(t *testing.T) {
+	a, _, _ := quietApp(5 * time.Second)
 	a.settings.Notch, a.settings.NotchVirtual = true, true
-	a.pl.Cue([]netease.Track{{ID: 18, Name: "一首歌"}})
-	a.comments = commentState{track: 18, loaded: true, hot: []netease.Comment{
-		{ID: 1, Content: "\n "}, {ID: 2, Content: strings.Repeat("长", quietRunes+1)},
-		{ID: 3, Content: "第一条热评"}, {ID: 4, Content: "第二条热评"},
-	}}
+	a.motion = motionOff
 	n := &notch{a: a, edge: true, open: true, winW: islandWindowW, winH: islandWindowH}
 	a.notch = n
-	tt := ui.NewTester(n.view, islandWindowW, islandWindowH)
-	tt.Frame()
-	click := func(label string) {
+	a.nowPlaying, a.npPane = true, paneLyrics
+	a.comments.hot = append([]netease.Comment{{ID: 3, Content: " \n "}}, a.comments.hot...)
+	island, main := ui.NewTester(n.view, islandWindowW, islandWindowH), ui.NewTester(a.view, 1000, 640)
+	views := []struct {
+		name string
+		tt   *ui.Tester
+	}{{"island", island}, {"now playing", main}}
+	for _, view := range views {
+		view.tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	}
+	first, second := a.comments.hot[1].Content, a.comments.hot[2].Content
+	check := func(pos time.Duration, want string) {
 		t.Helper()
-		if err := tt.Click(label); err != nil {
-			t.Fatal(err)
+		a.pl.Hold(pos)
+		for _, view := range views {
+			tt := view.tt
+			tt.Frame()
+			tt.Advance(time.Second)
+			_, card := tt.Find("查看评论")
+			if card != (want != "") || tt.HasText(first) != (want == first) || tt.HasText(second) != (want == second) {
+				t.Fatalf("%s at %v: want card %q, got %q", view.name, pos, want, tt.Texts())
+			}
 		}
-		tt.Advance(360 * time.Millisecond)
-		tt.Frame()
 	}
-	click("热评")
-	if !tt.HasText("第一条热评") {
-		t.Fatal("hot comments did not skip unusable items")
+	check(5*time.Second, first)
+	check(12*time.Second, second)
+	check(22*time.Second, "")
+	a.settings.HotAll = true
+	check(22*time.Second, first)
+	a.settings.HotAll = false
+	check(22*time.Second, "")
+	if err := island.Click("热评"); err != nil {
+		t.Fatal(err)
 	}
-	click("下一条热评")
-	if !tt.HasText("第二条热评") {
-		t.Fatal("clicking the card did not select the next comment")
+	if a.settings.HotComments || !n.open || n.sheet != islandNoSheet {
+		t.Fatal("the shortcut did not turn off the shared mode in place")
 	}
-	click("下一条热评")
-	if !tt.HasText("第一条热评") {
-		t.Fatal("hot comments did not wrap to the first item")
+	check(5*time.Second, "")
+	if err := island.Click("热评"); err != nil {
+		t.Fatal(err)
 	}
-	saveIslandFrame(t, tt, "cinema-hot-comment")
-	click("热评")
-	if n.island.tools.comments || tt.HasText("第一条热评") || !n.open || n.sheet != islandNoSheet {
-		t.Fatal("closing hot comments did not return to the expanded lyrics")
+	if !a.settings.HotComments || !a.settings.HotAll {
+		t.Fatal("the shortcut did not apply the same defaults as the main switch")
 	}
+	check(22*time.Second, first)
+	if err := island.Click("查看评论"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.nowPlaying || !a.npComments || a.npPane != paneLyrics {
+		t.Fatal("comment card did not open the Now Playing drawer")
+	}
+	a.npComments = false
+	// A track without a usable hot comment must not hide its lyrics or
+	// show a cached comment from the previous track.
+	a.pl.Cue([]netease.Track{{ID: 18, Name: "下一首", Duration: 60000}})
+	a.pl.SetLyrics([]lyrics.Line{{At: 20 * time.Second, End: 30 * time.Second, Text: "下一首的歌词"}})
+	a.comments = commentState{track: 18, loaded: true, hot: []netease.Comment{{ID: 9, Content: strings.Repeat("长", quietRunes+1)}}}
+	check(22*time.Second, "")
 }
 
 // The two outer controls fit around the existing transport, and the speaker

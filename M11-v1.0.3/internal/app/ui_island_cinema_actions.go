@@ -1,10 +1,8 @@
 package app
 
 import (
-	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -20,9 +18,7 @@ const (
 const cinemaCopyFeedback = 1100 * time.Millisecond
 
 type cinemaToolState struct {
-	copiedUntil  time.Time
-	comments     bool
-	commentIndex int
+	copiedUntil time.Time
 }
 
 const (
@@ -119,105 +115,97 @@ func (n *notch) cinemaVolume(c *ui.Context, speaker ui.Element, ink palette) {
 }
 
 func (n *notch) cinemaStage(c *ui.Context, tr *netease.Track, title, artist string, ink palette, enabled bool) {
-	s := &n.island.tools
-	on := s.comments && tr != nil
+	a := n.a
+	var cm *netease.Comment
+	if enabled && tr != nil && a.settings.HotComments {
+		// The Island can be the only open window. Prime the same cache as
+		// Now Playing, outside the painter and only while the stage is shown.
+		a.commentsFor(tr)
+		lines, loaded := a.shownLyrics()
+		cm = a.playbackHotComment(c, tr, lines, loaded)
+	}
 	wrap := ui.Box(c).Absolute().Left(cinemaPadX+cinemaLyricInset).Top(cinemaStageY).Size(cinemaStageW, cinemaStageH).Clip()
-	// Fade the old center content before the new one comes into focus. The
-	// backdrop, progress strip and transport controls stay in place.
+	type shownComment struct {
+		track int64
+		card  *netease.Comment
+	}
+	last := ui.Local(wrap, "last-comment", func() shownComment { return shownComment{} })
+	if tr == nil || last.track != tr.ID {
+		*last = shownComment{}
+	}
+	if cm != nil {
+		*last = shownComment{tr.ID, cm}
+	}
+	motion := !a.settings.PowerSaver && a.motion != motionOff
 	wrap.Children(func() {
 		for _, hot := range []bool{false, true} {
 			k := c.Key(hot)
 			el := ui.Box(k).Absolute().Fill()
-			current := on == hot
-			anim := ui.Animation{Duration: 115 * time.Millisecond, Ease: ui.EaseOut}
-			if current {
-				anim.Duration = 175 * time.Millisecond
-				anim.Delay = 82 * time.Millisecond
+			current := (cm != nil) == hot
+			alpha := b2f(current)
+			if motion {
+				anim := ui.Animation{Duration: 115 * time.Millisecond, Ease: ui.EaseOut}
+				if current {
+					anim.Duration, anim.Delay = 175*time.Millisecond, 82*time.Millisecond
+				}
+				alpha = el.AnimateTo("show", alpha, anim)
+			} else {
+				el.Jump("show", alpha)
 			}
-			alpha := el.AnimateTo("show", b2f(current), anim)
-			if alpha <= .002 {
+			if alpha <= .002 || hot && last.card == nil {
 				el.PassThrough()
 				continue
 			}
 			if !current || !enabled {
 				el.Disabled(true).PassThrough()
 			}
-			if alpha < .998 {
-				el.Opacity(alpha).Blur(4 * (1 - alpha))
-			}
-			el.Children(func() {
-				if hot && tr != nil {
-					n.cinemaHotCard(k, tr, ink, enabled && current)
-				} else if !hot {
-					n.islandCinemaLyricView(k, title, artist, ink, current)
+			el.Opacity(alpha).Children(func() {
+				if hot {
+					n.cinemaHotCard(k, last.card, ink, enabled && current, motion)
+				} else {
+					n.islandCinemaLyricView(k, title, artist, ink, current && enabled)
 				}
 			})
 		}
 	})
 }
 
-func (n *notch) cinemaHotCard(c *ui.Context, tr *netease.Track, ink palette, active bool) {
-	a, s := n.a, &n.island.tools
-	cs := &a.comments
-	if active {
-		cs = a.commentsFor(tr)
-	}
-	var comments []*netease.Comment
-	if cs.track == tr.ID {
-		for i := range cs.hot {
-			cm := &cs.hot[i]
-			if text := strings.TrimSpace(cm.Content); text != "" && utf8.RuneCountInString(text) <= quietRunes {
-				comments = append(comments, cm)
-			}
-		}
-	}
-	if len(comments) == 0 {
-		text := "暂无热评"
-		switch {
-		case cs.loading:
-			text = "正在加载热评…"
-		case cs.err != "":
-			text = cs.err
-		}
-		ui.Box(c).Fill().Center().Children(func() { ui.Text(c, text).FontSize(13).TextColor(ink.text.Alpha(.60)) })
-		return
-	}
-	i := s.commentIndex % len(comments)
-	cm := comments[i]
+func (n *notch) cinemaHotCard(c *ui.Context, cm *netease.Comment, ink palette, active, motion bool) {
+	a := n.a
 	card := ui.ButtonBase(c.Key("hot-card")).Absolute().Top(4).Left(2).Size(cinemaStageW-4, cinemaStageH-8).
-		Column().AlignItems(ui.Stretch).Justify(ui.SpaceBetween).Padding(7, 10).Radius(14).FocusRing(false).Label("下一条热评").Disabled(!active || len(comments) == 1)
-	bg := ink.text.Alpha(.07)
+		Column().AlignItems(ui.Stretch).Justify(ui.SpaceBetween).Padding(8, 10).Radius(14).FocusRing(false).Label("查看评论").Disabled(!active)
 	if card.Hovered() {
-		bg = ink.text.Alpha(.12)
+		card.Background(ink.text.Alpha(.09))
 	}
-	card.Background(bg)
-	// As in the Now Playing interlude, the new comment rises into place.
-	seen := ui.Local(card, "comment", func() int64 { return cm.ID })
-	if *seen != cm.ID {
-		*seen = cm.ID
-		card.Jump("in", 0)
+	if motion {
+		// As in Now Playing, let a new comment settle in without moving the card.
+		seen := ui.Local(card, "comment", func() int64 { return cm.ID })
+		if *seen != cm.ID {
+			*seen = cm.ID
+			card.Jump("in", 0)
+		}
+		in := card.AnimateTo("in", 1, ui.Animation{Duration: 300 * time.Millisecond, Ease: ui.EaseOut})
+		card.Opacity(in).Translate(0, 6*(1-in))
 	}
-	in := card.AnimateTo("in", 1, ui.Animation{Duration: 300 * time.Millisecond, Ease: ui.EaseOut})
-	card.Opacity(in).Translate(0, 6*(1-in))
 	card.Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(5).TextColor(ink.text.Alpha(.57)).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(6).TextColor(ink.text.Alpha(.62)).Children(func() {
 			ui.Icon(c, iconComment).Size(13, 13)
-			ui.Text(c, "热评").FontSize(11.5).FontWeight(650).Grow(1)
-			counter := fmt.Sprintf("%d / %d", i+1, len(comments))
-			if len(comments) > 1 {
-				counter += " · 点击下一条"
-			}
-			ui.Text(c, counter).FontSize(11).FontFeatures("tnum")
+			ui.Text(c, "热评").FontSize(11.5).FontWeight(650).LetterSpacing(.4)
 		})
-		ui.Text(c, strings.Join(strings.Fields(cm.Content), " ")).FontSize(13).FontWeight(600).MaxLines(2).Shrink(0)
-		ui.Row(c).Height(18).Gap(6).AlignItems(ui.Center).TextColor(ink.text.Alpha(.65)).Children(func() {
+		ui.Text(c, strings.Join(strings.Fields(cm.Content), " ")).FontSize(15).FontWeight(600).MaxLines(2).Shrink(0).TextColor(ink.text)
+		ui.Row(c).Height(18).Gap(6).AlignItems(ui.Center).TextColor(ink.text.Alpha(.68)).Children(func() {
 			a.avatar(c, cm.User.AvatarURL, 18, ink.text.Alpha(.10))
 			ui.Text(c, cm.User.Nickname).FontSize(11.5).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-			ui.Icon(c, iconThumb).Size(12, 12)
-			ui.Text(c, count(cm.LikedCount)).FontSize(11).FontFeatures("tnum")
+			if cm.LikedCount > 0 {
+				ui.Icon(c, iconThumb).Size(12, 12)
+				ui.Text(c, count(cm.LikedCount)).FontSize(11).FontFeatures("tnum")
+			}
 		})
 	})
 	if card.Clicked() {
-		s.commentIndex = (i + 1) % len(comments)
+		a.nowPlaying = true
+		a.openNpComments()
+		a.showMain()
+		a.redraw()
 	}
 }

@@ -838,8 +838,8 @@ func (a *app) settingsLyricsPage(k *settingsKit) {
 		k.row("隐藏制作信息", "不显示作词、作曲、编曲、制作人等行，播放页与桌面歌词都生效", func() {
 			k.toggle("hide-credits", "隐藏制作信息", &s.HideCredits, false, nil)
 		})
-		k.row("热评模式", "在播放页的歌词区域轮换这首歌的热门评论", func() {
-			k.toggle("hot-comments", "热评模式", &s.HotComments, false, func() { s.HotAll = s.HotComments })
+		k.row("热评模式", "在播放页和刘海播放器展开态的歌词区轮换这首歌的热门评论", func() {
+			k.toggle("hot-comments", "热评模式", &s.HotComments, false, func() { s.setHotCommentsMode(s.HotComments) })
 		})
 		k.sub("仅在间奏时显示热评", "前奏、间奏和尾奏显示热评，有演唱时恢复歌词", s.HotComments, func() {
 			quiet := !s.HotAll

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -14,8 +15,8 @@ import (
 // the lyrics dim, and one of its hot comments (热评) rises in where they
 // were, down the lyrics pane or in the middle of the stage, with who wrote
 // it and how many liked it. A long quiet shows a few, one after another.
-// Songs without lyrics and the full-song mode keep showing comments during
-// playback. A click opens the comments drawer.
+// The expanded Island uses the same song-time schedule and comment cache.
+// A click opens the Now Playing comments drawer in either view.
 
 const (
 	quietLeast = 8 * time.Second         // the shortest quiet a comment shows in
@@ -25,8 +26,8 @@ const (
 	quietRunes = 140                     // the longest comment shown
 )
 
-// quietState is the quiet parts of the song Now Playing shows, and the
-// comment shown in one, kept as it fades away.
+// quietState caches the shared quiet intervals and keeps the Now Playing
+// card around for its exit animation.
 type quietState struct {
 	track       int64
 	first       *lyrics.Line
@@ -40,7 +41,7 @@ type quietState struct {
 // quietComment returns the hot comment to show at pos, nil for none, and
 // how long until that changes, 0 for never.
 func (a *app) quietComment(tr *netease.Track, lines []lyrics.Line, loaded bool, pos time.Duration) (*netease.Comment, time.Duration) {
-	if !a.settings.HotComments {
+	if tr == nil || !a.settings.HotComments {
 		return nil, 0
 	}
 	qs := &a.quiet
@@ -63,7 +64,7 @@ func (a *app) quietComment(tr *netease.Track, lines []lyrics.Line, loaded bool, 
 	var hot []*netease.Comment
 	if cs := &a.comments; cs.track == tr.ID {
 		for i := range cs.hot {
-			if n := utf8.RuneCountInString(cs.hot[i].Content); n > 0 && n <= quietRunes {
+			if n := utf8.RuneCountInString(strings.TrimSpace(cs.hot[i].Content)); n > 0 && n <= quietRunes {
 				hot = append(hot, &cs.hot[i])
 			}
 		}
@@ -93,15 +94,26 @@ func (a *app) quietComment(tr *netease.Track, lines []lyrics.Line, loaded bool, 
 	return nil, 0
 }
 
+// setHotCommentsMode applies the same defaults from either control. Enabling
+// the mode starts with whole-song rotation, just like the lyrics settings.
+func (s *settings) setHotCommentsMode(on bool) {
+	s.HotComments, s.HotAll = on, on
+}
+
+func (a *app) playbackHotComment(c *ui.Context, tr *netease.Track, lines []lyrics.Line, loaded bool) *netease.Comment {
+	pl := a.pl
+	cm, next := a.quietComment(tr, lines, loaded, pl.Position())
+	if pl.Playing() && next > 0 {
+		c.After(time.Duration(float64(next)/pl.Speed()) + 20*time.Millisecond)
+	}
+	return cm
+}
+
 // quietShown returns how far a hot comment has come in on el, the
 // lyrics, from 0 to 1, keeping it to show as it goes, and whether one
 // shows now.
 func (a *app) quietShown(c *ui.Context, el ui.Element, tr *netease.Track, lines []lyrics.Line, loaded bool) (float32, bool) {
-	pl := a.pl
-	cm, next := a.quietComment(tr, lines, loaded, pl.Position())
-	if pl.Playing() && next > 0 {
-		c.After(next + 20*time.Millisecond)
-	}
+	cm := a.playbackHotComment(c, tr, lines, loaded)
 	to := float32(0)
 	if cm != nil {
 		to = 1

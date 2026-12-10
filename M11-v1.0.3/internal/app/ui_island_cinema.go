@@ -328,10 +328,11 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui
 	}
 	hot := button(cinemaCommentButton, "cinema-hot", "热评", enabled && tr != nil)
 	if hot.Clicked() {
-		n.island.tools.comments = !n.island.tools.comments
+		a.settings.setHotCommentsMode(!a.settings.HotComments)
+		a.changed()
 	}
 	commentInk := ink.text.Alpha(.86)
-	if n.island.tools.comments {
+	if a.settings.HotComments {
 		commentInk = islandAccent
 	}
 	hot.Children(func() { ui.Icon(c, iconComment).Size(18, 18).TextColor(commentInk) })
