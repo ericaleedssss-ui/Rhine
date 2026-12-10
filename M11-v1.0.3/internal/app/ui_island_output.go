@@ -203,7 +203,7 @@ func (n *notch) islandAdjustView(c *ui.Context) {
 		hint = "任务栏没有可用空位，可试试右键拖入另一处"
 	}
 	ui.Column(c).Fill().Padding(12, 18, 11, 18).Justify(ui.SpaceBetween).TextColor(ink.text).Children(func() {
-		n.islandSheetTitle(c, "灵动岛设置", hint, "完成", ink)
+		n.islandSheetTitle(c, "迷你模式设置", hint, "完成", ink)
 		ui.Row(c.Key("settings-grid")).FillWidth().Gap(9).Children(func() {
 			ui.Column(c.Key("geometry")).Width(230).Shrink(0).Gap(7).Children(func() {
 				n.islandSheetRow(c.Key("scale"), "岛体缩放", "", ink, func() {
@@ -212,7 +212,7 @@ func (n *notch) islandAdjustView(c *ui.Context) {
 						for _, step := range []struct {
 							symbol, label string
 							amount        int
-						}{{"−", "缩小灵动岛", -5}, {"+", "放大灵动岛", 5}} {
+						}{{"−", "缩小迷你模式", -5}, {"+", "放大迷你模式", 5}} {
 							if step.amount > 0 {
 								ui.Text(c, fmt.Sprintf("%d%%", percent)).Width(42).FontFeatures("tnum").TextAlign(ui.Center).FontSize(12.5).FontWeight(600)
 							}
@@ -274,7 +274,7 @@ func (n *notch) islandAdjustView(c *ui.Context) {
 			} else if n.dock.request != 0 {
 				dockLabel = "正在查找空位…"
 			}
-			for i, label := range []string{dockLabel, "恢复默认位置", "关闭灵动岛"} {
+			for i, label := range []string{dockLabel, "恢复默认位置", "关闭迷你模式"} {
 				danger := i == 2
 				b := ui.ButtonBase(c.Key(fmt.Sprint(i))).Grow(1).Height(32).Radius(12).Center().FocusRing(false).Label(label).Disabled(i == 0 && n.dock.request != 0)
 				bg := ink.text.Alpha(.08)
@@ -303,7 +303,11 @@ func (n *notch) islandAdjustView(c *ui.Context) {
 					n.resetIslandPosition(c.Now())
 				case 2:
 					n.flushIslandOptics()
-					n.a.setNotchEnabled(false)
+					if n.a.mini.active {
+						n.a.closeMini()
+					} else {
+						n.a.setNotchEnabled(false)
+					}
 				}
 			}
 		})

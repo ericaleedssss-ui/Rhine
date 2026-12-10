@@ -134,10 +134,7 @@ func (a *app) trayMenu() *mygo.Menu {
 		mygo.Separator(),
 		{Label: "桌面歌词 开/关", Click: run(a.toggleDeskLyrics)},
 		{Label: "桌面歌词 锁定/解锁", Click: run(a.toggleDeskLock)},
-		{Label: "迷你窗口", Click: run(a.showMini)},
-	}
-	if runtime.GOOS == "darwin" || a.notch != nil {
-		items = append(items, &mygo.MenuItem{Label: "灵动岛 开/关", Click: run(a.toggleNotch)})
+		{Label: "迷你模式", Click: run(a.toggleMini)},
 	}
 	return mygo.NewMenu(append(items,
 		mygo.Separator(),

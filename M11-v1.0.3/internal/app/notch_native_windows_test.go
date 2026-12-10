@@ -35,21 +35,16 @@ func TestMain(m *testing.M) {
 
 // The composed capsule and expanded panel both blend their curved edge into the desktop.
 func TestIslandNativeRoundedEdges(t *testing.T) {
-	testIslandNativeFlyout(t, false)
+	testIslandNativeFlyout(t)
 }
 
-// The lyrics flight starts at the transport button and returns after repositioning and scaling.
-func TestIslandNativeLyricsFlight(t *testing.T) {
-	testIslandNativeFlyout(t, true)
-}
-
-func testIslandNativeFlyout(t *testing.T, flightOnly bool) {
+func testIslandNativeFlyout(t *testing.T) {
 	t.Helper()
 	if os.Getenv("RHINE_ISLAND_NATIVE") != "1" {
 		t.Skip("requires an interactive Windows desktop")
 	}
 	var art *artwork
-	if !flightOnly && os.Getenv("RHINE_ISLAND_FRAMES") != "" {
+	if os.Getenv("RHINE_ISLAND_FRAMES") != "" {
 		art, _ = loadCinemaQA(t)
 	}
 	result := make(chan error, 1)
@@ -146,73 +141,9 @@ func testIslandNativeFlyout(t *testing.T, flightOnly bool) {
 			return nil
 		}
 		frame := func(delay time.Duration, fn func()) { time.AfterFunc(delay, func() { mygo.RunOnMain(fn) }) }
-		startFlight := func() {
-			a.win = background
-			background.Hide()
-			a.motion = motionFull
-			a.pl.Cue([]netease.Track{{ID: 1, Name: "桌面歌词动画"}})
-			button := islandTransportButton(cinemaLyricButton)
-			button.X += (islandWindowW - islandOpenW) / 2
-			origin := n.win.ContentBounds()
-			n.toggleIslandDeskLyrics(button)
-			f := &a.deskFly
-			if f.win == nil {
-				finish(fmt.Errorf("the island did not launch a flight with the main window hidden"))
-				return
-			}
-			flying := f.win.ContentBounds()
-			if dx, dy := float32(flying.X-origin.X)+f.from.X-button.X, float32(flying.Y-origin.Y)+f.from.Y-button.Y; dx < -2 || dx > 2 || dy < -2 || dy > 2 {
-				finish(fmt.Errorf("the flight started %v, %v DIPs off the button", dx, dy))
-				return
-			}
-			var checkReturn func(int)
-			checkReturn = func(retries int) {
-				if f.win != nil && retries > 0 {
-					frame(50*time.Millisecond, func() { checkReturn(retries - 1) })
-					return
-				}
-				if f.win != nil || a.deskWin == nil {
-					finish(fmt.Errorf("the outward flight did not land"))
-					return
-				}
-				a.settings.NotchScale = 1.25
-				n.place()
-				point = mygo.Point{X: x + islandWindowW/2, Y: y + 24}
-				n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerDown, Button: 1, Mods: ui.Shift})
-				point = mygo.Point{X: d.WorkArea.X + d.WorkArea.Width - 2, Y: d.WorkArea.Y + d.WorkArea.Height - 2}
-				n.islandDragInput(ui.InputEvent{Kind: ui.InputPointerUp, Button: 1, Mods: ui.Shift})
-				pos := a.settings.NotchPosition
-				if pos == nil || pos.X != 1 || pos.Y != 1 {
-					finish(fmt.Errorf("drag did not snap to the bottom right: %+v", pos))
-					return
-				}
-				a.deskWin.Close()
-				if f.win == nil || f.opening || a.settings.DeskLyrics || !n.open {
-					finish(fmt.Errorf("native lyrics close did not start a return to the island"))
-					return
-				}
-				flying := f.win.ContentBounds()
-				left := n.screenX + islandWindowW/2 + (button.X-islandWindowW/2)*1.25
-				top := n.screenY + float32(islandControlY)*1.25
-				if dx, dy := float32(flying.X)+f.from.X-left, float32(flying.Y)+f.from.Y-top; dx < -2 || dx > 2 || dy < -2 || dy > 2 || f.from.W != islandControl*1.25 || f.from.H != islandControl*1.25 {
-					finish(fmt.Errorf("the flight missed the moved and scaled button by %v, %v DIPs (bounds %v)", dx, dy, f.from))
-					return
-				}
-				finish(nil)
-			}
-			checkReturn(60)
-		}
-		if flightOnly {
-			n.open = true
-			n.lastInside = time.Now()
-			n.place()
-			n.win.Invalidate()
-			frame(islandMorph+100*time.Millisecond, startFlight)
-			return
-		}
 		showCinema := func() {
 			if art == nil {
-				startFlight()
+				finish(nil)
 				return
 			}
 			// Enable the real app.post handoff for asynchronous panorama assembly.
@@ -288,7 +219,7 @@ func testIslandNativeFlyout(t *testing.T, flightOnly bool) {
 									return
 								}
 								t.Log("Cinema HWND: no lyric repaint over 280 ms while idle or paused")
-								startFlight()
+								finish(nil)
 							})
 						})
 					}

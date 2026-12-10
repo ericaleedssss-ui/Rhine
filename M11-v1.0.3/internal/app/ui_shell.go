@@ -80,7 +80,7 @@ func (a *app) shellHeader(c *ui.Context, height float32, coverTint ui.Color) {
 		ui.Box(c).Width(searchWidth).Shrink(1).MinWidth(100).Children(func() {
 			a.searchField(c, coverTint, true)
 		})
-		if iconButton(c.Key("rhine-mini"), iconMiniWin, 17*u, a.pal.text, "迷你窗口").Margin(0, 0, 0, 6*u).Size(32*u, 36*u).Shrink(0).Clicked() {
+		if iconButton(c.Key("rhine-mini"), iconMiniWin, 17*u, a.pal.text, "迷你模式").Margin(0, 0, 0, 6*u).Size(32*u, 36*u).Shrink(0).Clicked() {
 			a.accountOpen = false
 			a.showMini()
 		}

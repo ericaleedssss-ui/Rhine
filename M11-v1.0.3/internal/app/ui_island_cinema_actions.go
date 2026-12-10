@@ -117,7 +117,7 @@ func (n *notch) cinemaVolume(c *ui.Context, speaker ui.Element, ink palette) {
 func (n *notch) cinemaStage(c *ui.Context, tr *netease.Track, title, artist string, ink palette, enabled bool) {
 	a := n.a
 	var cm *netease.Comment
-	if enabled && tr != nil && a.settings.HotComments {
+	if enabled && tr != nil {
 		// The Island can be the only open window. Prime the same cache as
 		// Now Playing, outside the painter and only while the stage is shown.
 		a.commentsFor(tr)

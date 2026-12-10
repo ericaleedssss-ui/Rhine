@@ -29,9 +29,7 @@ const (
 )
 
 const (
-	cinemaCommentButton = -1
-	cinemaVolumeButton  = 4
-	cinemaLyricButton   = 5
+	cinemaVolumeButton = 4
 )
 
 // Card-relative geometry, shared by the controls and the lyrics return flight.
@@ -43,7 +41,6 @@ func islandTransportButton(i int) ui.Rect {
 
 // Keep the familiar 词 mark, but center its drawn outline rather than a
 // font's line box. The hover circle and flight geometry stay on the button.
-var cinemaLyricsMark = strokeIcon(`<path d="m4 3.5 3.2 2.8 M2.5 9.5h4v11l3.2-2.6 M10 3.8h11.3v14.9q0 2-2 2H17 M10.5 8h7.8"/><rect x="11" y="11.4" width="6.1" height="5.4" rx=".5"/>`)
 
 type islandCinemaKey struct {
 	trackID     int64
@@ -288,7 +285,7 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui
 	ui.Row(c.Key("cinema-top")).Absolute().Left(cinemaPadX).Top(cinemaPadTop).Size(islandOpenW-2*cinemaPadX, cinemaTopH).
 		AlignItems(ui.Center).Children(func() {
 		id := ui.ButtonBase(c.Key("island-cover")).Height(30).MaxWidth(390).Radius(15).FocusRing(false).Label("打开正在播放").
-			AlignItems(ui.Center).Gap(9).Padding(3, 12, 3, 3).Disabled(!enabled || tr == nil)
+			AlignItems(ui.Center).Gap(9).Padding(3, 12, 3, 3).Disabled(!enabled || tr == nil && !a.mini.active)
 		shell := ui.RGBA(12, 14, 20, .48)
 		if id.Hovered() {
 			shell = shell.Alpha(.64)
@@ -306,7 +303,7 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui
 			}
 		})
 		if id.Clicked() {
-			a.nowPlaying = true
+			a.nowPlaying = tr != nil
 			a.showMain()
 			a.redraw()
 		}
@@ -326,16 +323,6 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui
 		}
 		return el
 	}
-	hot := button(cinemaCommentButton, "cinema-hot", "热评", enabled && tr != nil)
-	if hot.Clicked() {
-		a.settings.setHotCommentsMode(!a.settings.HotComments)
-		a.changed()
-	}
-	commentInk := ink.text.Alpha(.86)
-	if a.settings.HotComments {
-		commentInk = islandAccent
-	}
-	hot.Children(func() { ui.Icon(c, iconComment).Size(18, 18).TextColor(commentInk) })
 	// Match the visible silhouettes, not the nominal 24-unit SVG boxes.
 	// A filled heart reads heavier, while the skip marks are wider than tall.
 	icon, col, label, heartSize := iconHeart, ink.text, "喜欢", float32(18)
@@ -376,13 +363,6 @@ func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui
 			mark.Translate(1.6, 0)
 		}
 	})
-	lyric := button(cinemaLyricButton, "island-lyrics", "桌面歌词", enabled)
-	lyric.Children(func() {
-		ui.Icon(c, cinemaLyricsMark).Size(20, 20).TextColor(ink.text.Alpha(1 - .42*b2f(!a.settings.DeskLyrics)))
-	})
-	if lyric.Clicked() {
-		n.toggleIslandDeskLyrics(lyric.Bounds())
-	}
 	n.cinemaStage(c.Key("cinema-stage"), tr, title, artist, ink, enabled)
 	if enabled {
 		n.cinemaVolume(c.Key("cinema-volume-panel"), volume, ink)

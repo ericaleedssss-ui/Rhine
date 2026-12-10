@@ -285,7 +285,7 @@ func (a *app) deskMoreView(c *ui.Context) {
 	}
 
 	ui.Box(c.Key("edge")).Fill().Padding(deskMoreEdge).Children(func() {
-		card := ui.Column(c.Key("card")).Fill().Radius(26).Background(a.miniSurface().Alpha(0.97)).
+		card := ui.Column(c.Key("card")).Fill().Radius(26).Background(a.floatingTint().Alpha(0.97)).
 			Border(1, white.Alpha(0.12)).Shadow(0, 12, 32, -10, ui.RGBA(0, 0, 0, 0.6)).Clip()
 		card.AnimatePose(pose, ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.14}})
 		card.Children(func() {

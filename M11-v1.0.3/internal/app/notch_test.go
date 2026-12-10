@@ -87,7 +87,7 @@ func TestNotchGreetsOnce(t *testing.T) {
 	tt := ui.NewTester(n.view, int(n.winW), int(n.winH))
 	tt.Advance(time.Second)
 	tt.Frame()
-	if err := tt.Click("开启灵动岛"); err != nil {
+	if err := tt.Click("开启迷你模式"); err != nil {
 		t.Fatal(err)
 	}
 	if !a.settings.Notch || n.hello {
@@ -132,7 +132,7 @@ func TestNotchGreetingKeptUnderPointer(t *testing.T) {
 	tt := ui.NewTester(n.view, int(n.winW), int(n.winH))
 	tt.Advance(time.Second)
 	tt.Frame()
-	if err := tt.Click("开启灵动岛"); err != nil {
+	if err := tt.Click("开启迷你模式"); err != nil {
 		t.Fatal(err)
 	}
 	if !a.settings.Notch || n.hello {

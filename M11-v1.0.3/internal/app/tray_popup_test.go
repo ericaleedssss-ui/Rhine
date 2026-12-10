@@ -175,14 +175,16 @@ func TestTrayPopupCommands(t *testing.T) {
 	}
 
 	a.notch = &notch{a: a, edge: true}
-	a.settings.Notch = true
-	click("关闭灵动岛")
-	if a.settings.Notch {
-		t.Fatal("tray did not turn the island off")
+	show, opens := onShowMini, 0
+	onShowMini = func(got *app) {
+		if got == a {
+			opens++
+		}
 	}
-	click("开启灵动岛")
-	if !a.settings.Notch {
-		t.Fatal("tray did not turn the island back on")
+	defer func() { onShowMini = show }()
+	click("迷你模式")
+	if opens != 1 {
+		t.Fatal("tray did not use the shared mini player entry")
 	}
 
 	// Missing local fixtures keep queue dispatch offline; the current track

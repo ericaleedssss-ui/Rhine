@@ -9,7 +9,6 @@ import (
 type moreState struct {
 	npPortrait bool
 	rowActs    int64
-	miniMore   miniMore
 	intro      introState
 	switchedAt time.Time
 	gridCols   int

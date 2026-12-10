@@ -29,19 +29,19 @@ const (
 // quietState caches the shared quiet intervals and keeps the Now Playing
 // card around for its exit animation.
 type quietState struct {
-	track       int64
-	first       *lyrics.Line
-	lines       int
-	length      time.Duration
-	loaded, all bool
-	quiets      []lyrics.Quiet
-	cm          *netease.Comment
+	track  int64
+	first  *lyrics.Line
+	lines  int
+	length time.Duration
+	loaded bool
+	quiets []lyrics.Quiet
+	cm     *netease.Comment
 }
 
 // quietComment returns the hot comment to show at pos, nil for none, and
 // how long until that changes, 0 for never.
 func (a *app) quietComment(tr *netease.Track, lines []lyrics.Line, loaded bool, pos time.Duration) (*netease.Comment, time.Duration) {
-	if tr == nil || !a.settings.HotComments {
+	if tr == nil {
 		return nil, 0
 	}
 	qs := &a.quiet
@@ -49,13 +49,13 @@ func (a *app) quietComment(tr *netease.Track, lines []lyrics.Line, loaded bool, 
 	if len(lines) > 0 {
 		first = &lines[0]
 	}
-	all, length := a.settings.HotAll, tr.Length()
+	length := tr.Length()
 	if qs.track != tr.ID {
 		*qs = quietState{track: tr.ID}
 	}
-	if qs.first != first || qs.lines != len(lines) || qs.loaded != loaded || qs.all != all || qs.length != length {
-		qs.first, qs.lines, qs.loaded, qs.all, qs.length = first, len(lines), loaded, all, length
-		if (all || len(lines) == 0 && loaded) && length >= quietLeast {
+	if qs.first != first || qs.lines != len(lines) || qs.loaded != loaded || qs.length != length {
+		qs.first, qs.lines, qs.loaded, qs.length = first, len(lines), loaded, length
+		if len(lines) == 0 && loaded && length >= quietLeast {
 			qs.quiets = []lyrics.Quiet{{From: 0, To: length}}
 		} else {
 			qs.quiets = lyrics.Quiets(lines, length, quietLeast)
@@ -92,12 +92,6 @@ func (a *app) quietComment(tr *netease.Track, lines []lyrics.Line, loaded bool, 
 		shown += slots
 	}
 	return nil, 0
-}
-
-// setHotCommentsMode applies the same defaults from either control. Enabling
-// the mode starts with whole-song rotation, just like the lyrics settings.
-func (s *settings) setHotCommentsMode(on bool) {
-	s.HotComments, s.HotAll = on, on
 }
 
 func (a *app) playbackHotComment(c *ui.Context, tr *netease.Track, lines []lyrics.Line, loaded bool) *netease.Comment {

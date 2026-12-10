@@ -28,8 +28,6 @@ type settings struct {
 	DeskAlign                string            `json:"deskAlign,omitempty"`
 	DeskOpacity              float64           `json:"deskOpacity,omitempty"`
 	DeskStill                bool              `json:"deskStill,omitempty"`
-	MiniDown                 bool              `json:"miniDown,omitempty"`
-	MiniCoverMode            bool              `json:"miniCoverMode,omitempty"`
 	PageImage                string            `json:"pageImage,omitempty"`
 	PageImageShow            float64           `json:"pageImageShow,omitempty"`
 	PageImageBlur            bool              `json:"pageImageBlur,omitempty"`
@@ -38,9 +36,6 @@ type settings struct {
 	ChorusMarks              bool              `json:"chorusMarks,omitempty"`
 	HomeOrder                []string          `json:"homeOrder,omitempty"`
 	HomeHidden               []string          `json:"homeHidden,omitempty"`
-	MiniLocked               bool              `json:"miniLocked,omitempty"`
-	MiniStill                bool              `json:"miniStill,omitempty"`
-	MiniUnpinned             bool              `json:"miniUnpinned,omitempty"`
 	DiscordPresence          bool              `json:"discordPresence,omitempty"`
 	DiscordAppID             string            `json:"discordAppId,omitempty"`
 	ClickAdds                bool              `json:"clickAdds,omitempty"`
@@ -175,10 +170,6 @@ type settings struct {
 	DeskX       int     `json:"deskX,omitempty"`
 	DeskY       int     `json:"deskY,omitempty"`
 	DeskDisplay string  `json:"deskDisplay,omitempty"`
-	// MiniX and MiniY are where the mini window was left.
-	MiniX       int    `json:"miniX,omitempty"`
-	MiniY       int    `json:"miniY,omitempty"`
-	MiniDisplay string `json:"miniDisplay,omitempty"`
 	// Smoke makes the progress bars comets trailing smoke as music plays,
 	// for a few percent of a core: the listener turns it on.
 	Smoke bool `json:"smoke"`
@@ -197,8 +188,7 @@ type settings struct {
 	// Normalize evens out the loudness of tracks, by what NetEase
 	// measured of each.
 	Normalize bool `json:"normalize"`
-	// HotComments displays song comments instead of lyrics. HotAll also
-	// shows them during the vocals.
+	// Retained for older builds; this build always shows comments in the gaps.
 	HotComments bool `json:"hotComments"`
 	HotAll      bool `json:"hotAll,omitempty"`
 	// Fog fills Now Playing's backdrop with fog of the cover's color,
@@ -290,7 +280,7 @@ type settings struct {
 
 // The island is opt-in. A saved Notch preference is loaded over this default.
 func defaultSettings() settings {
-	return settings{ClipboardMusicLinks: true, Scrobble: true, SidebarWeather: true, SidebarWeatherAutoIP: true, HomeGlass: true, SidebarFrost: .5, NpCalm: true, LyricBlur: true, LyricBlurLevel: .5, LyricTilt: .5, LyricBounce: .5, UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true}
+	return settings{HotComments: true, ClipboardMusicLinks: true, Scrobble: true, SidebarWeather: true, SidebarWeatherAutoIP: true, HomeGlass: true, SidebarFrost: .5, NpCalm: true, LyricBlur: true, LyricBlurLevel: .5, LyricTilt: .5, LyricBounce: .5, UpdateChecks: true, BarSpin: true, GlobalKeys: true, NotchActivity: true, Quality: "exhigh", Appearance: "system", LiquidGlass: true, NpLight: true, GlowLevel: 0.5, GlassClear: 0.6, GlassBend: 0.3, GlassPanels: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, OtherCacheMB: 200, Captions: true, LyricTrans: true}
 }
 
 func settingsPath() (string, error) {
@@ -369,6 +359,7 @@ var cacheLimits = []struct {
 
 // migrate preserves choices made before the settings were split.
 func (s *settings) migrate(b []byte) {
+	s.HotComments, s.HotAll = true, false
 	var keys map[string]json.RawMessage
 	if json.Unmarshal(b, &keys) != nil {
 		return

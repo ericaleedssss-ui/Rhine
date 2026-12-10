@@ -231,7 +231,7 @@ func (a *app) trayCommands() [][]trayCommand {
 		lyricsState = "已开启"
 	}
 	miniState := ""
-	if a.miniWin != nil && a.miniWin.IsVisible() {
+	if a.mini.active {
 		miniState = "已打开"
 	}
 	front := func(fn func()) func() {
@@ -245,16 +245,13 @@ func (a *app) trayCommands() [][]trayCommand {
 		{
 			{icon: iconLyrics, label: "桌面歌词", status: lyricsState, run: a.toggleDeskLyrics},
 			{icon: iconLock, label: lockLabel, status: lockState, run: a.toggleDeskLock},
-			{icon: iconMiniWin, label: "迷你窗口", status: miniState, run: a.showMini},
+			{icon: iconMiniWin, label: "迷你模式", status: miniState, run: a.toggleMini},
 		},
 		{
 			{icon: iconSettings, label: "设置…", run: front(a.openSettings)},
 			{icon: iconTrayUpdate, label: "检查更新…", run: front(a.checkForUpdates)},
 			{icon: iconSignOut, label: "退出" + name, run: mygo.App.Quit},
 		},
-	}
-	if a.notch != nil {
-		groups[2] = append(groups[2], trayCommand{icon: iconMiniWin, label: a.notchToggleLabel(), run: a.toggleNotch})
 	}
 	return groups
 }

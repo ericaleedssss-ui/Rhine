@@ -34,7 +34,7 @@ func TestIslandRightTools(t *testing.T) {
 		t.Fatal("missing Next")
 	}
 	right := next.X + next.W
-	for _, label := range []string{"待播", "桌面歌词", "迷你窗口", "歌词翻译", "添加当前歌曲到歌单", "音量", "歌曲详情"} {
+	for _, label := range []string{"待播", "桌面歌词", "迷你模式", "歌词翻译", "添加当前歌曲到歌单", "音量", "歌曲详情"} {
 		r, ok := tt.Find(label)
 		if !ok || r.X < right-0.5 || r.X+r.W > a.barBox.X+a.barBox.W {
 			t.Fatalf("%s is missing, overlapping or outside the island: %+v", label, r)
@@ -44,7 +44,7 @@ func TestIslandRightTools(t *testing.T) {
 		}
 		right = r.X + r.W
 	}
-	if err := tt.Click("迷你窗口"); err != nil || opens != 1 {
+	if err := tt.Click("迷你模式"); err != nil || opens != 1 {
 		t.Fatalf("mini opens=%d, click=%v", opens, err)
 	}
 	if err := tt.Click("歌词翻译"); err != nil || a.settings.LyricTrans {

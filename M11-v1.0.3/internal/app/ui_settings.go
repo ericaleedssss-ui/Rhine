@@ -98,7 +98,7 @@ func (a *app) changed() {
 		a.settings.applyAppearance()
 	}
 	if a.notch != nil {
-		a.notch.setEnabled(a.settings.Notch)
+		a.notch.setEnabled(a.notch.enabled())
 	}
 	a.redraw()
 }
@@ -839,11 +839,12 @@ func (a *app) settingsLyricsPage(k *settingsKit) {
 			k.toggle("hide-credits", "隐藏制作信息", &s.HideCredits, false, nil)
 		})
 		k.row("热评模式", "在播放页和刘海播放器展开态的歌词区轮换这首歌的热门评论", func() {
-			k.toggle("hot-comments", "热评模式", &s.HotComments, false, func() { s.setHotCommentsMode(s.HotComments) })
+			on := true
+			k.toggle("hot-comments", "热评模式", &on, true, nil)
 		})
-		k.sub("仅在间奏时显示热评", "前奏、间奏和尾奏显示热评，有演唱时恢复歌词", s.HotComments, func() {
-			quiet := !s.HotAll
-			k.toggle("hot-quiet", "仅在间奏时显示热评", &quiet, !s.HotComments, func() { s.HotAll = !quiet })
+		k.sub("仅在间奏时显示热评", "前奏、间奏和尾奏显示热评，有演唱时恢复歌词", true, func() {
+			on := true
+			k.toggle("hot-quiet", "仅在间奏时显示热评", &on, true, nil)
 		})
 	})
 	k.foot("开启其他来源后，网易云只有逐行歌词时会尝试从 AMLL 或酷狗匹配逐字歌词。")
@@ -1160,7 +1161,7 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 		}
 	})
 	if a.notch != nil {
-		k.group("灵动岛", func() {
+		k.group("迷你模式", func() {
 			hint := "在屏幕顶部展开播放控件"
 			activityLabel, activityHint := "播放时显示封面和波形", "在刘海两侧显示，可能遮挡附近的菜单栏图标"
 			pinLabel, pinHint := "在没有刘海的屏幕上常驻", "关闭时，将鼠标移到屏幕顶部中央可展开播放器"
@@ -1169,8 +1170,8 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 				activityLabel, activityHint = "收起时显示波形", "在歌词右侧显示音频波形"
 				pinLabel, pinHint = "收起时常驻", "关闭时只在鼠标移到屏幕顶部后出现"
 			}
-			k.row("显示灵动岛", hint, func() {
-				k.toggle("notch-player", "显示灵动岛", &s.Notch, false, nil)
+			k.row("显示迷你模式", hint, func() {
+				k.toggle("notch-player", "显示迷你模式", &s.Notch, false, nil)
 			})
 			k.sub(activityLabel, activityHint, s.Notch, func() {
 				k.toggle("notch-activity", activityLabel, &s.NotchActivity, false, nil)
@@ -1179,8 +1180,8 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 				k.toggle("notch-virtual", pinLabel, &s.NotchVirtual, false, nil)
 			})
 			if a.notch.edge {
-				k.sub("灵动岛大小和位置", "等比缩放，拖动时可吸附屏幕四边", s.Notch, func() {
-					if k.button("adjust-island", "调整灵动岛", iconSettings, !s.Notch, false).Clicked() {
+				k.sub("迷你模式大小和位置", "等比缩放，拖动时可吸附屏幕四边", s.Notch, func() {
+					if k.button("adjust-island", "调整迷你模式", iconSettings, !s.Notch, false).Clicked() {
 						a.notch.beginIslandAdjust()
 					}
 				})
@@ -1214,17 +1215,11 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 			})
 		})
 	})
-	k.group("小窗口", func() {
-		k.row("迷你窗口", "用一个置顶的小窗口代替主窗口；托盘菜单里也能打开", func() {
-			if k.button("mini", "打开", nil, false, false).Clicked() {
-				a.settingsOpen = false
-				a.showMini()
-			}
-		})
-		k.row("重置窗口位置", "找不到桌面歌词或迷你窗口时，可将它们移回默认位置", func() {
+	k.group("窗口位置", func() {
+		k.row("重置窗口位置", "找不到桌面歌词或迷你播放器时，可将它们移回默认位置", func() {
 			if k.button("reset-float-spots", "重置", nil, false, false).Clicked() {
 				a.resetFloatSpots()
-				a.say("reset-float-spots", "已重置桌面歌词和迷你窗口位置")
+				a.say("reset-float-spots", "已重置桌面歌词和迷你播放器位置")
 			}
 		})
 	})

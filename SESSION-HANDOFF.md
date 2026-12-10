@@ -4,15 +4,11 @@
 
 ## 下一轮从这里接续（当前有效状态）
 
-- **源码**：`H:\Development\Rhine\M11-Source\M11-architecture` 的 `develop`，本次试用包对应代码 `7ed22ca8`（从实际 `develop` 的 `d0657ecf` 接续）。接手先看 `git status -sb`、`git log -1 --oneline`；其后的交接文档提交不影响试用包，若有更新代码从实际 `develop` 继续，不回退到旧提交。
-- **本地试用**：`H:\Development\Rhine\builds\Rhine-M11-v1.1.5-preview-7ed22ca-windows-x64\Rhine-M11.exe`，已核实 `vcs.revision` 及 `vcs.modified=false`。上一轮词幕改前改后与长句首／中／尾的原生截图在 `H:\Development\Rhine\QA\island-comfort-pan-2026-12-09`；同一双语 LRC 中段已 `qa-pin`。
-- **展开热评**：与播放页共用 `HotComments` / `HotAll`、评论缓存及播放时间轮换。左下键切换同一模式（开启默认全曲，与设置一致），间奏模式有唱词就恢复歌词，无合格评论不替换歌词；点卡片打开播放页评论栏。不改卡片布局、封面、紧凑态或桌面歌词。定向测试和原生暗／亮截图通过，使用本地样例及静音音频时钟检查自动轮换和恢复歌词，见 `QA/island-hot-comments-2026-12-10`。整组另发现 `TestQuietCard` 律动页点击保留页签断言失败，原 `d0657ecf` 同样失败，未动这条路径。
-- **展开封面**：清晰层在按卡片高度适配的基础上放大约 8%，取景略偏上保留头顶空间，不回到全宽裁切；右侧仍由同图低分辨率磨砂接入词幕，透明档仍透出实时玻璃。继续后台合成和缓存，不新增逐帧模糊。仅改展开封面，不动控制、词幕或交互。Windows `TestIslandCinemaBackdrop.*` 与隔离的原生窗口封面验收通过；《Fast Train》三档及定稿样片两档的新原生截图在 `H:\Development\Rhine\QA\island-cover-bleed-2026-12-09`，暗档与上一包的对照已 `qa-pin`；更早的全宽裁切对照保留于 `QA/island-cover-reframe-2026-12-09`。
-- **现行展开态**：底栏「热评 → 红心 → 上一首 → 播放／暂停 → 下一首 → 音量 → 词」。六个次级图标按可见轮廓校准，播放键和命中框不变。音量点开卡片内滑条、支持滚轮、不进设备页；「词」在最右，桌面歌词起飞及返回对准该按钮。右上链条原位，一次点击复制，成功短暂变橙，不弹菜单；旁边的锁与设置共用「固定展开」，独立于小窗锁。下方各轮历史记载不代表当前布局；定稿 HTML 用作材质和动效参考，布局以后续用户要求为准。
-- **展开词幕**：卡片 `544×226 / R28`、链锁与七键命中位置不变；词幕 `350×114`、左起 `176`（文字内缩 `6` DIP），双语与纯原文分别按定稿槽位。LRC/YRC 共用行播放时间的驻留／余弦滑动／尾停与 7.5 指数阻尼，译文同频；GPU 单 glyph-mask 同步高亮和左右羽化，切句短暂软化才用限界遮罩，暂停不续帧。省电／关闭动效不做纵向切句动画；紧凑胶囊逻辑未改。
-- **保留现有行为**：右键仍按住时，任务栏里的有效槽就要渐显凹槽，松手才沉降；保留单 HWND 停靠、悬停开合与悬浮真实折射。不要为了展开页 UI 改这些链路。
-- **上一轮词幕验收**：Windows 正式配置 `Test.*Island|Test.*Cinema` 通过（默认跳过原生 opt-in 用例）。另用定稿的《蜂蜜色の宙》封面、加长双语台词、真实静音音频时钟做原生窗口改前／改后对照，检查 100% 暗色 LRC 首／中／尾、140% 亮色 YRC 与纯原文，暂停后 300ms 未见词幕继续绘制。候选绘制采样间隔 p95 约 12.5ms；不是 DWM 呈现帧率，LRC 含截图时最大间隔约 44ms。未连线上歌曲或用户 profile。`TestIslandNativeLyricsFlight` 的当前多屏拖动归位、`TestIslandNativeRoundedEdges` 的亮玻璃透射均有已复现基线失败，这轮不重跑或扩大处理。
-- **接续方式**：等待下一条具体修改；只验证本次受影响的功能。按工作区工具链用 `Manage-RhineWorkspace.ps1 run --isolated-profile`，`GOWORK=off`、`CGO_ENABLED=0`、`-modfile=release.mod -tags=mygo_noinspector`。需要试用包时，从干净提交在工作区根执行 `.\Build-Rhine.ps1 -PortableDirectory`，核实并回报 `.exe` 路径。不动 `M11-release`、不改版本号、不推送或发布。
+- **源码**：`H:\Development\Rhine\M11-Source\M11-architecture` 的 `develop`，迷你模式由 `b8239aa4` 接续。不动 `M11-release`、不改版本、不推送或发布。接手先看 `git status -sb`、`git log -1 --oneline`，从实际 `develop` 继续。
+- **统一入口**：原小窗与其菜单已删除。Windows 光幕播放器为唯一「迷你模式」，主界面和托盘共用胶囊图标；卡片封面／托盘可回主窗。替代主窗的会话状态独立于 `Notch` 持久显示偏好，运行中复用既有播放器 HWND，主窗播放栏飞行动画不修改原生光幕 HWND 的透明度。原生截图在 `H:\Development\Rhine\QA\mini-mode-2026-12-10`，`TestMiniModeNativeRoundTrip` 覆盖飞入、热评／词幕、往返与已有 HWND 复用。
+- **展开态**：卡片仍 `544×226 / R28`，保留封面构图、链接一键复制、固定展开和中间五个播控的坐标；删底栏热评和桌面歌词按钮。播放页与迷你模式自动在间奏等无唱词区显示热评，歌词设置的两个热评选项固定开启，旧 JSON 不改变此规则。桌面歌词仍可由主窗或托盘单独开启。词幕保留 `350×114`、原文／双语排版、长句滑动和动态羽化。
+- **停靠及基线**：仍用原悬停、右键凹槽预览与松手沉降、单 HWND 停靠和光学折射链路。原生亮玻璃透射失败和 `TestQuietCard` 律动页保留页签失败为历史基线，本轮不修。下方记录是历史状态，不代表当前按钮布局。
+- **构建**：用 `Manage-RhineWorkspace.ps1 run --isolated-profile`、`GOWORK=off`、`CGO_ENABLED=0` 与 `-modfile=release.mod -tags=mygo_noinspector`。便携候选从干净提交在工作区根运行 `.\Build-Rhine.ps1 -PortableDirectory`，用 `go version -m` 核对可执行文件的提交与 `vcs.modified=false`。
 
 ## 本轮结果：底栏图标等重与音量／歌词换位（2026-12-09）
 

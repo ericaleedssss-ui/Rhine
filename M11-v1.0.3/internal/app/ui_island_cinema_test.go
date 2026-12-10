@@ -253,24 +253,7 @@ func TestIslandCinemaHotCommentsStayInSync(t *testing.T) {
 	check(5*time.Second, first)
 	check(12*time.Second, second)
 	check(22*time.Second, "")
-	a.settings.HotAll = true
-	check(22*time.Second, first)
-	a.settings.HotAll = false
-	check(22*time.Second, "")
-	if err := island.Click("热评"); err != nil {
-		t.Fatal(err)
-	}
-	if a.settings.HotComments || !n.open || n.sheet != islandNoSheet {
-		t.Fatal("the shortcut did not turn off the shared mode in place")
-	}
-	check(5*time.Second, "")
-	if err := island.Click("热评"); err != nil {
-		t.Fatal(err)
-	}
-	if !a.settings.HotComments || !a.settings.HotAll {
-		t.Fatal("the shortcut did not apply the same defaults as the main switch")
-	}
-	check(22*time.Second, first)
+	check(35*time.Second, first)
 	if err := island.Click("查看评论"); err != nil {
 		t.Fatal(err)
 	}
@@ -286,8 +269,7 @@ func TestIslandCinemaHotCommentsStayInSync(t *testing.T) {
 	check(22*time.Second, "")
 }
 
-// The two outer controls fit around the existing transport, and the speaker
-// controls playback volume in place without switching to the device sheet.
+// The five transport controls keep the center and the speaker controls playback volume without switching devices.
 func TestIslandCinemaVolumeTransport(t *testing.T) {
 	a := newTestApp()
 	a.settings.Notch, a.settings.NotchVirtual = true, true
@@ -305,7 +287,7 @@ func TestIslandCinemaVolumeTransport(t *testing.T) {
 		z := float32(zoom)
 		left, bottom := (islandWindowW-islandOpenW*z)/2, islandOpenH*z
 		last := left
-		for _, label := range []string{"热评", "喜欢", "上一首", "播放", "下一首", "音量", "桌面歌词"} {
+		for _, label := range []string{"喜欢", "上一首", "播放", "下一首", "音量"} {
 			r, ok := tt.Find(label)
 			if !ok || r.X < last || r.X+r.W > islandWindowW-left || r.Y+r.H > bottom ||
 				math.Abs(float64(r.Y-islandControlY*z)) > .1 {
@@ -351,10 +333,10 @@ func TestIslandCinemaVolumeTransport(t *testing.T) {
 	}
 }
 
-// The lock and settings act on the same persisted pin instead of MiniLocked.
+// The lock and settings act on the same persisted pin.
 func TestIslandCinemaPinOpen(t *testing.T) {
 	a := newTestApp()
-	a.settings.Notch, a.settings.NotchVirtual, a.settings.MiniLocked = true, true, true
+	a.settings.Notch, a.settings.NotchVirtual = true, true
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
 	n := &notch{a: a, edge: true, open: true, winW: islandWindowW, winH: islandWindowH}
 	a.notch = n
@@ -372,8 +354,8 @@ func TestIslandCinemaPinOpen(t *testing.T) {
 			t.Fatal(err)
 		}
 		var saved settings
-		if err := json.Unmarshal(data, &saved); err != nil || saved.NotchPinOpen != on || !saved.MiniLocked || !a.settings.MiniLocked {
-			t.Fatalf("did not persist pin=%v independently of mini lock: %v, %v", on, saved.NotchPinOpen, err)
+		if err := json.Unmarshal(data, &saved); err != nil || saved.NotchPinOpen != on {
+			t.Fatalf("did not persist pin=%v: %v, %v", on, saved.NotchPinOpen, err)
 		}
 	}
 	tt.Frame()

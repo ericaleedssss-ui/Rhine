@@ -794,7 +794,7 @@ func (a *app) playerBar(c *ui.Context) {
 			if deskBtn.Clicked() {
 				a.toggleDeskLyrics()
 			}
-			if iconButton(c.Key("mini"), crisp(iconMiniWin), 16, muted, "迷你窗口", p.accent).Clicked() {
+			if iconButton(c.Key("mini"), crisp(iconMiniWin), 16, muted, "迷你模式", p.accent).Clicked() {
 				a.showMini()
 			}
 			trans := muted

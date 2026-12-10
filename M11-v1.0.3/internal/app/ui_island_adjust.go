@@ -42,16 +42,18 @@ func (n *notch) islandScale() float64 {
 	return min(islandMaxScale, max(islandMinScale, scale))
 }
 
-func (n *notch) islandZoom() float32 {
+func (n *notch) islandZoom() float32 { return n.islandZoomFor(n.islandDisplay) }
+
+func (n *notch) islandZoomFor(d mygo.Display) float32 {
 	scale := n.islandScale()
-	if area := n.islandDisplay.WorkArea; area.Width > 0 && area.Height > 0 {
+	if area := d.WorkArea; area.Width > 0 && area.Height > 0 {
 		scale = min(scale, float64(max(1, area.Width-2*islandGap))/islandOpenW, float64(max(1, area.Height-2*islandGap))/islandSettingsH)
 	}
 	return float32(scale)
 }
 
 func (n *notch) islandPinned() bool {
-	return n.a.settings.NotchVirtual || n.islandPosition() != nil || n.dock.slot.parent != 0
+	return n.a.mini.present() || n.a.settings.NotchVirtual || n.islandPosition() != nil || n.dock.slot.parent != 0
 }
 
 func islandTravel(area mygo.Rectangle, w, h int) (x, y, dx, dy int) {
@@ -77,18 +79,22 @@ func (n *notch) placeIsland(display mygo.Display) {
 	area := display.WorkArea
 	n.edgeWidth = float32(max(1, area.Width-2*islandGap))
 	n.triggerY = float32(display.Bounds.Y)
-	n.screenX = float32(area.X) + (float32(area.Width)-n.winW)/2
-	n.screenY = float32(area.Y + islandGap)
-	if pos := n.islandPosition(); pos != nil {
-		w, h := n.target()
-		scale := n.islandZoom()
-		x, y, dx, dy := islandTravel(area, int(math.Ceil(float64(w*scale))), int(math.Ceil(float64(h*scale))))
-		n.screenX = float32(x) + float32(math.Round(float64(dx)*min(1, max(0, pos.X)))) - (n.winW-w*scale)/2
-		n.screenY = float32(y) + float32(math.Round(float64(dy)*min(1, max(0, pos.Y))))
-	}
+	w, h := n.target()
+	z := n.islandZoom()
+	n.screenX, n.screenY = n.floatingIslandOrigin(area, w*z, h*z)
 	if n.returnMove == nil {
 		n.applyIslandPosition()
 	}
+}
+
+func (n *notch) floatingIslandOrigin(area mygo.Rectangle, w, h float32) (float32, float32) {
+	if pos := n.islandPosition(); pos != nil {
+		x, y, dx, dy := islandTravel(area, int(math.Ceil(float64(w))), int(math.Ceil(float64(h))))
+		left := float32(x) + float32(math.Round(float64(dx)*min(1, max(0, pos.X))))
+		top := float32(y) + float32(math.Round(float64(dy)*min(1, max(0, pos.Y))))
+		return left - (n.winW-w)/2, top
+	}
+	return float32(area.X) + (float32(area.Width)-n.winW)/2, float32(area.Y + islandGap)
 }
 
 func (n *notch) applyIslandPosition() {
@@ -114,7 +120,7 @@ func (n *notch) islandPosition() *islandPosition {
 }
 
 func (n *notch) beginIslandAdjust() {
-	if !n.a.settings.Notch {
+	if !n.enabled() {
 		return
 	}
 	if n.sheet == islandSettingsSheet {
@@ -385,37 +391,4 @@ func (n *notch) moveIslandDrag(x, y float32, displayChanged bool) {
 	if changed {
 		n.applyIslandPosition()
 	}
-}
-
-func (n *notch) islandScreenRect(r ui.Rect, x, y float32) ui.Rect {
-	z := n.islandZoom()
-	return ui.Rect{X: x + r.X*z, Y: y + r.Y*z, W: r.W * z, H: r.H * z}
-}
-
-// The close animation can bring the island back even if hover mode hid it.
-func (n *notch) deskReturnTarget() ui.Rect {
-	if n.win == nil || !n.a.settings.Notch {
-		return ui.Rect{}
-	}
-	now := time.Now()
-	n.returnUntil = now.Add(1100 * time.Millisecond)
-	n.lastInside = n.returnUntil
-	n.sheet = islandNoSheet
-	n.dock.collapsing = false
-	n.dock.completing = false
-	n.dock.jumpX, n.dock.jumpY, n.dock.curOffX, n.dock.curOffY = 0, 0, 0, 0
-	n.dock.bloomJump = true
-	if n.dock.slot.parent != 0 && !n.open {
-		if !n.detachDockWindow() {
-			return ui.Rect{}
-		}
-		n.dock.move = nil
-	}
-	n.open = true
-	n.place()
-	n.poll()
-	n.win.Invalidate()
-	button := islandTransportButton(cinemaLyricButton)
-	button.X += (n.winW/n.islandZoom() - islandOpenW) / 2
-	return n.islandScreenRect(button, n.screenX, n.screenY)
 }

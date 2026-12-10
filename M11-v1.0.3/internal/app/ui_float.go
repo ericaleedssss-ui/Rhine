@@ -11,18 +11,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/lyrics"
-	"netease-music-mygo/internal/netease"
 )
 
-// Windows of their own, over the others: the lyrics on the desktop, and the
-// player in small, for when the main window is out of the way.
+// Desktop lyrics and their floating tools.
 
 const (
 	deskW, deskH   = 920, 150
 	deskVW, deskVH = 280, 720
 	deskToolsRoom  = 40 // over the lyrics, for their tools
-	miniW, miniH   = 420, 116
-	miniDisc       = 72 // the cover in the mini window
 )
 
 // floatWindow opens a window of the app's that floats over the others, on
@@ -203,7 +199,7 @@ func (a *app) deskFitSpot(x, y int, vertical bool) (int, int, deskPlace) {
 		}
 	}
 	primary := mygo.Screen.PrimaryDisplay()
-	p := defaultFloat(primary, w, h, false)
+	p := defaultFloat(primary, w, h)
 	if vertical {
 		wa := primary.WorkArea
 		p = clampFloat(primary, wa.X+wa.Width-w-40, wa.Y+(wa.Height-h)/2, w, h)
@@ -300,28 +296,8 @@ func (a *app) dropFloat(slot **mygo.Window) {
 
 // toggleDeskLyrics turns them on or off, from wherever that is offered.
 func (a *app) toggleDeskLyrics() {
-	a.toggleDeskLyricsFrom(ui.Rect{}, false)
-}
-
-// toggleDeskLyricsFrom accepts the triggering button's screen rectangle.
-// With no explicit origin the regular main-window button is used.
-func (a *app) toggleDeskLyricsFrom(origin ui.Rect, fromIsland bool) {
 	s := &a.settings
-	returningToIsland := s.DeskLyrics && a.deskFromIsland
-	if returningToIsland && a.deskFly.win != nil && a.deskFly.opening {
-		// Let the characters land before sending them back. A fast close
-		// must not discard the return trip just because the flyout is busy.
-		a.deskFly.closeOnLanding = !a.deskFly.closeOnLanding
-		return
-	}
-	if !s.DeskLyrics {
-		a.deskFromIsland = fromIsland && origin.W > 0
-	} else if a.deskFromIsland {
-		if !fromIsland && a.notch != nil && a.motion == motionFull && a.deskFly.win == nil && a.deskWin != nil && a.deskWin.IsVisible() {
-			origin = a.notch.deskReturnTarget()
-		}
-		a.deskFromIsland = false
-	}
+	origin := ui.Rect{}
 	s.DeskLyrics = !s.DeskLyrics
 	switch {
 	case s.DeskLyrics:
@@ -338,7 +314,7 @@ func (a *app) toggleDeskLyricsFrom(origin ui.Rect, fromIsland bool) {
 		if s.DeskHideStopped && !a.pl.Playing() {
 			a.say("desk-stopped", "桌面歌词会在开始播放后显示")
 		}
-	case a.deskWin != nil && (!returningToIsland || origin.W > 0) && a.startDeskFly(false, a.deskWin.Bounds(), origin):
+	case a.deskWin != nil && a.startDeskFly(false, a.deskWin.Bounds(), origin):
 		// It goes back into the button first, and its window after.
 		a.deskWin.SetIgnoreMouseEvents(true)
 	default:
@@ -813,9 +789,9 @@ func (a *app) deskUnlockView(c *ui.Context) {
 	ui.Row(c.Key("unlock-row")).Fill().Justify(ui.Center).AlignItems(ui.Center).Opacity(k).Scale(0.85+0.15*k, 0.85+0.15*k).Children(func() {
 		b := ui.ButtonBase(c.Key("unlock")).Size(30, 30).Radius(999).Center().FocusRing(false).Label("解锁桌面歌词")
 		fade := ui.Animation{Duration: 120 * time.Millisecond}
-		bg, fg := a.miniSurface().Alpha(0.78), white.Alpha(0.8)
+		bg, fg := a.floatingTint().Alpha(0.78), white.Alpha(0.8)
 		if b.Hovered() {
-			bg, fg = a.miniSurface().Alpha(0.96), white
+			bg, fg = a.floatingTint().Alpha(0.96), white
 		}
 		b.Background(b.AnimateColor("bg", bg, fade)).TextColor(b.AnimateColor("fg", fg, fade)).
 			Border(1, white.Alpha(0.14)).Shadow(0, 6, 16, -6, ui.RGBA(0, 0, 0, 0.5))
@@ -986,7 +962,7 @@ func (a *app) deskToolsBar(c *ui.Context, look deskLook, side deskSide, on bool,
 		bar = ui.Row(c.Key("tools")).Height(deskToolsThick)
 	}
 	bar.Padding(2).Gap(1).Radius(999).AlignItems(ui.Center).
-		Background(a.miniSurface().Alpha(0.94)).Border(1, white.Alpha(0.14)).Shadow(0, 6, 16, -6, ui.RGBA(0, 0, 0, 0.5))
+		Background(a.floatingTint().Alpha(0.94)).Border(1, white.Alpha(0.14)).Shadow(0, 6, 16, -6, ui.RGBA(0, 0, 0, 0.5))
 	if on {
 		a.desk.toolsAt = bar.LayoutBounds()
 	}
@@ -1097,353 +1073,13 @@ func (a *app) deskToolsBar(c *ui.Context, look deskLook, side deskSide, on bool,
 	})
 }
 
-// miniSurface is what the mini window is made of: dark, in the cover's color.
-func (a *app) miniSurface() ui.Color {
+// floatingTint is a dark surface tinted by the cover.
+func (a *app) floatingTint() ui.Color {
 	tint := ui.RGB(70, 70, 78)
 	if art := a.npArt; art != nil && !art.failed {
 		tint = art.tint
 	}
 	return ui.Hex("#141418").Mix(tint, 0.3)
-}
-
-// How the player goes between the bar of the main window and the mini window.
-const morphTime = 460 * time.Millisecond
-
-// A floatMorph is the player on its way: the bar's capsule and its cover, going
-// over the screen, which is what shows the small window is the bar of the large
-// one. It is drawn on a clear window as large as its way.
-type floatMorph struct {
-	win       *mygo.Window
-	toMini    bool
-	box, disc [2]ui.Rect // from and to, in that window
-	corner    [2]float32 // the capsule's, from and to
-	at        time.Time
-	handed    bool // the mini window has come in, or gone
-	ending    int  // frames since it arrived, to leave the mini window showing
-}
-
-// barOnScreen returns where the bar of the main window and its cover are, on
-// the screen.
-func (a *app) barOnScreen() (bar, cover ui.Rect) {
-	cb := a.win.ContentBounds()
-	at := func(r ui.Rect) ui.Rect {
-		return ui.Rect{X: float32(cb.X) + r.X, Y: float32(cb.Y) + r.Y, W: r.W, H: r.H}
-	}
-	return at(a.barBox), at(a.barSpot.cover)
-}
-
-// startMorph sends the player between the bar and the mini window at x and y,
-// and reports whether it could: otherwise it is there at once.
-func (a *app) startMorph(x, y int, toMini bool) bool {
-	bar, cover := a.barOnScreen()
-	if a.motion != motionFull || a.tray == nil || a.morph.win != nil || bar.W == 0 {
-		return false
-	}
-	mini := ui.Rect{X: float32(x), Y: float32(y), W: miniW, H: miniH}
-	disc := ui.Rect{X: mini.X + 14, Y: mini.Y + 12, W: miniDisc, H: miniDisc}
-	left := int(min(bar.X, mini.X)) - 8
-	top := int(min(bar.Y, mini.Y)) - 8
-	w := int(max(bar.X+bar.W, mini.X+mini.W)) + 8 - left
-	h := int(max(bar.Y+bar.H, mini.Y+mini.H)) + 8 - top
-	in := func(r ui.Rect) ui.Rect {
-		return ui.Rect{X: r.X - float32(left), Y: r.Y - float32(top), W: r.W, H: r.H}
-	}
-	m := &a.morph
-	*m = floatMorph{toMini: toMini}
-	m.box, m.disc, m.corner = [2]ui.Rect{in(bar), in(mini)}, [2]ui.Rect{in(cover), in(disc)}, [2]float32{bar.H / 2, 26}
-	if !toMini {
-		m.box[0], m.box[1] = m.box[1], m.box[0]
-		m.disc[0], m.disc[1] = m.disc[1], m.disc[0]
-		m.corner[0], m.corner[1] = m.corner[1], m.corner[0]
-	}
-	m.win = mygo.NewFlyout(mygo.FlyoutOptions{Tray: a.tray, Hidden: true, Width: w, Height: h, Content: ui.View(a.morphView)})
-	m.win.Show()
-	m.win.SetPosition(left, top)
-	m.win.SetAlwaysOnTop(true)
-	m.win.SetIgnoreMouseEvents(true)
-	return true
-}
-
-// morphView draws the player on its way, and fades the main window as it
-// goes from it or comes back to it.
-func (a *app) morphView(c *ui.Context) {
-	a.floatTheme(c)
-	m := &a.morph
-	if m.win == nil {
-		return
-	}
-	now := c.Now()
-	if m.at.IsZero() {
-		m.at = now
-	}
-	t := clamp01(float32(now.Sub(m.at)) / float32(morphTime))
-	// The window comes in over the capsule as that arrives, or goes off it
-	// before that leaves: what is on it doesn't pop in, or out.
-	const handOver = 0.62
-	var move float32
-	if m.toMini {
-		move = t
-		a.win.SetOpacity(float64(1 - easeRange(t, 0, 0.75)))
-		if t >= handOver {
-			if !m.handed {
-				m.handed = true
-				a.placeMini()
-			}
-			a.miniWin.SetOpacity(float64(easeRange(t, handOver, 1)))
-		}
-	} else {
-		move = clamp01((t - 0.14) / 0.86)
-		// The window is all there before the capsule lands, for the bar's
-		// glass to be there to melt into.
-		a.win.SetOpacity(float64(easeRange(t, 0.2, 0.72)))
-		if !m.handed {
-			a.miniWin.SetOpacity(float64(1 - easeRange(t, 0, 0.2)))
-			if t >= 0.2 {
-				m.handed = true
-				a.miniWin.Hide()
-				a.miniWin.SetOpacity(1)
-			}
-		}
-	}
-	k := 1 - (1-move)*(1-move)*(1-move)
-	box, disc := lerpRect(m.box[0], m.box[1], k), lerpRect(m.disc[0], m.disc[1], k)
-	// Back on the bar, the solid capsule clears into the bar's glass under
-	// it: its fill thins first, its edge and shadow after, and its cover
-	// last, onto the bar's own.
-	fill, edge, cover := float32(1), float32(1), float32(1)
-	if !m.toMini {
-		fill = 1 - easeRange(move, 0.5, 0.92)
-		edge = 1 - easeRange(move, 0.7, 1)
-		cover = 1 - easeRange(move, 0.8, 1)
-	}
-	ui.Box(c.Key("capsule")).Absolute().Left(box.X).Top(box.Y).Size(box.W, box.H).Radius(lerp(m.corner[0], m.corner[1], k)).
-		Background(a.miniSurface().Alpha(fill)).Border(1, white.Alpha((0.14+0.12*(1-fill))*edge)).
-		Shadow(0, 12, 30, -10, ui.RGBA(0, 0, 0, 0.45*fill))
-	if tr := a.pl.Current(); tr != nil && cover > 0 {
-		a.barDisc(c, tr, disc.W, discSmooth).Absolute().Left(disc.X).Top(disc.Y).Opacity(cover)
-	}
-	c.AnimationFrame()
-	if t < 1 {
-		return
-	}
-	if m.ending++; m.ending < 3 {
-		return
-	}
-	win, toMini := m.win, m.toMini
-	m.win = nil
-	// Not from within its own frame.
-	a.post(func() {
-		win.Hide()
-		win.Destroy()
-		if toMini {
-			a.win.Hide()
-		} else {
-			a.dropFloat(&a.miniWin)
-		}
-		a.win.SetOpacity(1)
-	})
-}
-
-// placeMini shows the mini window where it goes.
-func (a *app) placeMini() {
-	s := &a.settings
-	pos := a.floatingSpot(s.MiniX, s.MiniY, miniW, miniH, s.MiniDisplay, true)
-	if a.miniWin == nil {
-		a.miniWin = a.floatWindow(" 迷你窗口", pos.x, pos.y, miniW, miniH, a.miniView, a.closeMini)
-		rememberFloatSpot(a.miniWin, &s.MiniX, &s.MiniY, &s.MiniDisplay)
-		mini := a.miniWin
-		mini.OnMove(func() {
-			if a.settings.MiniDown && a.miniWin == mini {
-				sinkWindow(mini.NativeHandle())
-			}
-		})
-	}
-	a.miniWin.SetOpacity(0)
-	if automationQuiet() {
-		a.miniWin.ShowInactive()
-	} else {
-		a.miniWin.Show()
-	}
-	pos.apply(a.miniWin)
-	a.applyMiniLayer()
-	a.miniWin.SetMinimumSize(miniW, miniH)
-	a.miniWin.SetResizable(!a.settings.MiniLocked)
-	if a.morph.win == nil {
-		a.miniWin.SetOpacity(1)
-	}
-}
-
-// onShowMini, when set, stands in for showMini, for the tests.
-var onShowMini func(*app)
-
-// showMini puts the player in its small window, in place of the main one: the
-// bar goes there, and the window around it fades.
-func (a *app) showMini() {
-	if onShowMini != nil {
-		onShowMini(a)
-		return
-	}
-	if a.win == nil || a.morph.win != nil {
-		return
-	}
-	s := &a.settings
-	pos := a.floatingSpot(s.MiniX, s.MiniY, miniW, miniH, s.MiniDisplay, true)
-	if automationQuiet() || !a.startMorph(pos.x, pos.y, true) {
-		a.placeMini()
-		a.win.Hide()
-	}
-}
-
-// closeMini goes back to the main window: the small one goes back into its bar.
-func (a *app) closeMini() {
-	if a.morph.win != nil {
-		return
-	}
-	a.closeMiniMore()
-	var x, y int
-	if a.miniWin != nil {
-		b := a.miniWin.Bounds()
-		x, y = b.X, b.Y
-	}
-	if a.miniWin != nil && !automationQuiet() && a.startMorph(x, y, false) {
-		a.win.SetOpacity(0)
-	} else if a.miniWin != nil {
-		a.dropFloat(&a.miniWin)
-	}
-	if automationQuiet() && a.win != nil {
-		a.win.ShowInactive()
-	} else {
-		a.showMain()
-	}
-}
-
-// miniView is what plays, in small: over its cover's colors, as Now Playing,
-// with how far it has played and how loud along with what controls it.
-func (a *app) miniView(c *ui.Context) {
-	a.floatTheme(c)
-	a.followCover()
-	pl := a.pl
-	tr := pl.Current()
-	root := ui.Box(c.Key("mini")).Fill().Radius(26).TextColor(white).
-		Background(a.miniSurface()).Border(1, white.Alpha(0.14))
-	if !a.settings.MiniLocked {
-		root.DragWindow()
-	}
-	root.HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind == ui.InputPointerDown && ev.Button == 1 {
-			a.toggleMiniMore()
-			return true
-		}
-		return false
-	})
-	if a.more.miniMore.win == nil {
-		a.seekKeys(c)
-	}
-	over := root.Hovered() && !a.desk.through
-	a.desk.over = over
-	root.Children(func() {
-		if a.settings.MiniCoverMode && tr != nil {
-			if bmp := bitmap(a.art.get(netease.Sized(a.trackCover(tr), 512), false)); bmp != nil {
-				ui.Image(c.Key("mini-art"), bmp).Absolute().Top(0).Bottom(0).Left(0).Right(0).
-					Radius(26).Fit(ui.Cover).PassThrough()
-			}
-		}
-		ui.Row(c.Key("top")).Absolute().Top(12).Left(14).Right(12).Gap(13).AlignItems(ui.Start).Children(func() {
-			if !a.settings.MiniCoverMode {
-				a.miniCover(c, tr)
-			}
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Start).Children(func() {
-					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-						name, sub := "未在播放", ""
-						if tr != nil {
-							name, sub = tr.Name, firstArtist(tr)
-						}
-						if lines, _ := a.shownLyrics(); len(lines) > 0 && !lyrics.IsPlain(lines) {
-							pos := a.lyricPos()
-							if cur := lyrics.Index(lines, pos); cur >= 0 && cur < len(lines) {
-								name = lines[cur].Text
-								sub = a.floatingLyricUnder(lines[cur])
-								if sub == "" && cur+1 < len(lines) {
-									sub = lines[cur+1].Text
-								}
-							}
-							if pl.Playing() {
-								c.After(a.deskNextChange(lines, pos))
-							}
-						}
-						ui.Text(c, name).FontSize(14).FontWeight(700).SingleLine()
-						ui.Text(c, sub).FontSize(12).TextColor(white.Alpha(0.62)).SingleLine()
-					})
-					ink := white.Alpha(0.35)
-					if over {
-						ink = white.Alpha(0.85)
-					}
-					if iconButton(c.Key("mini-settings"), iconSettings, 14, ink, "迷你窗口设置").Size(26, 26).Clicked() {
-						a.toggleMiniMore()
-					}
-					lock, lockLabel := iconUnlock, "锁定迷你窗口"
-					if a.settings.MiniLocked {
-						lock, lockLabel = iconLock, "解锁迷你窗口"
-					}
-					if iconButton(c.Key("mini-lock"), lock, 14, ink, lockLabel).Size(26, 26).Clicked() {
-						a.settings.MiniLocked = !a.settings.MiniLocked
-						a.miniMoreSet()
-					}
-					if iconButton(c.Key("back"), iconExpand, 14, ink, "回到主窗口").Size(26, 26).Clicked() {
-						a.closeMini()
-					}
-				})
-				ui.Row(c).Gap(2).AlignItems(ui.Center).Margin(3, 0, 0, -6).Children(func() {
-					if iconButton(c.Key("prev"), iconPrev, 14, white, "上一首").Size(30, 28).Clicked() {
-						pl.Prev()
-					}
-					if playButton(c.Key("play"), pl.Playing(), 18, white).Size(30, 28).Clicked() {
-						pl.TogglePlay()
-					}
-					if iconButton(c.Key("next"), iconNext, 14, white, "下一首").Size(30, 28).Clicked() {
-						pl.Next()
-					}
-					ui.Spacer(c)
-					a.volumeSlider(c, white.Alpha(0.75), white.Alpha(0.18), 92)
-				})
-			})
-		})
-		a.scrubber(c.Key("mini-scrub"), &a.miniScrub, white.Alpha(0.18), white.Alpha(0.85), 14, ui.Color{}).
-			Absolute().Left(18).Right(18).Bottom(5)
-	})
-	if pl.Playing() {
-		c.After(time.Second)
-	}
-}
-
-var restoreFromMini func(*app)
-
-func init() { restoreFromMini = (*app).closeMini }
-
-// miniCover returns to the main window without dragging the mini window.
-func (a *app) miniCover(c *ui.Context, tr *netease.Track) {
-	b := ui.ButtonBase(c.Key("mini-cover")).Size(miniDisc, miniDisc).Shrink(0).FocusRing(false).Cursor(ui.CursorPointer).Label("迷你窗口封面").Tooltip("回到主窗口")
-	if b.Clicked() {
-		restoreFromMini(a)
-	}
-	hovered := b.Hovered()
-	b.Children(func() {
-		if tr == nil {
-			ui.Box(c).Size(miniDisc, miniDisc).Radius(999).Center().Background(white.Alpha(0.08)).Children(func() { mascotView(c, 52) })
-		} else {
-			if !a.miniSpins() {
-				a.coverFill(c, tr.Album.PicURL, miniDisc, miniDisc/2)
-			} else {
-				a.barDisc(c, tr, miniDisc, discSmooth)
-			}
-		}
-		if hovered {
-			ui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Right(0).Radius(999).Center().PassThrough().Background(ui.RGBA(0, 0, 0, .35)).TextColor(white).Children(func() {
-				ui.Icon(c, iconExpand).Size(24, 24)
-			})
-		}
-	})
 }
 
 func (a *app) deskTranslation() bool {

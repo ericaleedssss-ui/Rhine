@@ -201,7 +201,9 @@ func (a *app) automationWindow(name string) (*mygo.Window, error) {
 	case "", "main":
 		w = a.win
 	case "mini":
-		w = a.miniWin
+		if a.notch != nil && a.mini.present() {
+			w = a.notch.win
+		}
 	case "lyrics":
 		w = a.deskWin
 	default:
@@ -254,13 +256,9 @@ func (a *app) automationAction(req automationRequest) error {
 	case "close_now_playing":
 		a.nowPlaying = false
 	case "open_mini":
-		if a.miniWin == nil || !a.miniWin.IsVisible() {
-			a.showMini()
-		}
+		a.showMini()
 	case "close_mini":
-		if a.miniWin != nil {
-			a.closeMini()
-		}
+		a.closeMini()
 	case "set_desktop_lyrics":
 		if req.Enabled == nil {
 			return errors.New("set_desktop_lyrics requires enabled")

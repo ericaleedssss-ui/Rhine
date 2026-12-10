@@ -15,7 +15,6 @@ import (
 func quietApp(pos time.Duration) (*app, netease.Track, []lyrics.Line) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.settings.HotComments = true
 	tr := netease.Track{ID: 9, Name: "晴天", Duration: 60000}
 	lines := []lyrics.Line{
 		{At: 0, End: 2 * time.Second, Text: "作词：周杰伦"},
@@ -61,12 +60,6 @@ func TestQuietComment(t *testing.T) {
 			t.Errorf("at %v: comment %d, next in %v; want %d, %v", c.pos, id, next, c.want, c.next)
 		}
 	}
-	// Turned off, nothing shows.
-	a.settings.HotComments = false
-	if cm, _ := a.quietComment(&tr, lines, true, 5*s); cm != nil {
-		t.Errorf("showed %q turned off", cm.Content)
-	}
-	a.settings.HotComments = true
 	// No hot comments, nothing shows.
 	a.comments.hot = nil
 	if cm, _ := a.quietComment(&tr, lines, true, 5*s); cm != nil {
@@ -97,20 +90,19 @@ func TestQuietCard(t *testing.T) {
 	}
 }
 
-// Hot comments switch between the entire song and its gaps without a track change.
-func TestHotCommentsWholeSongAndInterval(t *testing.T) {
+// Old settings cannot suppress interval comments or let them cover vocals.
+func TestHotCommentsAreAlwaysLimitedToIntervals(t *testing.T) {
 	a, tr, lines := quietApp(0)
 	pos := 22 * time.Second
 	if cm, _ := a.quietComment(&tr, lines, true, pos); cm != nil {
 		t.Fatal("interval mode covered the vocals")
 	}
-	a.settings.HotAll = true
-	if cm, next := a.quietComment(&tr, lines, true, pos); cm == nil || next <= 0 {
-		t.Fatal("whole-song mode did not show and schedule a comment during the vocals")
+	a.settings.HotComments, a.settings.HotAll = false, true
+	if cm, _ := a.quietComment(&tr, lines, true, 5*time.Second); cm == nil {
+		t.Fatal("a legacy preference suppressed interval comments")
 	}
-	a.settings.HotAll = false
 	if cm, _ := a.quietComment(&tr, lines, true, pos); cm != nil {
-		t.Fatal("switching back to interval mode did not restore the lyrics")
+		t.Fatal("a legacy preference covered the vocals")
 	}
 	if cm, _ := a.quietComment(&tr, nil, true, pos); cm == nil {
 		t.Fatal("a track without lyrics did not show comments")

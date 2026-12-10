@@ -50,18 +50,7 @@ func TestIslandClickAndSeek(t *testing.T) {
 	if pos := a.pl.Position(); pos < 190*time.Second || pos > 205*time.Second {
 		t.Fatalf("click at halfway sought to %v", pos)
 	}
-	button, ok := tt.Find("桌面歌词")
-	want := islandTransportButton(cinemaLyricButton)
-	want.X += (islandWindowW - islandOpenW) / 2
-	if !ok || button != want {
-		t.Fatalf("actual lyrics control is %v; return-flight geometry is %v", button, want)
-	}
-	if err := tt.Click("桌面歌词"); err != nil {
-		t.Fatal(err)
-	}
-	if !a.settings.DeskLyrics {
-		t.Fatal("the island button did not enable desktop lyrics")
-	}
+
 }
 
 func saveIslandFrame(t *testing.T, tt *ui.Tester, name string) {
@@ -150,7 +139,7 @@ func TestIslandDirectAdjust(t *testing.T) {
 	if a.settings.NotchLightGlass || !n.islandInk().dark {
 		t.Fatal("dark glass did not apply")
 	}
-	if err := tt.Click("放大灵动岛"); err != nil {
+	if err := tt.Click("放大迷你模式"); err != nil {
 		t.Fatal(err)
 	}
 	if a.settings.NotchScale != 1.05 {
@@ -163,7 +152,7 @@ func TestIslandDirectAdjust(t *testing.T) {
 	if a.settings.NotchScale != 1 || a.settings.NotchPosition != home {
 		t.Fatal("reset must change scale only")
 	}
-	if err := tt.Click("放大灵动岛"); err != nil {
+	if err := tt.Click("放大迷你模式"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tt.Click("恢复默认位置"); err != nil {
@@ -180,7 +169,7 @@ func TestIslandDirectAdjust(t *testing.T) {
 		t.Fatalf("default position must be centered at the top, got %v, %v", n.screenX, n.screenY)
 	}
 	saveIslandFrame(t, tt, "settings-menu")
-	if err := tt.Click("关闭灵动岛"); err != nil {
+	if err := tt.Click("关闭迷你模式"); err != nil {
 		t.Fatal(err)
 	}
 	if a.settings.Notch {

@@ -420,14 +420,6 @@ func (n *notch) islandMini(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
 	}
 }
 
-func (n *notch) toggleIslandDeskLyrics(origin ui.Rect) {
-	if n.win != nil {
-		bounds := n.win.ContentBounds()
-		origin = n.islandScreenRect(origin, float32(bounds.X), float32(bounds.Y))
-	}
-	n.a.toggleDeskLyricsFrom(origin, true)
-}
-
 func islandClock(pos time.Duration) string {
 	text := clock(pos)
 	if len(text) == 4 {
@@ -514,7 +506,7 @@ func islandMarquee(elapsed time.Duration, overflow float32) (float32, time.Durat
 
 func (n *notch) islandDockCapsule(c *ui.Context, tr *netease.Track, cover *ui.Bitmap, w, h float32) {
 	ink := n.islandInk()
-	button := ui.ButtonBase(c.Key("island-docked")).Fill().Center().FocusRing(false).Label("展开任务栏灵动岛").Disabled(n.open || n.sheet != islandNoSheet || n.dock.parent == 0)
+	button := ui.ButtonBase(c.Key("island-docked")).Fill().Center().FocusRing(false).Label("展开任务栏迷你播放器").Disabled(n.open || n.sheet != islandNoSheet || n.dock.parent == 0)
 	button.Children(func() {
 		// Exact concentricity: H=38 (R=19), Cover=28 (r=14) -> 5px gap all around.
 		inset := min(5, h/4)

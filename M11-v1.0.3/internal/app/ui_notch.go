@@ -118,7 +118,7 @@ func newNotch(a *app) *notch {
 	n.active = true
 	mygo.App.OnDidBecomeActive(func() { n.active = true; n.poll() })
 	mygo.App.OnDidResignActive(func() { n.active = false })
-	if !n.edge || a.settings.Notch {
+	if !n.edge || n.enabled() {
 		n.createWindow()
 	}
 	return n
@@ -126,7 +126,7 @@ func newNotch(a *app) *notch {
 
 func (n *notch) createWindow() {
 	a := n.a
-	if n.edge && a.settings.Notch && a.settings.NotchPinOpen && !n.hello {
+	if n.edge && n.enabled() && a.settings.NotchPinOpen && !n.hello {
 		n.open = true
 	}
 	n.place()
@@ -171,7 +171,7 @@ func (n *notch) createWindow() {
 		n.sheet, n.wakeAt = islandNoSheet, time.Time{}
 		time.AfterFunc(0, func() {
 			mygo.RunOnMain(func() {
-				if !a.quitting && a.settings.Notch && n.win == nil {
+				if !a.quitting && n.enabled() && n.win == nil {
 					n.createWindow()
 				}
 			})
@@ -187,7 +187,7 @@ func (n *notch) createWindow() {
 	raiseAboveMenuBar(n.win.NativeHandle())
 	n.ignorePointer(true)
 	n.passing = true
-	if a.settings.Notch && (!n.edge || n.open || n.islandPinned()) {
+	if n.enabled() && (!n.edge || n.open || n.islandPinned()) {
 		n.clipEdgeTarget()
 		n.win.ShowInactive()
 		if n.edge {
@@ -203,7 +203,7 @@ func (n *notch) createWindow() {
 // greeting. Otherwise it lets them be: each, anywhere on the screen, would
 // wake the app for nothing.
 func (n *notch) watch() {
-	on := n.a.settings.Notch || n.hello
+	on := n.enabled() || n.hello
 	switch {
 	case on && n.unwatch == nil:
 		n.unwatch, n.watched = watchPointer(n.poll)
@@ -244,23 +244,26 @@ func (n *notch) place() {
 	n.screenY = float32(d.Bounds.Y)
 	n.triggerY = n.screenY
 	if n.edge {
-		if saved := n.islandPosition(); saved != nil && n.win != nil {
-			for _, display := range mygo.Screen.Displays() {
-				if display.Label == saved.Display {
-					d = display
-					break
-				}
-			}
-		}
-		n.placeIsland(d)
+		n.placeIsland(n.resolveIslandDisplay())
 	}
 }
 
-func (a *app) notchToggleLabel() string {
-	if a.settings.Notch {
-		return "关闭灵动岛"
+// Resolve the destination even before the native mini player exists.
+func (n *notch) resolveIslandDisplay() mygo.Display {
+	if n.dock.slot.parent != 0 {
+		return n.dock.slot.display
 	}
-	return "开启灵动岛"
+	if saved := n.islandPosition(); saved != nil && saved.Display != "" {
+		for _, display := range mygo.Screen.Displays() {
+			if display.Label == saved.Display {
+				return display
+			}
+		}
+	}
+	if n.win == nil && n.islandDisplay.WorkArea.Width > 0 {
+		return n.islandDisplay
+	}
+	return mygo.Screen.PrimaryDisplay()
 }
 
 func (a *app) toggleNotch() { a.setNotchEnabled(!a.settings.Notch) }
@@ -323,7 +326,7 @@ func (n *notch) setEnabled(on bool) {
 // without one, with the song and a way to keep it, and goes back in.
 func (n *notch) greet() {
 	s := &n.a.settings
-	if runtime.GOOS != "darwin" || s.Notch || s.NotchGreeted {
+	if runtime.GOOS != "darwin" || n.enabled() || s.NotchGreeted {
 		return
 	}
 	s.NotchGreeted = true
@@ -359,7 +362,7 @@ func (n *notch) byeSoon(d time.Duration) {
 func (n *notch) bye() {
 	n.hello = false
 	n.win.Invalidate()
-	if n.a.settings.Notch {
+	if n.enabled() {
 		return
 	}
 	n.open = false
@@ -367,7 +370,7 @@ func (n *notch) bye() {
 	n.ignorePointer(true)
 	time.AfterFunc(time.Second, func() {
 		mygo.RunOnMain(func() {
-			if !n.hello && !n.a.settings.Notch {
+			if !n.hello && !n.enabled() {
 				n.win.Hide()
 				n.watch()
 			}
@@ -410,7 +413,7 @@ func (n *notch) target() (w, h float32) {
 		// Over a menu bar without a notch, it would hide the menus and
 		// icons there: nothing shows until the pointer asks for it.
 		return 0, 0
-	case tr != nil && s.NotchActivity && s.Notch:
+	case tr != nil && s.NotchActivity && n.enabled():
 		// Wings just wide enough for the cover and the levels, so they
 		// hide no more of the menu bar than they must.
 		return n.w0 + 2*max(0, n.h0-12) + 20, n.h0
@@ -425,7 +428,7 @@ var cursorPoint = func() mygo.Point { return mygo.Screen.CursorScreenPoint() }
 // poll follows the pointer, which the window cannot always see: it lets
 // clicks through where it draws nothing, and opens while over it.
 func (n *notch) poll() {
-	if n.a.quitting || !n.a.settings.Notch && !n.hello {
+	if n.a.quitting || !n.enabled() && !n.hello {
 		return
 	}
 	now := time.Now()
@@ -512,7 +515,7 @@ func (n *notch) updatePointer(pt mygo.Point, now time.Time) (inside, changed boo
 	px, py := float32(pt.X), float32(pt.Y)
 	slack := float32(6)
 	inside = px >= x-slack && px <= x+w+slack && py >= n.screenY-slack && py <= n.screenY+h+slack
-	if !n.edge && !n.real && !n.a.settings.NotchVirtual && !n.open && !n.hello {
+	if !n.edge && !n.real && !n.islandPinned() && !n.open && !n.hello {
 		// Without a notch, the pointer pressed against the top edge of
 		// the screen, about its middle, opens it.
 		cx := n.screenX + n.winW/2
@@ -530,7 +533,7 @@ func (n *notch) updatePointer(pt mygo.Point, now time.Time) (inside, changed boo
 		if !n.open && !n.hello && now.Sub(n.enteredAt) >= enterDelay {
 			n.open, changed = true, true
 		}
-	} else if n.open && now.Sub(n.lastInside) >= leaveDelay {
+	} else if n.open && now.After(n.returnUntil) && now.Sub(n.lastInside) >= leaveDelay {
 		n.open, changed = false, true
 	}
 	return inside, changed
@@ -630,7 +633,7 @@ func (n *notch) view(c *ui.Context) {
 				n.idle(c, open, (w-notchIdleW)/2)
 				return
 			}
-			if a.settings.NotchActivity || !a.settings.Notch {
+			if a.settings.NotchActivity || !n.enabled() {
 				n.compact(c, tr, 1-open)
 			}
 			n.helloRow(c, hello*(1-open), (w-notchHelloW)/2)
@@ -743,7 +746,7 @@ func (n *notch) helloRow(c *ui.Context, shown, left float32) {
 			ui.Text(c, title).FontSize(13.5).FontWeight(700).SingleLine()
 			ui.Text(c, hint).FontSize(11.5).TextColor(white.Alpha(0.55)).SingleLine()
 		})
-		b := ui.ButtonBase(c.Key("keep")).Padding(6, 14).Radius(999).Background(a.pal.accent).FocusRing(false).Label("开启灵动岛")
+		b := ui.ButtonBase(c.Key("keep")).Padding(6, 14).Radius(999).Background(a.pal.accent).FocusRing(false).Label("开启迷你模式")
 		b.Children(func() { ui.Text(c, "开启").FontSize(12.5).FontWeight(600) })
 		if b.Clicked() {
 			n.keep()

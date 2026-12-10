@@ -7,26 +7,6 @@ import (
 	"testing"
 )
 
-// The mini cover is an independent button, not a drag handle for the mini window.
-func TestMiniCoverReturns(t *testing.T) {
-	a := newTestApp()
-	old := restoreFromMini
-	defer func() { restoreFromMini = old }()
-	calls := 0
-	restoreFromMini = func(got *app) {
-		if got != a {
-			t.Fatal("wrong app")
-		}
-		calls++
-	}
-	tt := ui.NewTester(a.miniView, miniW, miniH)
-	tt.Frame()
-	tt.Click("迷你窗口封面")
-	if calls != 1 {
-		t.Fatalf("cover returned %d times", calls)
-	}
-}
-
 // The bar gives the title space without pushing play off center.
 func TestRhineIslandCenteredActions(t *testing.T) {
 	a := newTestApp()

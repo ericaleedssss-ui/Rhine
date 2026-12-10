@@ -277,15 +277,13 @@ type app struct {
 	deskStood             []deskStood
 	deskSlider            deskSlideState
 	desk                  deskState
-	deskWin, miniWin      *mygo.Window // the windows that float, once opened
-	splashed              bool         // the record has come in, as the app started
-	splashAt              time.Time    // when it started to
-	keysTaken             int          // how many global keys other apps hold
-	miniScrub             scrubState   // the progress of the mini window
-	morph                 floatMorph   // the player on its way to or from it
-	deskBtn               ui.Rect      // the player bar's button of the desktop lyrics, while it shows
-	deskLineAt            ui.Rect      // where desktop lyrics laid out their line last
-	deskFromIsland        bool
+	deskWin               *mygo.Window      // desktop lyrics
+	splashed              bool              // the record has come in, as the app started
+	splashAt              time.Time         // when it started to
+	keysTaken             int               // how many global keys other apps hold
+	mini                  miniMode          // the player on its way to or from it
+	deskBtn               ui.Rect           // the player bar's button of the desktop lyrics, while it shows
+	deskLineAt            ui.Rect           // where desktop lyrics laid out their line last
 	deskFly               deskFlight        // the desktop lyrics on their way out of it or back
 	sleepTimer            *time.Timer       // pauses the music once the time set is up
 	sleepAt               time.Time         // when
@@ -406,19 +404,21 @@ func (a *app) redraw() {
 	if a.deskWin != nil {
 		a.deskWin.Invalidate()
 	}
-	if a.miniWin != nil {
-		a.miniWin.Invalidate()
-	}
-	if a.more.miniMore.win != nil {
-		// Its queue lights the song playing.
-		a.more.miniMore.win.Invalidate()
-	}
+
 }
 
 // shotHook, when set, drives the app to check its design.
 var shotHook func(a *app)
 
 func (a *app) showMain() {
+	if a.mini.active {
+		a.closeMini()
+		return
+	}
+	a.showMainWindow()
+}
+
+func (a *app) showMainWindow() {
 	if a.win != nil {
 		if automationQuiet() {
 			return
