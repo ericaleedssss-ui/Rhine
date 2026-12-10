@@ -4,12 +4,14 @@
 
 ## 下一轮从这里接续（当前有效状态）
 
-- **源码**：`H:\Development\Rhine\M11-Source\M11-architecture` 的 `develop`，迷你模式由 `b8239aa4` 接续。不动 `M11-release`、不改版本、不推送或发布。接手先看 `git status -sb`、`git log -1 --oneline`，从实际 `develop` 继续。
-- **本地试用**：`H:\Development\Rhine\builds\Rhine-M11-v1.1.5-preview-41f55ec-windows-x64\Rhine-M11.exe`，已核对 `vcs.revision=41f55ec626d2fb26b4cc5047aca1f48b7088952d`、`vcs.modified=false`。定向测试与 Windows 原生往返通过；恢复旧图标后的实机顶栏截图在 `QA/mini-mode-original-icon-2026-12-10/01-header.png`。上一轮整应用测试未全绿（页面位置断言失败，听歌室用例导致应用包 120 秒超时），未扩大修复范围。
-- **统一入口**：原小窗与其菜单已删除。Windows 光幕播放器为唯一「迷你模式」，主界面顶部和播放栏保留原小窗图标与布局，托盘仅有一个「迷你模式」项；卡片封面／托盘可回主窗。替代主窗的会话状态独立于 `Notch` 持久显示偏好，运行中复用既有播放器 HWND，主窗播放栏飞行动画不修改原生光幕 HWND 的透明度。原生截图在 `H:\Development\Rhine\QA\mini-mode-2026-12-10`，`TestMiniModeNativeRoundTrip` 覆盖飞入、热评／词幕、往返与已有 HWND 复用。
-- **展开态**：卡片仍 `544×226 / R28`，保留封面构图、链接一键复制、固定展开和中间五个播控的坐标；删底栏热评和桌面歌词按钮。播放页与迷你模式自动在间奏等无唱词区显示热评，歌词设置的两个热评选项固定开启，旧 JSON 不改变此规则。桌面歌词仍可由主窗或托盘单独开启。词幕保留 `350×114`、原文／双语排版、长句滑动和动态羽化。
-- **停靠及基线**：仍用原悬停、右键凹槽预览与松手沉降、单 HWND 停靠和光学折射链路。原生亮玻璃透射失败和 `TestQuietCard` 律动页保留页签失败为历史基线，本轮不修。下方记录是历史状态，不代表当前按钮布局。
-- **构建**：用 `Manage-RhineWorkspace.ps1 run --isolated-profile`、`GOWORK=off`、`CGO_ENABLED=0` 与 `-modfile=release.mod -tags=mygo_noinspector`。便携候选从干净提交在工作区根运行 `.\Build-Rhine.ps1 -PortableDirectory`，用 `go version -m` 核对可执行文件的提交与 `vcs.modified=false`。
+- **接续点**：`H:\Development\Rhine\M11-Source\M11-architecture` 的 `develop`。`37a7995d` 用光幕替代旧小窗，`41f55ec6` 恢复主界面原图标，`b80eac0f` 只登记试用包。后续从实际 `develop` 接着做，不按这些 SHA 回退。先跑 `git status -sb`、`git log -1 --oneline`，再读工作区、仓库、`M11-v1.0.3` 的 `AGENTS.md` 和 `CODEMAP.md`「Windows 刘海播放器」。
+- **主界面不改外观**：主窗口顶部和底部播放栏继续用原小窗图标、位置和样式，只把点击目标换成新的「迷你模式」。**不要再换成胶囊图标**。旧小窗及其菜单已删除；托盘不再单列「灵动岛」开关，只留一个「迷你模式」入口，设置也用「迷你模式」。
+- **窗口行为**：`ui_mini.go` 负责入口和主播放栏形变，`ui_notch.go` 管光幕窗口。点卡片左上角封面或从托盘「打开 Rhine」回主窗。替代主窗的会话状态不改持久化的 `Notch` 显示偏好；原光幕窗存在时复用同一个 HWND，不用 `SetOpacity` 淡入/淡出 DirectComposition 光幕 HWND。保留悬停开合、悬浮折射与单 HWND 停靠；右键按住时先在任务栏槽内渐显凹槽，松手才沉降。
+- **展开卡片**：保留 `544×226` DIP、`R28`、现有封面取景和 `350×114` 词幕（双语/纯原文、长句缓动与动态羽化）。顶栏链接一次点击复制、成功短暂变橙、不弹菜单；旁边的锁与卡片设置「固定展开」同步。底栏保留喜欢、上一首、播放／暂停、下一首、音量五键的原坐标；音量调播放音量，不开设备页。删除的是底栏的热评和桌面歌词两个按钮，不是中央内容：两个热评选项固定开启，间奏自动热评、演唱时显示歌词。独立桌面歌词仍可从主界面或托盘开启。下文是历史记录，不代表当前布局。
+- **试用包**：`H:\Development\Rhine\builds\Rhine-M11-v1.1.5-preview-41f55ec-windows-x64\Rhine-M11.exe`。已核对 Windows x64、`vcs.revision=41f55ec626d2fb26b4cc5047aca1f48b7088952d`、`vcs.modified=false`。先退出正在运行的旧版，再启动此包。
+- **验证**：`TestMiniModeNativeRoundTrip`（交互 Windows，`RHINE_ISLAND_NATIVE=1`）及 `TestIslandRightTools` 已通过。原生渲染截图在 `H:\Development\Rhine\QA\mini-mode-original-icon-2026-12-10`，`01-header.png` 是恢复图标后的顶栏，另有形变、歌词/热评、返回、托盘和设置截图。上一轮全量测试有页面位置断言失败、听歌室用例使应用包 120 秒超时；亮玻璃透射与 `TestQuietCard` 律动页断言是已知基线问题。未在图标修正后重跑全量或原生拖停/折射。不借下一轮需求顺手修这些问题。
+- **已暂停，不要主动接着查**：首页周谱/听歌周报口径差异、网易云官方听歌排行上报。已知 Rhine 有发请求、一部分播放可与网易云「最近播放」对上，但 HTTP `200` 不证明官方周榜计数，原因未定。只做过本机只读核对；未改统计或上报逻辑，未补发历史。等用户明确要求再继续。
+- **下一轮做什么**：等用户下一条具体需求，只做必要的定向测试；涉及 UI 看实际渲染截图，不只检查命中框。Windows 正式配置用根目录 `Manage-RhineWorkspace.ps1 run --isolated-profile`、`GOWORK=off`、`CGO_ENABLED=0`、`-modfile=release.mod -tags=mygo_noinspector`。若需试用包，从干净提交在根目录运行 `.\Build-Rhine.ps1 -PortableDirectory`，用 `go version -m` 核对提交和 `vcs.modified=false`，给出准确 `.exe` 路径。不动 `M11-release`（正式基线 `ef960c27`），不改版本号，不推送、不发布。
 
 ## 本轮结果：底栏图标等重与音量／歌词换位（2026-12-09）
 
