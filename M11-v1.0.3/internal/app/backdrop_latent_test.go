@@ -246,7 +246,7 @@ func TestLatentLayers(t *testing.T) {
 // where it stands, not before, nor on another page or a search's.
 func TestPreviewPinsScrolledPast(t *testing.T) {
 	a := newTestApp()
-	a.settings.Fog, a.settings.FogStyle, a.settings.LatentTuned = true, "latent", true
+	a.settings.Fog, a.settings.FogStyle, a.settingsLatentOpen = true, "latent", true
 	a.settingsTab = settingsNowPlaying
 	a.placePreview(ui.Rect{Y: 120})
 	a.settingsScroll[settingsNowPlaying].Y = 80

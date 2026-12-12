@@ -323,7 +323,7 @@ var shortcutKeyNames = map[ui.Key]string{
 var keypadKeyNames = map[ui.Key]string{
 	ui.Key0: "Num0", ui.Key1: "Num1", ui.Key2: "Num2", ui.Key3: "Num3", ui.Key4: "Num4",
 	ui.Key5: "Num5", ui.Key6: "Num6", ui.Key7: "Num7", ui.Key8: "Num8", ui.Key9: "Num9",
-	ui.KeyEqual: "NumAdd", ui.KeyMinus: "NumSub", ui.KeyPeriod: "NumDec", ui.KeySlash: "NumDiv",
+	ui.KeyEqual: "NumAdd", ui.KeyMinus: "NumSub", ui.KeyMultiply: "NumMult", ui.KeyPeriod: "NumDec", ui.KeySlash: "NumDiv",
 }
 
 func shortcutFromEvent(ev ui.InputEvent) (string, bool) {
