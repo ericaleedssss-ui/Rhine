@@ -189,10 +189,17 @@ type settings struct {
 	// StageStyle is how the stage sets its lyrics (stageStyles): empty for
 	// Folia's classic, or the id of another of its visualizers.
 	StageStyle string `json:"stageStyle,omitempty"`
+	// StageIntensity sets how far stage animations move, empty for standard.
+	StageIntensity string `json:"stageIntensity,omitempty"`
 	// StageSparks throws sparks off each word on the stage as it is sung,
 	// whatever its style.
 	StageSparks bool `json:"stageSparks,omitempty"`
 	StageHiRes  bool `json:"stageHiRes,omitempty"`
+	// Chisu is how 尺素 writes (stage_chisu.go), as its menu sets it.
+	Chisu chisuTune `json:"chisu,omitzero"`
+	// SceneSong and SceneArtist are the group of sets 换景 sets a song in.
+	SceneSong   map[int64]int `json:"sceneSong,omitempty"`
+	SceneArtist map[int64]int `json:"sceneArtist,omitempty"`
 	// Volume is where the volume was left, from 0 to 1.
 	Volume float64 `json:"volume"`
 	// Normalize evens out the loudness of tracks, by what NetEase

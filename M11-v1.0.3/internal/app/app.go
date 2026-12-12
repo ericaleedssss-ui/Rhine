@@ -322,6 +322,10 @@ type app struct {
 	npCoverState          coverState    // the cover of Now Playing, as it is tilted and flicked
 	wallState             wallState     // the wall of the queue's covers, as it is dragged
 	quiet                 quietState    // the quiet parts of the song playing, for its hot comments
+	chisu                 *chisuPage
+	chisuCam              chisuCam
+	cadenza               cadenzaState
+	scene                 sceneState
 	captions              captionState  // the episode playing's captions, and the model that writes them
 	sig                   playerSig
 	quitting              bool

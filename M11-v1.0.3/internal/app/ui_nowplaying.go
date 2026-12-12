@@ -212,7 +212,12 @@ func (a *app) nowPlayingView(c *ui.Context) {
 		root.Opacity(easeRange(k, 0, 0.3))
 	}
 	root.Children(func() {
-		a.nowPlayingBackdrop(c, shown, tint, artOpacity)
+		// 换景 draws a set of its own over the whole view.
+		if lines, _ := a.shownLyrics(); a.sceneOn(lines) {
+			a.sceneStage(c, tr, art, shown, accent)
+		} else {
+			a.nowPlayingBackdrop(c, shown, tint, artOpacity)
+		}
 
 		// Over the backdrop, which is positioned too: positioned elements
 		// paint over those in the flow.

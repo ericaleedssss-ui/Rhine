@@ -18,6 +18,7 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/scene"
 )
 
 // artwork is a cover, decoded and ready to draw, with what the player
@@ -32,6 +33,7 @@ type artwork struct {
 	// palette is what the cover is made of, its ground first
 	// (coverPalette), for Now Playing's covers, which have a backdrop.
 	palette []ui.Color
+	scene   scene.Cover
 	failed  bool
 	retryAt time.Time // a failed request can be tried again after this time
 	used    time.Time // when it was last asked for
@@ -275,6 +277,7 @@ func decodeFetchedArt(b []byte, url string, backdrop, sticker, animate bool) (*a
 		a.size += len(blurred.Pix)
 		a.palette = coverPalette(img)
 		a.light = meanLight(img)
+		a.scene = scene.CoverOf(img)
 	}
 	return a, nil
 }

@@ -100,6 +100,7 @@ func (a *app) stage(c *ui.Context, tr *netease.Track, accent ui.Color) {
 	// In a quiet part a hot comment takes the middle, the lyrics nearly
 	// gone under it (ui_quiet.go).
 	dim, quiet := a.quietShown(c, box, tr, lines, loaded)
+	a.scene.dim = dim
 	if len(lines) == 0 {
 		box.Children(func() {
 			quietUnder(ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center(), dim).Children(func() {
@@ -117,34 +118,42 @@ func (a *app) stage(c *ui.Context, tr *netease.Track, accent ui.Color) {
 	cur := lyrics.Index(lines, pos)
 	// Under a hot comment there is nothing to move: the quiet asks for
 	// the frame where it ends.
-	if pl.Playing() && !(quiet && dim > 0.98) {
+	if pl.Playing() && !(quiet && dim > 0.98) && a.settings.StageStyle != "chisu" && !a.sceneOn(lines) {
 		// 倾诉 shows a part of a line a little before it is sung.
 		lead := 80 * time.Millisecond
-		if a.settings.StageStyle == "tilt" {
+		switch a.settings.StageStyle {
+		case "tilt":
 			lead = tiltLead
+		case "cadenza":
+			lead = cadenzaLead
 		}
 		stageNextFrame(c, lines, cur, pos, lead)
+		if a.settings.StageStyle == "cadenza" && cur >= 0 && !stageBreak(lines, cur, pos) && a.motion != motionOff {
+			c.AnimationFrame()
+		}
 	}
 
 	box.Children(func() {
 		defer a.stageQuiet(c, dim, f, w)
 		quietUnder(ui.Box(c.Key("sung")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough(), dim).Children(func() {
-			// 云阶 stacks a line in rows, tall: they keep above the foot,
-			// which is kept for whether a translation may show, not whether
-			// this line has one, for the rows not to jump from line to line
-			// (#118).
+			// 云阶 and 心象 keep above the foot.
 			foot := float32(0)
-			if a.settings.StageStyle == "partita" {
+			if a.settings.StageStyle == "partita" || a.settings.StageStyle == "cadenza" {
 				foot = stageFootRoom(a.settings.LyricTrans || a.settings.LyricRoman)
 			}
 			lb := ui.Box(c.Key("lines")).Absolute().Top(0).Left(0).Right(0).Bottom(foot).PassThrough()
-			// The room the lines have, as laid out last: not the whole of
-			// Now Playing that w and h are, with the bar along its foot.
 			room := lb.LayoutBounds()
 			if room.W <= 0 || room.H <= 0 {
 				room = ui.Rect{W: w, H: h - foot}
 			}
 			lb.Children(func() {
+				if a.settings.StageStyle == "chisu" {
+					a.chisuStage(c, lines, pos, accent)
+					return
+				}
+				if a.sceneOn(lines) {
+					return
+				}
 				// The line before goes as the new one comes.
 				if cur > 0 {
 					gone := float32((pos - lines[cur].At).Seconds()) / 0.4
@@ -155,8 +164,7 @@ func (a *app) stage(c *ui.Context, tr *netease.Track, accent ui.Color) {
 				switch {
 				case cur < 0:
 					a.interlude(c, pos, 0, lines[0].At)
-				case cur+1 < len(lines) && pos > lines[cur].End+time.Second && lines[cur+1].At-lines[cur].End > 4*time.Second:
-					// A long break before the next line.
+				case stageBreak(lines, cur, pos):
 					a.interlude(c, pos, lines[cur].End, lines[cur+1].At)
 				default:
 					a.stageLine(c, &lines[cur], pos, f, w, h, room, 1, accent)
@@ -170,12 +178,16 @@ func (a *app) stage(c *ui.Context, tr *netease.Track, accent ui.Color) {
 				} else if cur >= 0 && lines[cur].Roman != "" && a.settings.LyricRoman {
 					ui.Text(c.Key("roman"), lines[cur].Roman).FontSize(18).FontWeight(600).TextColor(white.Alpha(0.72)).TextAlign(ui.Center)
 				}
-				if cur+1 < len(lines) {
+				if cur+1 < len(lines) && a.settings.StageStyle != "chisu" && !a.sceneOn(lines) {
 					ui.Text(c.Key("next"), lines[cur+1].Text).FontSize(14).TextColor(white.Alpha(0.32)).TextAlign(ui.Center).SingleLine()
 				}
 			})
 		})
 	})
+}
+
+func stageBreak(lines []lyrics.Line, cur int, pos time.Duration) bool {
+	return cur+1 < len(lines) && pos > lines[cur].End+time.Second && lines[cur+1].At-lines[cur].End > 4*time.Second
 }
 
 // stageFootRoom is the height along the stage's foot its lines keep clear
@@ -231,7 +243,10 @@ func (a *app) stageLine(c *ui.Context, l *lyrics.Line, pos time.Duration, f, w, 
 		a.partitaLine(c, l, pos, f, h, room, fade, accent)
 		return
 	case "tilt":
-		tiltLine(c, l, pos, w, fade, accent, a.settings.StageSparks)
+		a.tiltLine(c, l, pos, w, fade, accent)
+		return
+	case "cadenza":
+		a.cadenzaLine(c, l, pos, room, fade, accent)
 		return
 	}
 	seed := float64(l.At / time.Millisecond)

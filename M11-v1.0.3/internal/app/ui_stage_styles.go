@@ -22,6 +22,22 @@ var stageStyles = []struct{ id, label string }{
 	{"", "流光"},
 	{"partita", "云阶"},
 	{"tilt", "倾诉"},
+	{"chisu", "尺素"},
+	{"cadenza", "心象"},
+	{"scene", "换景"},
+}
+
+// stageAmp scales the stage's poses only with full motion.
+func (a *app) stageAmp() float64 {
+	if a.motion == motionFull {
+		switch a.settings.StageIntensity {
+		case "calm":
+			return 0.65
+		case "chaotic":
+			return 1.35
+		}
+	}
+	return 1
 }
 
 // stageStyleMenu opens the style choices under the selected rhythm tab.
@@ -30,13 +46,33 @@ func (a *app) stageStyleMenu(b ui.Element) {
 	for _, s := range stageStyles {
 		styles = append(styles, menuAction{label: s.label, checked: a.settings.StageStyle == s.id, do: func() {
 			a.settings.StageStyle = s.id
-			a.settings.save()
+			_ = a.settings.save()
 		}})
 	}
-	a.menuBelow(b, true, [][]menuAction{styles, {{label: "火花", checked: a.settings.StageSparks, do: func() {
+	intensity := menuAction{label: "动画强度"}
+	var levels []menuAction
+	for _, level := range []struct{ id, label string }{{"calm", "平静"}, {"", "标准"}, {"chaotic", "混乱"}} {
+		checked := a.settings.StageIntensity == level.id
+		if checked {
+			intensity.note = level.label
+		}
+		levels = append(levels, menuAction{label: level.label, checked: checked, do: func() {
+			a.settings.StageIntensity = level.id
+			_ = a.settings.save()
+		}})
+	}
+	intensity.sub = [][]menuAction{levels}
+	groups := [][]menuAction{styles, {intensity}}
+	switch a.settings.StageStyle {
+	case "chisu":
+		groups = append(groups, a.chisuMenu())
+	case "scene":
+		groups = append(groups, a.sceneMenu())
+	}
+	a.menuBelow(b, true, append(groups, []menuAction{{label: "火花", checked: a.settings.StageSparks, do: func() {
 		a.settings.StageSparks = !a.settings.StageSparks
-		a.settings.save()
-	}}, {label: "更多歌词设置…", icon: iconSettings, do: func() { a.openSettingsAt(settingsLyrics) }}}}, nil)
+		_ = a.settings.save()
+	}}, {label: "更多歌词设置…", icon: iconSettings, do: func() { a.openSettingsAt(settingsLyrics) }}}), nil)
 	if a.menu.open {
 		a.menu.nowPlaying, a.menu.stageStyle = true, true
 		a.menu.width = 208
@@ -393,7 +429,8 @@ func splitParts(words []lyrics.Word, units [][2]int, n int) []tiltPart {
 // the accent, its characters up and down by turns. The whole line is at
 // opacity fade, rising a little as it goes; with sparks, each word throws
 // them as it is sung.
-func tiltLine(c *ui.Context, l *lyrics.Line, pos time.Duration, w, fade float32, accent ui.Color, sparks bool) {
+func (a *app) tiltLine(c *ui.Context, l *lyrics.Line, pos time.Duration, w, fade float32, accent ui.Color) {
+	amp := float32(a.stageAmp())
 	size := min(w*0.06875, 90)
 	avail := w * 0.85
 	style := func(p tiltPart) (weight int, spacing float32) {
@@ -425,16 +462,16 @@ func tiltLine(c *ui.Context, l *lyrics.Line, pos time.Duration, w, fade float32,
 	}
 
 	ui.Column(c.Key(l.At)).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Gap(14).
-		Translate(0, -12*(1-fade)).Opacity(fade).PassThrough().Children(func() {
+		Translate(0, -12*(1-fade)*amp).Opacity(fade).PassThrough().Children(func() {
 		for pi, part := range parts {
-			tiltPartView(c.Key(pi), l.Words[part.from:part.to], part, pos, size, accent, sparks, pi == len(parts)-1)
+			tiltPartView(c.Key(pi), l.Words[part.from:part.to], part, pos, size, amp, accent, a.settings.StageSparks, pi == len(parts)-1)
 		}
 	})
 }
 
 // tiltPartView shows a part of a line on 倾诉, its words, as they are at
 // pos, last when the part ends the line.
-func tiltPartView(c *ui.Context, words []lyrics.Word, part tiltPart, pos time.Duration, size float32, accent ui.Color, sparks, last bool) {
+func tiltPartView(c *ui.Context, words []lyrics.Word, part tiltPart, pos time.Duration, size, amp float32, accent ui.Color, sparks, last bool) {
 	ease := func(t float32) float32 { t = clamp01(t); return 1 - (1-t)*(1-t) }
 	since := float32((pos - (words[0].Start - tiltLead)).Seconds())
 	weight, spacing, gap, color, pulse := 400, float32(0.08), float32(0.25), white, float32(0.15)
@@ -447,7 +484,8 @@ func tiltPartView(c *ui.Context, words []lyrics.Word, part tiltPart, pos time.Du
 	} else if part.tail {
 		size *= 1.18
 	}
-	row := ui.Row(c).AlignItems(ui.Center).Translate(0, rise).Scale(scale, scale).Opacity(in)
+	scale = 1 + (scale-1)*amp
+	row := ui.Row(c).AlignItems(ui.Center).Translate(0, rise*amp).Scale(scale, scale).Opacity(in)
 	row.Children(func() {
 		k := 0 // characters so far, not counting spaces
 		for wi, word := range words {
