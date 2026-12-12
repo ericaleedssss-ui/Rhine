@@ -101,13 +101,18 @@ func TestShortcutRegisterFailure(t *testing.T) {
 	unregisterShortcut = func(string) {}
 	defer func() { registerShortcut, unregisterShortcut = oldRegister, oldUnregister }()
 	a.applyGlobalKeys()
-	if a.keysTaken != len(shortcutActions) || len(a.shortcutKeys) != 0 {
-		t.Fatalf("taken %d, keys %v", a.keysTaken, a.shortcutKeys)
+	wantTaken := 0
+	for _, k := range shortcutActions {
+		if len(k.keys) > 0 {
+			wantTaken++
+		}
+	}
+	if len(a.keysTaken) != wantTaken || len(a.shortcutKeys) != 0 {
+		t.Fatalf("taken %d (want %d), keys %v", len(a.keysTaken), wantTaken, a.shortcutKeys)
 	}
 }
 
-// The settings' Custom button opens the editor, where a recorded key is
-// saved for the action chosen.
+// In settings, clicking an action's keycaps records a new key in place.
 func TestShortcutEditorFromSettings(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
@@ -118,15 +123,9 @@ func TestShortcutEditorFromSettings(t *testing.T) {
 	a.applyGlobalKeys()
 	a.openSettingsAt(settingsSystem)
 	tt := ui.NewTester(a.view, 1200, 800)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
-	if err := tt.Click("自定义"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("自定义全局快捷键") {
-		t.Fatalf("editor texts %q", tt.Texts())
-	}
-	if err := tt.Click("录制"); err != nil {
+	if err := tt.Click("播放/暂停的组合键"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -137,7 +136,7 @@ func TestShortcutEditorFromSettings(t *testing.T) {
 	}
 }
 
-// With NM_FRAMES set, saves the shortcut editor at regular and compact sizes.
+// With NM_FRAMES set, saves the shortcut settings at regular and compact sizes.
 func TestShortcutEditorFrames(t *testing.T) {
 	dir := os.Getenv("NM_FRAMES")
 	if dir == "" {
@@ -159,12 +158,11 @@ func TestShortcutEditorFrames(t *testing.T) {
 					"volume-down": "Ctrl+Alt+Down", "like": "Ctrl+Alt+V",
 					"show": "Ctrl+Alt+M",
 				}
-				a.shortcutSetup.open = true
+				a.openSettingsAt(settingsSystem)
 				tt := ui.NewTester(a.view, size.w, size.h)
 				tt.SetDark(dark)
 				tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 				tt.Frame()
-				// Once what fades in has.
 				tt.Advance(time.Second)
 				tt.Frame()
 				name := fmt.Sprintf("shortcuts-%d-%t-%t.png", size.w, dark, off)
@@ -181,12 +179,13 @@ func TestShortcutEditorFrames(t *testing.T) {
 	}
 }
 
-// One shortcut turned off is not registered, not even its default, and
-// the others still are; on again, it has its default back.
+// One shortcut turned off is not registered, preserves any custom key, and
+// on again has it back.
 func TestShortcutTurnedOff(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.GlobalKeys = true
+	a.settings.Shortcuts = map[string]string{"play": "Ctrl+Alt+K"}
 	oldRegister, oldUnregister := registerShortcut, unregisterShortcut
 	registerShortcut = func(string, func()) error { return nil }
 	unregisterShortcut = func(string) {}
@@ -194,7 +193,7 @@ func TestShortcutTurnedOff(t *testing.T) {
 	a.applyGlobalKeys()
 	var act shortcutAction
 	for _, s := range shortcutActions {
-		if len(s.keys) > 0 {
+		if s.id == "play" {
 			act = s
 			break
 		}
@@ -203,17 +202,33 @@ func TestShortcutTurnedOff(t *testing.T) {
 	if key := a.shortcutKeys[act.id]; key != "" {
 		t.Fatalf("turned off, %s still has %s", act.id, key)
 	}
-	if a.keysTaken != 0 {
+	if len(a.keysTaken) != 0 {
 		t.Fatalf("a shortcut turned off counts as taken by another app")
 	}
-	if got := a.shortcutDisplay(act); got != "已禁用" {
-		t.Fatalf("shows %q", got)
+	if got, off := a.shortcutSetting(act.id); !off || got != "Ctrl+Alt+K" {
+		t.Fatalf("off setting = %q, %v", got, off)
 	}
 	if len(a.shortcutKeys) == 0 {
 		t.Fatal("the other shortcuts went with it")
 	}
 	a.setShortcutOff(act, false)
-	if key := a.shortcutKeys[act.id]; key != act.keys[0] {
-		t.Fatalf("on again, %s has %q, not its default", act.id, key)
+	if got := a.shortcutKeys[act.id]; got != "Ctrl+Alt+K" {
+		t.Fatalf("restored %q, want Ctrl+Alt+K", got)
+	}
+}
+
+// holderOf prioritizes another Rhine, then Cloudy, then NetEase.
+func TestShortcutHolderDetection(t *testing.T) {
+	if got := holderOf([]string{"cloudmusic.exe", "Rhine-M11.exe"}); got != "另一个 Rhine" {
+		t.Fatalf("got %q", got)
+	}
+	if got := holderOf([]string{"cloudmusic.exe", "Cloudy.exe"}); got != "Cloudy" {
+		t.Fatalf("got %q", got)
+	}
+	if got := holderOf([]string{"cloudmusic.exe"}); got != "网易云音乐" {
+		t.Fatalf("got %q", got)
+	}
+	if got := holderOf([]string{"notepad.exe"}); got != "" {
+		t.Fatalf("got %q", got)
 	}
 }

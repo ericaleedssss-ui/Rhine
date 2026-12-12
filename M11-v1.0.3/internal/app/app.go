@@ -286,7 +286,8 @@ type app struct {
 	deskWin               *mygo.Window      // desktop lyrics
 	splashed              bool              // the record has come in, as the app started
 	splashAt              time.Time         // when it started to
-	keysTaken             int               // how many global keys other apps hold
+	keysTaken             map[string]bool   // global keys other apps hold, by action id
+	keysHolder            string            // who holds them, when known
 	mini                  miniMode          // the player on its way to or from it
 	deskBtn               ui.Rect           // the player bar's button of the desktop lyrics, while it shows
 	deskLineAt            ui.Rect           // where desktop lyrics laid out their line last

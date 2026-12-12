@@ -1362,20 +1362,7 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 			})
 		})
 	}
-	k.group("快捷键", func() {
-		keys := "在其他软件里也能用"
-		if !s.GlobalKeys {
-			keys = "已关闭"
-		} else if a.keysTaken > 0 {
-			keys = fmt.Sprintf("有 %d 组被其他软件占用", a.keysTaken)
-		}
-		k.stateRow("全局快捷键", keys, func() {
-			if k.button("shortcut-custom", "自定义", nil, false, false).Clicked() {
-				a.openShortcutEditor()
-			}
-			k.toggle("global-keys", "全局快捷键", &s.GlobalKeys, false, a.applyGlobalKeys)
-		})
-	})
+	a.shortcutsGroup(k)
 	k.group("启动", func() {
 		login := a.openAtLogin()
 		k.row("开机时启动", "登录 Windows 后自动打开 RHINE", func() {

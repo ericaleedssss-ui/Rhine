@@ -214,16 +214,17 @@ func TestSettingsRecordingReleasesAndRestoresKeys(t *testing.T) {
 	if len(held) == 0 {
 		t.Fatal("no initial keys")
 	}
-	a.shortcutSetup.open, a.shortcutSetup.recording = true, "play"
+	a.settingsOpen, a.settingsTab = true, settingsSystem
+	a.recordFor("play")
 	tt := ui.NewTester(a.view, 1180, 780)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
 	if len(held) != 0 {
 		t.Fatal("global keys still active during recording")
 	}
-	a.shortcutSetup.open = false
+	a.settingsOpen = false
 	tt.Frame()
 	if len(held) == 0 || a.shortcutSetup.recording != "" {
-		t.Fatal("closing editor did not restore global keys")
+		t.Fatal("closing settings did not restore global keys")
 	}
 }

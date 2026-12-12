@@ -24,6 +24,7 @@ var shortcutActions = []shortcutAction{
 	{"play", "播放/暂停", []string{"Ctrl+Alt+P", "Ctrl+Alt+Space", "Ctrl+Alt+Home"}, func(a *app) { a.pl.TogglePlay() }},
 	{"next", "下一首", []string{"Ctrl+Alt+Right"}, func(a *app) { a.pl.Next() }},
 	{"prev", "上一首", []string{"Ctrl+Alt+Left"}, func(a *app) { a.pl.Prev() }},
+	{"again", "再听一遍", nil, func(a *app) { a.toggleAgain() }},
 	{"volume-up", "音量 +", []string{"Ctrl+Alt+Up"}, func(a *app) { a.nudgeVolume(0.05) }},
 	{"volume-down", "音量 -", []string{"Ctrl+Alt+Down"}, func(a *app) { a.nudgeVolume(-0.05) }},
 	{"mute", "静音/取消静音", []string{"Ctrl+Alt+Shift+M"}, func(a *app) { a.toggleMute() }},
@@ -40,24 +41,28 @@ var (
 )
 
 // applyGlobalKeys registers the keys that work from any app, or lets them go.
-// Other apps may hold all of those of something, which keysTaken counts.
+// Other apps may hold all of those of something: keysTaken has it, and
+// keysHolder says who, where it can tell.
 func (a *app) applyGlobalKeys() {
 	for _, key := range a.registeredKeys {
 		unregisterShortcut(key)
 	}
-	a.registeredKeys, a.keysTaken = nil, 0
+	a.registeredKeys, a.keysTaken, a.keysHolder = nil, map[string]bool{}, ""
 	a.shortcutKeys = map[string]string{}
 	if !a.settings.GlobalKeys {
 		return
 	}
 	for _, k := range shortcutActions {
 		keys := k.keys
-		custom := strings.TrimSpace(a.settings.Shortcuts[k.id])
-		if custom == shortcutOff {
+		custom, off := a.shortcutSetting(k.id)
+		if off {
 			continue // turned off by the listener: no key, none taken
 		}
 		if custom != "" {
 			keys = []string{custom}
+		}
+		if len(keys) == 0 {
+			continue // none chosen, none held
 		}
 		do, taken := k.do, true
 		for _, key := range keys {
@@ -75,9 +80,42 @@ func (a *app) applyGlobalKeys() {
 			log.Printf("shortcut %s: %v", key, err)
 		}
 		if taken {
-			a.keysTaken++
+			a.keysTaken[k.id] = true
 		}
 	}
+	if len(a.keysTaken) > 0 {
+		a.keysHolder = keyHolder()
+	}
+}
+
+// shortcutSetting is the key the listener chose for action id, "" for its
+// default, and whether they turned it off: off, it keeps the key it had,
+// for on again to have it back.
+func (a *app) shortcutSetting(id string) (key string, off bool) {
+	v := strings.TrimSpace(a.settings.Shortcuts[id])
+	if v == shortcutOff {
+		return "", true
+	}
+	if rest, ok := strings.CutPrefix(v, shortcutOff+":"); ok {
+		return rest, true
+	}
+	return v, false
+}
+
+// toggleAgain has the song playing play once more as it ends, or not any
+// more, as the song menu's 再听一遍 does. Not in a room, where both hear the
+// same.
+func (a *app) toggleAgain() {
+	if a.pl.Current() == nil || a.together.in {
+		return
+	}
+	on := !a.pl.Again()
+	a.pl.SetAgain(on)
+	a.toast = "这首播完再听一遍"
+	if !on {
+		a.toast = "播完不再重听"
+	}
+	a.redraw()
 }
 
 // toggleWindow shows the window when it is hidden, and hides it when it is

@@ -139,7 +139,7 @@ func (a *app) view(c *ui.Context) {
 	a.fontPickerDialog(c)
 	a.accentDialog(c)
 	a.updateDialog(c)
-	a.shortcutEditorDialog(c)
+	a.shortcutRecording(c)
 	a.effectsDialog(c)
 	a.menuOverlay(c)
 	a.lyricDownloadDialog(c)
