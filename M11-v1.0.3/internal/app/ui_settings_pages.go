@@ -807,21 +807,85 @@ func (a *app) nowPlayingPreview(c *ui.Context, pinned bool) {
 	})
 }
 
+// opens is a row, label over desc, that opens what is under it: all of it a
+// button called name, its chevron at the end turning down as it opens.
+func (k *settingsKit) opens(key, name, label, desc string, open bool, toggle func()) {
+	o := &rowOpens{key: key, name: name, open: open, toggle: toggle}
+	k.rowOf(settingRow{label: label, desc: desc, opens: o}, func() {
+		c := k.c
+		bg := ui.Color{}
+		if o.hovered {
+			bg = k.ink.hover
+		}
+		chevron := ui.Box(c.Key(key+"-chevron")).Size(30, 30).Radius(999).Center().Shrink(0)
+		chevron.Background(chevron.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond}))
+		chevron.Children(func() {
+			ui.Icon(c, iconDown).Size(15, 15).TextColor(k.ink.muted).Rotate(chevron.AnimateTo("turn", -90*(1-b2f(open)), ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut}))
+		})
+	})
+}
+
+// rowOpening is a settings row, a button if it opens what is under it,
+// lit as the pointer is over it, and more as it is pressed.
+func (k *settingsKit) rowOpening(o *rowOpens) ui.Element {
+	if o == nil {
+		return ui.Row(k.c)
+	}
+	row := ui.Row(k.c.Key(o.key)).Role(ui.RoleDisclosure).Label(o.name).Expanded(o.open).FocusRing(false)
+	o.hovered, o.at = row.Hovered(), row.Bounds()
+	if row.Clicked() {
+		o.toggle()
+	}
+	lit := ui.Color{}
+	switch {
+	case row.Pressed():
+		lit = k.ink.press
+	case row.Hovered():
+		lit = k.ink.hover
+	}
+	o.lit = row.AnimateColor("lit", lit, ui.Animation{Duration: 120 * time.Millisecond})
+	return row
+}
+
+func rowLit(p *ui.Painter, b ui.Rect, o *rowOpens) {
+	if o != nil && o.lit.A > 0 {
+		p.Fill(ui.Rect{X: b.X + 6, Y: b.Y + 3, W: b.W - 12, H: b.H - 6}, o.lit, 14)
+	}
+}
+
 // latentSettings set 隐现 out, under its card while it is the backdrop
-// (on): a switch to set it out by hand, and turned on, what it sets, each
-// slider at its middle Folia's own. Turned off, it is as Folia sets it,
-// and keeps what was set for when it is turned on again.
+// (on): a row that opens what it sets, each slider at its middle Folia's
+// own. Values kept from before it opened (when it was a switch, turned off)
+// go back to Folia's as it is first opened.
 func (a *app) latentSettings(k *settingsKit, on bool) {
 	c, s := k.c, &a.settings
+	if !on && !k.searching {
+		return
+	}
 	if s.Latent == nil {
 		d := defaultLatentTune()
 		s.Latent = &d
 	}
 	t := s.Latent
-	k.sub("自定义隐现", "打开后可以调隐现的图层、像素、流速和网格；关闭时用默认的样子，调过的值会留着", on, func() {
-		k.toggle("latent-tuned", "自定义隐现", &s.LatentTuned, false, nil)
+	open := a.settingsLatentOpen
+	k.opens("latent-custom", "自定义隐现", "自定义隐现", "图层、像素、流速和网格", open, func() {
+		a.settingsLatentOpen = !open
+		a.redraw()
 	})
-	shown := on && s.LatentTuned
+	if k.probe || k.searching {
+		a.latentRows(k, t, on)
+	} else {
+		drawer(c, "latent-parts", open, func() { a.latentRows(k, t, on) })
+	}
+}
+
+// latentRows are the rows latentSettings opens, which set t.
+func (a *app) latentRows(k *settingsKit, t *latentTune, shown bool) {
+	c, s := k.c, &a.settings
+	if !s.LatentTuned {
+		*t = defaultLatentTune()
+		s.LatentTuned = true
+	}
 	grain, mesh := t.Layers != 2, t.Layers != 1
 	const mid = "。滑块在中间（50%）是默认值"
 	// A layer not shown keeps its rows, dimmed.
@@ -872,6 +936,6 @@ func (a *app) placePreview(r ui.Rect) {
 func (a *app) previewPinned() bool {
 	pv := &a.settingsPreview
 	return a.settingsTab == settingsNowPlaying && strings.TrimSpace(a.settingsQuery) == "" &&
-		a.settings.Fog && backdropSceneOf(a.settings.FogStyle).latent && a.settings.LatentTuned &&
+		a.settings.Fog && backdropSceneOf(a.settings.FogStyle).latent && a.settingsLatentOpen &&
 		pv.placed && a.settingsScroll[settingsNowPlaying].Y > pv.top
 }

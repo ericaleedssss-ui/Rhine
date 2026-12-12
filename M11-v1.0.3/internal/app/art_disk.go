@@ -38,12 +38,23 @@ func newArtDisk(dir string, limit int64) *artDisk {
 	return d
 }
 
-func defaultArtDisk(mb int) *artDisk {
+func otherCacheDir(folder string) string {
+	if folder != "" {
+		return filepath.Join(folder, "Rhine 图片缓存")
+	}
 	dir, err := mygo.App.Path(mygo.PathCache)
 	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "covers")
+}
+
+func defaultArtDisk(folder string, mb int) *artDisk {
+	dir := otherCacheDir(folder)
+	if dir == "" {
 		return nil
 	}
-	return newArtDisk(filepath.Join(dir, "covers"), int64(max(0, mb))<<20)
+	return newArtDisk(dir, int64(max(0, mb))<<20)
 }
 
 func (d *artDisk) path(url string) string {
@@ -117,6 +128,21 @@ func (d *artDisk) clear() {
 	defer d.mu.Unlock()
 	d.epoch++ // requests from before Clear must not repopulate the cache
 	d.trimLocked(0)
+}
+
+func (d *artDisk) setDir(dir string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.dir == dir {
+		return
+	}
+	d.epoch++
+	d.trimLocked(0)
+	if d.dir != "" {
+		_ = os.Remove(d.dir)
+	}
+	d.dir = dir
+	d.size = -1
 }
 
 // trimLocked removes only the image cache's own regular files, oldest first.

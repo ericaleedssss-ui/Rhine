@@ -52,6 +52,7 @@ type feedbackImage struct {
 
 // feedbackState is the message being written.
 type feedbackState struct {
+	open    bool
 	text    string
 	images  []feedbackImage
 	sending bool

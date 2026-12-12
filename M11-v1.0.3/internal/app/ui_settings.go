@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -76,6 +77,7 @@ func (a *app) openSettings() {
 	a.headerEdit, a.sideEdit = false, false
 	a.headerDrag, a.sideSort = headerDrag{}, sideSort{}
 	a.settingsOpen = true
+	a.settingsFromNp = false
 	a.showMain()
 	a.redraw()
 }
@@ -105,9 +107,6 @@ func (a *app) changed() {
 
 // settingsPanel is the settings, a pane over the window while they are open.
 func (a *app) settingsPanel(c *ui.Context) {
-	if !a.settingsOpen || a.settingsTab != settingsAbout {
-		a.support.page, a.support.shown = false, false
-	}
 	if !a.settingsOpen || (a.settingsTab != settingsNowPlaying && strings.TrimSpace(a.settingsQuery) == "") {
 		a.settingsSceneThumbs = nil
 	}
@@ -225,6 +224,7 @@ func (a *app) settingsNavItems(c *ui.Context, ink paneInk, searching bool) {
 		})
 		if button.Clicked() {
 			a.settingsTab = settingsCategory(i)
+			a.keepNpGear(a.settingsTab)
 			a.settingsQuery = ""
 		}
 	}
@@ -261,6 +261,18 @@ type settingRow struct {
 	badge       string // a word on a capsule beside its label, as 未开放
 	sub         bool   // it belongs to the row above it
 	keep        bool   // its desc says how things stand: shown whatever the kit
+	opens       *rowOpens
+}
+
+// rowOpens is a row that opens what is under it, all of it a button, as
+// a disclosure's row in System Settings: its chevron turns as it opens.
+type rowOpens struct {
+	key, name string
+	open      bool
+	toggle    func()
+	hovered   bool
+	lit       ui.Color
+	at        ui.Rect
 }
 
 func (k *settingsKit) match(texts ...string) bool {
@@ -308,7 +320,11 @@ func (k *settingsKit) group(title string, rows func()) {
 	if k.plain {
 		top = 24
 	}
-	ui.Text(k.c, title).FontSize(12.5).FontWeight(600).TextColor(k.ink.muted).Margin(top, 0, 8, 16)
+	if title == "" {
+		ui.Box(k.c).Height(top - 10)
+	} else {
+		ui.Text(k.c, title).FontSize(12.5).FontWeight(600).TextColor(k.ink.muted).Margin(top, 0, 8, 16)
+	}
 	k.card(rows)
 }
 
@@ -383,8 +399,10 @@ func (k *settingsKit) rowOf(r settingRow, control func()) {
 		k.plainRow(r, first, control)
 		return
 	}
-	ui.Row(c).Padding(11, 20, 11, left).Gap(20).AlignItems(ui.Center).MinHeight(62).
+	row := k.rowOpening(r.opens)
+	row.Padding(11, 20, 11, left).Gap(20).AlignItems(ui.Center).MinHeight(62).
 		Draw(func(p *ui.Painter, b ui.Rect) {
+			rowLit(p, b, r.opens)
 			if !first {
 				p.Fill(ui.Rect{X: b.X + 20, Y: b.Y, W: b.W - 40, H: 1}, line, 0)
 			}
@@ -422,14 +440,17 @@ func (k *settingsKit) rowOf(r settingRow, control func()) {
 
 // plainRow is a row as the settings have them: its name, and its
 // control at the end of the line; under its name what it has to say
-// only if that is a caution or how things stand, or while searching,
-// where it may be what was found.
+// only if that is a caution or while searching, where it may be what
+// was found. Status text (keep) sits muted on the right beside the control.
 func (k *settingsKit) plainRow(r settingRow, first bool, control func()) {
 	c, ink := k.c, k.ink
 	line := ink.line.Alpha(0.75)
-	said := r.desc != "" && (r.warn || r.keep || k.searching)
-	ui.Row(c).Padding(6, 14, 6, 16).Gap(16).AlignItems(ui.Center).MinHeight(46).
+	said := r.desc != "" && (r.warn || k.searching)
+	state := r.keep && r.desc != "" && !said
+	row := k.rowOpening(r.opens)
+	row.Padding(4, 12, 4, 16).Gap(16).AlignItems(ui.Center).MinHeight(48).
 		Draw(func(p *ui.Painter, b ui.Rect) {
+			rowLit(p, b, r.opens)
 			if !first {
 				p.Fill(ui.Rect{X: b.X + 16, Y: b.Y, W: b.W - 16, H: 1}, line, 0)
 			}
@@ -441,18 +462,17 @@ func (k *settingsKit) plainRow(r settingRow, first bool, control func()) {
 					if r.sub {
 						label.TextColor(ink.muted)
 					}
-					// Said as the pointer rests on its name, not anywhere on
-					// the row.
-					if r.desc != "" && !said {
-						label.Tooltip(r.desc)
+					tip := r.tip
+					if r.desc != "" && !said && !state {
+						tip = strings.TrimSpace(r.desc + "\n" + r.tip)
+					}
+					if tip != "" {
+						label.Tooltip(tip)
 					}
 					if r.badge != "" {
 						ui.Box(c).Height(20).PaddingX(8).Radius(999).Center().Shrink(0).Background(ink.hover).Children(func() {
 							ui.Text(c, r.badge).FontSize(11).FontWeight(600).TextColor(ink.muted)
 						})
-					}
-					if r.tip != "" {
-						infoTip(c, r.tip, ink)
 					}
 				})
 				if said {
@@ -463,7 +483,12 @@ func (k *settingsKit) plainRow(r settingRow, first bool, control func()) {
 					ui.Text(c, r.desc).FontSize(12).TextColor(color).LineHeight(1.4)
 				}
 			})
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(control)
+			ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+				if state {
+					ui.Text(c, r.desc).FontSize(14).TextColor(ink.muted).SingleLine().Shrink(1).MinWidth(0).Margin(0, 6, 0, 0).Tooltip(r.desc)
+				}
+				control()
+			})
 		})
 }
 
@@ -487,14 +512,112 @@ func (k *settingsKit) block(words string, fn func()) {
 	fn()
 }
 
-// button is a button of the settings: a capsule as the app's others are,
-// red when it deletes what it names.
+// button is an action of the settings: its words, with no capsule round
+// them, in the accent; grey, red under the pointer, for one that takes
+// something away (danger).
 func (k *settingsKit) button(key any, label string, icon *ui.SVG, disabled, danger bool) ui.Element {
-	b := settingButton(k.c.Key(key), k.ink, label, icon, disabled, danger)
+	b := settingAction(k.c.Key(key), k.ink, k.a.pal.accent, label, icon, disabled, danger)
 	if b.Clicked() {
 		k.a.rememberDialogTrigger(b)
 	}
 	return b
+}
+
+// settingAction is an action of the settings' rows (settingsKit.button).
+func settingAction(c *ui.Context, ink paneInk, accent ui.Color, label string, icon *ui.SVG, disabled, danger bool) ui.Element {
+	b := ui.ButtonBase(c).Height(32).PaddingX(8).Gap(5).Radius(8).AlignItems(ui.Center).Shrink(0).
+		FocusRing(false).Label(label).Disabled(disabled)
+	hot := b.Hovered() && !disabled
+	bg, fg := ui.Transparent, accent
+	if danger {
+		fg = ink.muted
+		if hot {
+			fg = dangerColor
+		}
+	}
+	if hot {
+		bg = ink.hover
+	}
+	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond})).
+		TextColor(b.AnimateColor("fg", fg, ui.Animation{Duration: 120 * time.Millisecond}))
+	if disabled {
+		b.Opacity(0.4)
+	}
+	b.Children(func() {
+		if icon == iconPlus {
+			ui.Icon(c, icon).Size(13, 13)
+		}
+		ui.Text(c, label).FontSize(14).FontWeight(500).SingleLine()
+	})
+	return b
+}
+
+// menu is a value with what can be done with it, as a folder's path: its
+// ⌄ opens the actions, run with the one chosen.
+func (k *settingsKit) menu(key, label, value string, actions []string, run func(i int)) {
+	shown := value
+	if k.a.valueSelect(k.c.Key(key), label, &shown, actions) {
+		for i, act := range actions {
+			if act == shown {
+				run(i)
+			}
+		}
+	}
+}
+
+// confirm is an action that takes something away for good, as 清除: asked
+// once, it asks again, red, for a few seconds, and does it only then.
+func (k *settingsKit) confirm(key, label string, disabled bool, run func()) {
+	a := k.a
+	asking := a.settingsConfirming == key && time.Since(a.settingsConfirmAt) < 4*time.Second
+	words, ink := label, k.ink
+	if asking {
+		words = "确认" + label
+		ink.muted = dangerColor
+	}
+	b := settingAction(k.c.Key(key), ink, a.pal.accent, words, nil, disabled, true)
+	if !b.Clicked() {
+		return
+	}
+	if asking {
+		a.settingsConfirming = ""
+		run()
+		return
+	}
+	a.settingsConfirming, a.settingsConfirmAt = key, time.Now()
+	time.AfterFunc(4*time.Second, func() { a.post(a.redraw) })
+}
+
+// addRow is a row that adds to the list over it, all of it a button: a +
+// and its words in the accent, at the start of the line.
+func (k *settingsKit) addRow(key, label string, run func()) {
+	if !k.match(label) {
+		return
+	}
+	if k.probe {
+		k.hits++
+		return
+	}
+	c, ink, accent := k.c, k.ink, k.a.pal.accent
+	first := k.rows == 0
+	k.rows++
+	line := ink.line.Alpha(0.75)
+	b := ui.ButtonBase(c.Key(key)).Padding(4, 12, 4, 16).Gap(8).MinHeight(48).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(label)
+	hot := b.Hovered()
+	b.Draw(func(p *ui.Painter, r ui.Rect) {
+		if hot {
+			p.Fill(ui.Rect{X: r.X + 4, Y: r.Y + 2, W: r.W - 8, H: r.H - 4}, ink.hover, 8)
+		}
+		if !first {
+			p.Fill(ui.Rect{X: r.X + 16, Y: r.Y, W: r.W - 16, H: 1}, line, 0)
+		}
+	}).TextColor(accent).Children(func() {
+		ui.Icon(c, iconPlus).Size(14, 14).Shrink(0)
+		ui.Text(c, label).FontSize(14).FontWeight(500)
+	})
+	if b.Clicked() {
+		run()
+	}
 }
 
 func settingButton(c *ui.Context, ink paneInk, label string, icon *ui.SVG, disabled, danger bool) ui.Element {
@@ -544,7 +667,7 @@ func (k *settingsKit) choose(key, label, chosen string, labels []string, pick fu
 			return
 		}
 	}
-	if k.a.paneSelect(k.c.Key(key), label, &chosen, labels) {
+	if k.a.valueSelect(k.c.Key(key), label, &chosen, labels) {
 		for i, l := range labels {
 			if l == chosen {
 				pick(i)
@@ -579,11 +702,6 @@ func (a *app) settingsBody(c *ui.Context) {
 	// Keep settings text on the final target. An edge Effect resamples the
 	// entire viewport, softening even the text well outside its fade band.
 	viewport.Children(func() {
-		if a.settingsTab == settingsAbout && a.support.page && !k.searching {
-			ui.Scroll(c.Key("support-page")).Label("支持 Cloudy").TrackScroll(&a.support.scroll).Fill().
-				Padding(4, 30, 12, 26).Children(func() { a.supportPage(k) })
-			return
-		}
 		page := ui.Scroll(c.Key(key)).Label(label+"设置项").TrackScroll(scroll).Fill().Padding(4, 30, 12, 26)
 		body := func() {
 			if k.query == "" {
@@ -598,7 +716,6 @@ func (a *app) settingsBody(c *ui.Context) {
 				}
 				section.Children(func() {
 					ui.Text(c, cat.label).FontSize(26).FontWeight(700).Margin(0, 40, 0, 4)
-					ui.Text(c, cat.blurb).FontSize(13).TextColor(k.ink.muted).Margin(6, 40, 0, 4)
 					a.settingsPage(k, a.settingsTab)
 				})
 				return
@@ -1013,14 +1130,8 @@ func (a *app) settingsThemeGroup(k *settingsKit) {
 }
 
 func (a *app) settingsStoragePage(k *settingsKit) {
-	c, ink, s := k.c, k.ink, &a.settings
+	s := &a.settings
 	k.group("下载", func() {
-		k.row("下载歌曲", "查看已下载歌曲与下载队列", func() {
-			if k.button("open-downloads-page", "打开", iconDownload, false, false).Clicked() {
-				a.settingsOpen = false
-				a.open(route{page: pageDownloads})
-			}
-		})
 		k.row("下载音质", "可以和播放音质不同；无损与 Hi-Res 占用的空间大得多", func() {
 			labels := make([]string, len(downloadLevels))
 			chosen := downloadLevels[0].label
@@ -1042,39 +1153,70 @@ func (a *app) settingsStoragePage(k *settingsKit) {
 				a.changed()
 			})
 		})
+		folder := a.downloadFolder()
+		k.row("存放位置", "下载文件夹："+folder+"\n歌曲会写入歌名、歌手、封面和歌词", func() {
+			k.menu("download-folder", "下载文件夹", shortPath(folder), []string{"在资源管理器中打开", "更改位置…"}, func(i int) {
+				if i == 0 {
+					a.openDownloadFolder()
+				} else {
+					a.pickDownloadFolder()
+				}
+			})
+		})
 		a.downloadLayoutRows(k)
+	})
+	k.group("本地音乐", func() {
+		for _, root := range a.localLibrary.roots {
+			dir := root.Path
+			k.row(filepath.Base(dir), dir, func() {
+				k.menu("local-"+dir, filepath.Base(dir), shortPath(dir), []string{"在资源管理器中打开", "从本地音乐移除"}, func(i int) {
+					if i == 0 {
+						a.revealLocalFolder(dir)
+					} else {
+						a.removeLocalFolder(dir)
+					}
+				})
+			})
+		}
+		k.addRow("local-add", "添加文件夹", a.pickLocalFolder)
 		k.row("优先播放本地同名歌曲", "曲库或下载文件夹内的歌曲会按歌名、歌手和时长匹配", func() {
 			k.toggle("prefer-local", "优先播放本地同名歌曲", &s.PreferLocal, false, a.noteLocalFiles)
 		})
-		folder := a.downloadFolder()
-		k.block("下载文件夹 路径 位置 "+folder, func() {
-			first := k.rows == 1
-			line := ink.line
-			ui.Row(c).Padding(11, 20).Gap(20).AlignItems(ui.Center).MinHeight(62).
-				Draw(func(p *ui.Painter, b ui.Rect) {
-					if !first {
-						p.Fill(ui.Rect{X: b.X + 20, Y: b.Y, W: b.W - 40, H: 1}, line, 0)
+		if canRegisterOpenWith {
+			k.row("用 Rhine 打开音乐文件", "加入 MP3、FLAC 的「打开方式」；要设为默认播放器，请在系统的默认应用设置里选择 Rhine", func() {
+				value, first := "未加入", "加入打开方式"
+				if a.openWith {
+					value, first = "已加入", "从打开方式移除"
+				}
+				k.menu("open-with", "用 Rhine 打开音乐文件", value, []string{first, "系统默认应用设置"}, func(i int) {
+					switch {
+					case i == 1:
+						openLink("ms-settings:defaultapps")
+						return
+					case a.openWith:
+						if err := unregisterOpenWith(); err != nil {
+							a.say("open-with", "移除失败："+err.Error())
+						} else {
+							a.say("open-with", "已移除；如果 Rhine 是默认播放器，请在系统的默认应用设置里换一个")
+						}
+					default:
+						if err := registerOpenWith(); err != nil {
+							a.say("open-with", "添加失败："+err.Error())
+						} else {
+							a.say("open-with", "已添加：在音乐文件上右键「打开方式」就能选择 Rhine")
+						}
 					}
-				}).
-				Children(func() {
-					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-						ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, "下载文件夹").FontSize(14).FontWeight(500)
-							infoTip(c, "歌曲会写入歌名、歌手、封面和歌词", ink)
-						})
-						ui.Text(c, folder).FontSize(12).Font("Cascadia Mono, Consolas, monospace").TextColor(ink.muted).SingleLine()
-					})
-					if k.button("download-browse", "更改…", nil, false, false).Clicked() {
-						a.pickDownloadFolder()
-					}
-					if k.button("download-open", "打开", iconExternal, false, false).Clicked() {
-						a.openDownloadFolder()
-					}
+					a.openWith = openWithRegistered()
 				})
-		})
+			})
+		}
 	})
 	k.group("缓存", func() {
-		k.stateRow("歌曲缓存", "听过的歌保存在本机，再听不用等也不耗流量；"+a.cacheUsage(), func() {
+		k.cacheMeter("song-cache", "歌曲", a.cacheUsed, s.CacheMB, k.a.pal.accent, a.clearCache)
+		if a.art != nil && a.art.disk != nil {
+			k.cacheMeter("other-cache", "图片", a.otherUsed, s.OtherCacheMB, k.ink.muted, a.clearOtherCache)
+		}
+		k.row("歌曲缓存上限", "听过的歌保存在本机，再听不用等也不耗流量；满了先删最久没听的，下载的歌不算在里面", func() {
 			labels := make([]string, len(cacheLimits))
 			chosen := cacheLimits[2].label
 			for i, l := range cacheLimits {
@@ -1083,40 +1225,126 @@ func (a *app) settingsStoragePage(k *settingsKit) {
 					chosen = l.label
 				}
 			}
-			k.choose("cache", "歌曲缓存", chosen, labels, func(i int) {
+			k.choose("cache", "歌曲缓存上限", chosen, labels, func(i int) {
 				s.CacheMB = cacheLimits[i].mb
 				a.changed()
 				a.applyCacheLimit()
 			})
 		})
-		k.row("清除缓存", "删除保存在本机的全部缓存歌曲，下载的歌曲不受影响", func() {
-			if k.button("clear-cache", "清除", nil, a.cacheUsed <= 0, true).Clicked() {
-				a.clearCache()
-			}
-		})
-		k.stateRow("其他缓存", "在磁盘上保存封面和头像 · "+cacheUsage(a.otherUsed), func() {
-			labels := make([]string, len(otherCacheLimits))
-			chosen := otherCacheLimits[2].label
-			for i, limit := range otherCacheLimits {
-				labels[i] = limit.label
-				if limit.mb == s.OtherCacheMB {
-					chosen = limit.label
+		if a.art != nil && a.art.disk != nil {
+			k.row("图片缓存上限", "专辑封面、头像等图片保存在本机，翻页和下次启动时不用重新下载", func() {
+				labels := make([]string, len(otherCacheLimits))
+				chosen := otherCacheLimits[2].label
+				for i, limit := range otherCacheLimits {
+					labels[i] = limit.label
+					if limit.mb == s.OtherCacheMB {
+						chosen = limit.label
+					}
 				}
-			}
-			k.choose("art-cache-limit", "其他缓存", chosen, labels, func(i int) {
-				s.OtherCacheMB = otherCacheLimits[i].mb
-				if a.art != nil && a.art.disk != nil {
-					a.art.disk.limit.Store(int64(s.OtherCacheMB) << 20)
-				}
-				a.changed()
-				a.measureOtherCache(false)
+				k.choose("art-cache-limit", "图片缓存上限", chosen, labels, func(i int) {
+					s.OtherCacheMB = otherCacheLimits[i].mb
+					a.changed()
+					a.applyOtherCacheLimit()
+				})
 			})
-			if k.button("clear-art-cache", "清除其他缓存", nil, a.otherUsed == 0, true).Clicked() {
-				a.otherUsed = 0
-				a.measureOtherCache(true)
+		}
+		where := songCacheDir(s.CacheFolder)
+		k.row("存放位置", "缓存文件夹："+where+"；换位置时原来的缓存会被清除", func() {
+			actions := []string{"在资源管理器中打开", "更改位置…"}
+			if s.CacheFolder != "" {
+				actions = append(actions, "恢复默认位置")
 			}
+			k.menu("cache-folder", "缓存文件夹", shortPath(where), actions, func(i int) {
+				switch i {
+				case 0:
+					a.openCacheFolder()
+				case 1:
+					a.pickCacheFolder()
+				case 2:
+					a.setCacheFolder("")
+				}
+			})
 		})
 	})
+}
+
+// shortPath is a folder as a row's value says it: its last two names.
+func shortPath(dir string) string {
+	var parts []string
+	for _, p := range strings.FieldsFunc(filepath.Clean(dir), func(r rune) bool { return r == '\\' || r == '/' }) {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	if n := len(parts); n > 2 {
+		parts = parts[n-2:]
+	}
+	return strings.Join(parts, " › ")
+}
+
+// cacheMeter is a cache's row: how much of its room it takes, lit as the
+// segments of a level meter, what that comes to, and 清除, which asks again.
+func (k *settingsKit) cacheMeter(key, label string, used int64, limitMB int, lit ui.Color, clear func()) {
+	if !k.match(label+"缓存", "已用", "清除") {
+		return
+	}
+	if k.probe {
+		k.hits++
+		return
+	}
+	c, ink := k.c, k.ink
+	first := k.rows == 0
+	k.rows++
+	line := ink.line.Alpha(0.75)
+	words := cacheAmount(used) + " / " + cacheAmount(int64(limitMB)<<20)
+	switch {
+	case used < 0:
+		words = "正在计算…"
+	case limitMB == 0:
+		words = cacheAmount(used) + "，已关闭"
+	}
+	ui.Row(c.Key(key)).Padding(4, 12, 4, 16).Gap(16).MinHeight(52).AlignItems(ui.Center).
+		Draw(func(p *ui.Painter, b ui.Rect) {
+			if !first {
+				p.Fill(ui.Rect{X: b.X + 16, Y: b.Y, W: b.W - 16, H: 1}, line, 0)
+			}
+		}).
+		Children(func() {
+			ui.Text(c, label).FontSize(14).Width(44).Shrink(0)
+			ui.Box(c.Key("meter")).Grow(1).Shrink(1).MinWidth(96).Height(14).Label(label + "缓存 " + words).
+				Draw(func(p *ui.Painter, r ui.Rect) {
+					const n, gap = 48, 2
+					w := (r.W - gap*(n-1)) / n
+					on := 0
+					if used > 0 && limitMB > 0 {
+						on = int(math.Ceil(float64(used) / float64(int64(limitMB)<<20) * n))
+						on = max(1, min(on, n))
+					}
+					for i := range n {
+						col := ink.press
+						if i < on {
+							col = lit
+						}
+						p.Fill(ui.Rect{X: r.X + float32(i)*(w+gap), Y: r.Y, W: w, H: r.H}, col, w/2)
+					}
+				})
+			ui.Row(c).Width(128).Shrink(0).Justify(ui.End).Children(func() {
+				ui.Text(c, words).FontSize(13).FontFeatures("tnum").TextColor(ink.muted).SingleLine()
+			})
+			k.confirm(key+"-clear", "清除", used <= 0, clear)
+		})
+}
+
+// cacheAmount says n bytes as the cache rows do: 76 MB, 1.2 GB, 2 GB.
+func cacheAmount(n int64) string {
+	if n >= 1<<30 {
+		g := float64(n) / (1 << 30)
+		if g == math.Trunc(g) {
+			return fmt.Sprintf("%d GB", int(g))
+		}
+		return fmt.Sprintf("%.1f GB", g)
+	}
+	return fmt.Sprintf("%d MB", max(n, 0)>>20)
 }
 
 func (a *app) settingsSystemPage(k *settingsKit) {
@@ -1159,21 +1387,6 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 		k.sub("隐藏到托盘", "开机自动打开时不弹出窗口，从托盘图标打开", login, func() {
 			k.toggle("start-hidden", "开机启动时隐藏到托盘", &s.StartHidden, false, nil)
 		})
-		if canRegisterOpenWith {
-			k.row("Windows 打开方式", "让 Rhine 显示在 MP3 和 FLAC 的打开方式中", func() {
-				on := a.openWith
-				if ui.Switch(k.c.Key("open-with"), &on).Label("Windows 打开方式").Changed() {
-					err := unregisterOpenWith
-					if on {
-						err = registerOpenWith
-					}
-					if err() != nil {
-						a.say("open-with", "打开方式更新失败")
-					}
-					a.openWith = openWithRegistered()
-				}
-			})
-		}
 	})
 	if a.notch != nil {
 		k.group("迷你模式", func() {
@@ -1238,10 +1451,48 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 
 func (a *app) settingsAboutPage(k *settingsKit) {
 	s := &a.settings
-	k.group("软件信息", func() {
-		k.block("软件信息 版本 源码 原项目 开源 "+mygo.App.Version(), func() { a.aboutCard(k) })
+	k.group("", func() {
+		k.block("软件信息 版本 当前版本 检查更新 源码 原项目 开源 "+mygo.App.Version(), func() { a.aboutCard(k) })
+	})
+	k.group("支持", func() {
+		k.block("支持 感谢 nya-owo Cloudy 鸣谢", func() {
+			ui.Row(k.c).Padding(14, 16).AlignItems(ui.Center).Children(func() {
+				ui.Text(k.c, "感谢 nya-owo 开发 Cloudy。").FontSize(14).TextColor(k.ink.text)
+			})
+		})
+	})
+	k.group("反馈", func() {
+		f := &a.feedback
+		open := f.open
+		label := "写反馈"
+		if open {
+			label = "收起反馈"
+		}
+		k.opens("feedback-open", label, "问题和建议", "在 GitHub 提交问题或建议，点击按钮后可在浏览器里确认内容", open, func() {
+			f.open = !open
+		})
+		if !k.probe {
+			drawer(k.c, "feedback-drawer", open, func() { a.feedbackCard(k.c, k.ink) })
+		}
+		k.row("诊断日志", "查看网易云请求状态和登录事件。日志保存在本机", func() {
+			if path := netease.DiagLogPath(); k.button("netease-log", "在文件夹中显示", iconFolder, path == "", false).Clicked() {
+				mygo.Shell.ShowItemInFolder(path)
+			}
+		})
 	})
 	k.group("更新", func() {
+		if a.updates {
+			checks := settingRow{label: "提醒新版本", desc: "每天检查一次是否有新版本"}
+			if s.UpdateChecked > 0 {
+				checks = settingRow{label: "提醒新版本", desc: "上次检查：" + commentTime(time.Unix(s.UpdateChecked, 0), time.Now()), keep: true, tip: "每天检查一次是否有新版本"}
+			}
+			k.rowOf(checks, func() {
+				k.toggle("update-checks", "切换提醒新版本", &s.UpdateChecks, false, nil)
+			})
+			k.sub("自动安装更新", "在后台下载并装好新版本，不弹窗，下次打开软件时生效", s.UpdateChecks, func() {
+				k.toggle("update-downloads", "切换自动安装更新", &s.UpdateInstall, false, nil)
+			})
+		}
 		sourceNote := "选择 GitHub 直连、镜像或自动回退"
 		if !a.updates {
 			sourceNote = "此设置会在支持自动更新的版本中生效"
@@ -1265,36 +1516,6 @@ func (a *app) settingsAboutPage(k *settingsKit) {
 					a.say("settings-save", "设置保存失败："+err.Error())
 				}
 			})
-		})
-		if a.updates {
-			desc := "每天检查一次是否有新版本"
-			if s.UpdateChecked > 0 {
-				desc += "；上次检查：" + commentTime(time.Unix(s.UpdateChecked, 0), time.Now())
-			}
-			k.row("提醒新版本", desc, func() {
-				k.toggle("update-checks", "切换提醒新版本", &s.UpdateChecks, false, nil)
-			})
-			// Installing in the background goes with the checks,
-			// which find what it installs.
-			k.sub("自动安装更新", "在后台下载并装好新版本，不弹窗，下次打开软件时生效", s.UpdateChecks, func() {
-				k.toggle("update-downloads", "切换自动安装更新", &s.UpdateInstall, false, nil)
-			})
-			k.row("当前版本 "+mygo.App.Version(), "从应用配置的更新渠道检查新版本", func() {
-				if k.button("check-updates", "检查更新", nil, false, false).Clicked() {
-					a.checkForUpdates()
-				}
-			})
-		}
-	})
-	k.group("支持", func() {
-		k.block("支持 Cloudy 作者 赞助 鸣谢", func() { a.supportCard(k) })
-	})
-	k.group("反馈", func() {
-		k.block("反馈 建议 问题 bug Github Issue", func() { a.feedbackCard(k.c, k.ink) })
-		k.row("诊断日志", "查看网易云请求状态和登录事件。日志保存在本机", func() {
-			if path := netease.DiagLogPath(); k.button("netease-log", "在文件夹中显示", iconFolder, path == "", false).Clicked() {
-				mygo.Shell.ShowItemInFolder(path)
-			}
 		})
 	})
 }

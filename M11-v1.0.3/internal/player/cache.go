@@ -37,6 +37,29 @@ func (c *Cache) SetLimit(limit int64) {
 	c.prune("")
 }
 
+// SetDir moves the cache to dir and drops what was kept in the old folder.
+func (c *Cache) SetDir(dir string) {
+	c.mu.Lock()
+	old := c.dir
+	c.dir = dir
+	c.mu.Unlock()
+	if old == dir || old == "" {
+		return
+	}
+	for _, f := range songsIn(old) {
+		c.remove(f.path)
+	}
+	dropPartsIn(old)
+	os.Remove(old)
+	c.prune("")
+}
+
+func (c *Cache) dirPath() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.dir
+}
+
 func cacheKey(id int64, level string) string { return fmt.Sprintf("%d-%s", id, level) }
 
 // keepable reports whether a song of level and type ext may be kept: they
@@ -52,9 +75,10 @@ func (c *Cache) lookup(id int64, level string) (*download, *netease.Stream, bool
 		return nil, nil, false
 	}
 	at := max(slices.Index(netease.Levels, level), 0)
+	dir := c.dirPath()
 	for _, lv := range netease.Levels[at:] {
 		key := cacheKey(id, lv)
-		meta, err := os.ReadFile(filepath.Join(c.dir, key+".json"))
+		meta, err := os.ReadFile(filepath.Join(dir, key+".json"))
 		if err != nil {
 			continue
 		}
@@ -62,7 +86,7 @@ func (c *Cache) lookup(id int64, level string) (*download, *netease.Stream, bool
 		if json.Unmarshal(meta, &st) != nil || !keepable(lv, st.Type) {
 			continue
 		}
-		path := filepath.Join(c.dir, key+"."+st.Type)
+		path := filepath.Join(dir, key+"."+st.Type)
 		f, err := os.Open(path)
 		if err != nil {
 			continue
@@ -100,16 +124,16 @@ func (c *Cache) part(st *netease.Stream) *os.File {
 		return nil
 	}
 	c.mu.Lock()
-	limit := c.limit
+	limit, dir := c.limit, c.dir
 	c.mu.Unlock()
 	// A song of more than a quarter of it would push out too many.
-	if limit <= 0 || st.Size > limit/4 {
+	if limit <= 0 || st.Size > limit/4 || dir == "" {
 		return nil
 	}
-	if os.MkdirAll(c.dir, 0o700) != nil {
+	if os.MkdirAll(dir, 0o700) != nil {
 		return nil
 	}
-	f, err := os.CreateTemp(c.dir, "*.part")
+	f, err := os.CreateTemp(dir, "*.part")
 	if err != nil {
 		return nil
 	}
@@ -121,9 +145,9 @@ func (c *Cache) part(st *netease.Stream) *os.File {
 // song is: kept, or still at part.
 func (c *Cache) keep(id int64, st *netease.Stream, part string, n int64) (string, bool) {
 	c.mu.Lock()
-	limit := c.limit
+	limit, dir := c.limit, c.dir
 	c.mu.Unlock()
-	if n > limit/4 {
+	if n > limit/4 || dir == "" {
 		return part, false
 	}
 	kept := *st
@@ -136,11 +160,11 @@ func (c *Cache) keep(id int64, st *netease.Stream, part string, n int64) (string
 	}
 	key := cacheKey(id, kept.Level)
 	meta, _ := json.Marshal(kept)
-	path := filepath.Join(c.dir, key+"."+kept.Type)
+	path := filepath.Join(dir, key+"."+kept.Type)
 	if os.Rename(part, path) != nil {
 		return part, false
 	}
-	os.WriteFile(filepath.Join(c.dir, key+".json"), meta, 0o600)
+	os.WriteFile(filepath.Join(dir, key+".json"), meta, 0o600)
 	c.prune(path)
 	return path, true
 }
@@ -168,7 +192,11 @@ type cachedSong struct {
 }
 
 func (c *Cache) songs() []cachedSong {
-	entries, _ := os.ReadDir(c.dir)
+	return songsIn(c.dirPath())
+}
+
+func songsIn(dir string) []cachedSong {
+	entries, _ := os.ReadDir(dir)
 	var out []cachedSong
 	for _, e := range entries {
 		ext := strings.TrimPrefix(filepath.Ext(e.Name()), ".")
@@ -179,7 +207,7 @@ func (c *Cache) songs() []cachedSong {
 		if err != nil {
 			continue
 		}
-		out = append(out, cachedSong{filepath.Join(c.dir, e.Name()), info.Size(), info.ModTime()})
+		out = append(out, cachedSong{filepath.Join(dir, e.Name()), info.Size(), info.ModTime()})
 	}
 	return out
 }
@@ -194,8 +222,8 @@ func (c *Cache) remove(path string) {
 func (c *Cache) prune(keep string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.dropParts()
-	songs := c.songs()
+	dropPartsIn(c.dir)
+	songs := songsIn(c.dir)
 	slices.SortFunc(songs, func(a, b cachedSong) int { return a.used.Compare(b.used) })
 	var total int64
 	for _, f := range songs {
@@ -212,10 +240,13 @@ func (c *Cache) prune(keep string) {
 	}
 }
 
-// dropParts removes the files of songs that never all came in, left by an
+// dropPartsIn removes the files of songs that never all came in, left by an
 // app that quit as they came: one coming in is written to every moment.
-func (c *Cache) dropParts() {
-	parts, _ := filepath.Glob(filepath.Join(c.dir, "*.part"))
+func dropPartsIn(dir string) {
+	if dir == "" {
+		return
+	}
+	parts, _ := filepath.Glob(filepath.Join(dir, "*.part"))
 	for _, path := range parts {
 		if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > time.Hour {
 			os.Remove(path)

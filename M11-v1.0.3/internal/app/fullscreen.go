@@ -68,7 +68,8 @@ func (a *app) fullScreenButton(c *ui.Context, shown bool) {
 		// the tab showing (#111, whose pure music had no way there).
 		gear := iconButton(c.Key("np-settings"), iconSettings, 18, white.Alpha(0.7), "播放页设置")
 		if gear.Clicked() {
-			a.openSettingsAt(npSettingsFor(a.npPane))
+			a.openSettingsAt(a.npSettingsAt())
+			a.settingsFromNp = true
 		}
 	})
 	if hint {
@@ -88,6 +89,37 @@ const (
 	npTopButton = 18 + 16
 	npTopGap    = 4
 )
+
+// npSettingsAt is where Now Playing's gear opens the settings: at 播放页
+// or 歌词, whichever the listener last looked at from there; at first,
+// those of the tab showing.
+func (a *app) npSettingsAt() settingsCategory {
+	switch a.settings.NpGear {
+	case "nowPlaying":
+		return settingsNowPlaying
+	case "lyrics":
+		return settingsLyrics
+	}
+	return npSettingsFor(a.npPane)
+}
+
+// keepNpGear keeps tab, chosen in the settings Now Playing's gear opened,
+// as where the gear opens them next, if it is 播放页 or 歌词.
+func (a *app) keepNpGear(tab settingsCategory) {
+	if !a.settingsFromNp {
+		return
+	}
+	was := a.settings.NpGear
+	switch tab {
+	case settingsNowPlaying:
+		a.settings.NpGear = "nowPlaying"
+	case settingsLyrics:
+		a.settings.NpGear = "lyrics"
+	}
+	if a.settings.NpGear != was {
+		_ = a.settings.save()
+	}
+}
 
 // npSettingsFor is the page of the settings Now Playing's gear opens on
 // pane: the lyrics' for the lyrics and the stage, else Now Playing's own.

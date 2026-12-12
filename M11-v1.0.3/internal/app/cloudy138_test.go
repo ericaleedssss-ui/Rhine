@@ -3,10 +3,8 @@ package app
 import (
 	"encoding/json"
 	"image"
-	"image/png"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -88,26 +86,6 @@ func TestCloudy138ExplicitFrostSurvivesRestart(t *testing.T) {
 	}
 }
 
-// Old support data and duplicate seat numbers still produce unique, ordered seats.
-func TestCloudy138SeatAssignmentsMigrateOldEntries(t *testing.T) {
-	wall, err := parseSupport([]byte(`{"supporters":[{"no":3,"name":"new"},{"no":3,"name":"middle"},{"name":"old"}]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []supporter{{No: 1, Name: "old"}, {No: 2, Name: "middle"}, {No: 3, Name: "new"}}
-	if !reflect.DeepEqual(wall.Supporters, want) {
-		t.Fatalf("seat order is %+v", wall.Supporters)
-	}
-	if n, next := supportSeats(wall.Supporters); n != 100 || next != 4 {
-		t.Fatalf("hall %d, next %d", n, next)
-	}
-	bundled := embeddedSupport()
-	a := newTestApp()
-	if len(bundled.Supporters) == 0 || a.supportAvatar(bundled.Supporters[0]) == nil {
-		t.Fatal("bundled avatar did not load offline")
-	}
-}
-
 // A refreshed track cover keeps the previous image while the replacement loads.
 func TestCloudy138TrackCoverHold(t *testing.T) {
 	a := newTestApp()
@@ -136,38 +114,22 @@ func TestCloudy138TrackCoverHold(t *testing.T) {
 	}
 }
 
-// Entering the support page keeps payment codes hidden and opens the chosen seat on click.
-func TestCloudy138SupportSeatInput(t *testing.T) {
+// The about page thanks nya-owo for Cloudy without exposing donation buttons or payment codes.
+func TestAboutPageKeepsSimpleCloudyThanks(t *testing.T) {
 	a := newTestApp()
-	a.settingsTab = settingsAbout
-	a.support.page = true
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.pal = paletteFor(c.Theme())
-		a.supportPage(&settingsKit{a: a, c: c, ink: a.inkOn(false)})
-	}, 620, 760)
+	a.settings = defaultSettings()
+	a.settingsOpen, a.settingsTab, a.updates = true, settingsAbout, true
+	tt := ui.NewTester(a.view, 1000, 700)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
+	if _, ok := tt.Find("支持 Cloudy 作者"); ok {
+		t.Fatal("support button should be removed from about page")
+	}
 	if _, ok := tt.Find("微信收款码"); ok {
-		t.Fatal("payment code was exposed before a click")
+		t.Fatal("payment code should not exist on about page")
 	}
-	wall := a.supportWall()
-	first := wall.Supporters[0]
-	if err := tt.Click("001 · " + first.Name); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.support.selected != 1 {
-		t.Fatal("seat click did not select first supporter")
-	}
-	if dir := os.Getenv("NM_FRAMES"); dir != "" {
-		f, err := os.Create(filepath.Join(dir, "cloudy138-support.png"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer f.Close()
-		if err := png.Encode(f, tt.Image()); err != nil {
-			t.Fatal(err)
-		}
+	if _, ok := tt.Find("检查更新"); !ok {
+		t.Fatal("check for updates button missing from about card")
 	}
 }
 

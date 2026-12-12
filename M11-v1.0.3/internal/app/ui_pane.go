@@ -520,6 +520,22 @@ func menuLine(c *ui.Context, ink paneInk) {
 	ui.Box(c).Height(0.5).Margin(4, 10).Background(ink.line)
 }
 
+// valueSelect is paneSelect as the settings' rows have it: the value and
+// its ⌄, with no capsule round it.
+func (a *app) valueSelect(c *ui.Context, label string, selected *string, options []string, family ...func(option string) string) bool {
+	a.selectPlain = true
+	defer func() { a.selectPlain = false }()
+	return a.paneSelect(c, label, selected, options, family...)
+}
+
+func selectOpensUp(c *ui.Context, trigger ui.Rect, h int) bool {
+	_, win := c.Size()
+	const margin = 4
+	over := func(y float32) float32 { return max(0, margin-y) + max(0, y+float32(h)-(win-margin)) }
+	below, above := over(trigger.Y+trigger.H), over(trigger.Y-float32(h))
+	return below > 0 && above < below
+}
+
 // paneSelect is a select of options, its list a pane, reporting a change.
 // family, if given, is the font each option is shown in.
 func (a *app) paneSelect(c *ui.Context, label string, selected *string, options []string, family ...func(option string) string) bool {
@@ -531,15 +547,32 @@ func (a *app) paneSelect(c *ui.Context, label string, selected *string, options 
 	}
 	ink := a.inkOn(false)
 	sel := ui.SelectBase(c, selected)
-	bg := ink.hover
-	if sel.Trigger.Hovered() {
-		bg = ink.press
+	const rowH, rowGap, pad = 34, 1, 6
+	if a.selectPlain {
+		turn := float32(0)
+		if selectOpensUp(c, sel.Trigger.Bounds(), len(options)*(rowH+rowGap)-rowGap+2*pad+6) {
+			turn = 180
+		}
+		bg := ui.Transparent
+		if sel.Trigger.Hovered() {
+			bg = ink.hover
+		}
+		sel.Trigger.MinWidth(0).MaxWidth(320).Height(32).PaddingX(10).Gap(6).Radius(8).AlignItems(ui.Center).FocusRing(false).Label(label).Tooltip(*selected).
+			Background(sel.Trigger.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond})).Children(func() {
+			font(ui.Text(c, *selected).FontSize(14).SingleLine().Shrink(1).MinWidth(0).TextColor(ink.muted), *selected)
+			ui.Icon(c, iconDown).Size(12, 12).Shrink(0).TextColor(ink.faint).Rotate(sel.Trigger.AnimateTo("turn", turn, ui.Animation{Duration: 120 * time.Millisecond}))
+		})
+	} else {
+		bg := ink.hover
+		if sel.Trigger.Hovered() {
+			bg = ink.press
+		}
+		sel.Trigger.MinWidth(112).MaxWidth(220).Height(32).PaddingX(14).Gap(8).Radius(999).Border(0.5, ink.line).AlignItems(ui.Center).FocusRing(false).Label(label).
+			Background(sel.Trigger.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond})).Children(func() {
+			font(ui.Text(c, *selected).FontSize(13).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(ink.text), *selected)
+			ui.Icon(c, iconUpDown).Size(13, 13).Shrink(0).TextColor(ink.faint)
+		})
 	}
-	sel.Trigger.MinWidth(112).MaxWidth(220).Height(32).PaddingX(14).Gap(8).Radius(999).Border(0.5, ink.line).AlignItems(ui.Center).FocusRing(false).Label(label).
-		Background(sel.Trigger.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond})).Children(func() {
-		font(ui.Text(c, *selected).FontSize(13).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(ink.text), *selected)
-		ui.Icon(c, iconUpDown).Size(13, 13).Shrink(0).TextColor(ink.faint)
-	})
 	// The list grows out of the button, and goes back into it: the select
 	// builds it no more once it closes, so it goes as rows built where it
 	// was (growGhost).
@@ -548,7 +581,6 @@ func (a *app) paneSelect(c *ui.Context, label string, selected *string, options 
 	grown := a.growK(c, key, open, growOpen)
 	from := sel.Trigger.Bounds()
 	a.pressPose(sel.Trigger, .97)
-	const rowH, rowGap, pad = 34, 1, 6
 	list := func(item func(o string) ui.Element, after func()) func(body ui.Element) {
 		return func(body ui.Element) {
 			body.Padding(pad).Gap(rowGap)

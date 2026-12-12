@@ -6,6 +6,7 @@ import (
 	"image"
 	"log"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -48,34 +49,59 @@ func mascotView(c *ui.Context, size float32) ui.Element {
 	return ui.Image(c, mascot()).Size(size, size).Fit(ui.Cover)
 }
 
-// aboutCard says what the app is, whose it is and where its source is.
+// aboutCard says what the app is, its version, whose it is and where its
+// source is: the version said once, here, with the check for a newer one
+// beside it; the links under it, a line of their own.
 func (a *app) aboutCard(k *settingsKit) {
 	c, ink := k.c, k.ink
-	ui.Column(c).Children(func() {
-		ui.Row(c.Key("identity")).Padding(18, 20, 16, 20).Gap(14).AlignItems(ui.Center).Children(func() {
-			ui.Image(c, brandIcon()).Size(52, 52).Fit(ui.Cover).Shrink(0)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-					ui.Text(c, mygo.App.Name()).FontSize(18).FontWeight(700).TextColor(ink.text)
-					ui.Text(c, mygo.App.Version()).Font("Consolas").FontSize(11).FontWeight(600).
-						TextColor(ink.muted).Padding(3, 8).Radius(6).Border(.5, ink.line)
-				})
-				ui.Text(c, "基于 nya-owo 的 Cloudy 修改，按 AGPL-3.0 开源。").
-					FontSize(12).TextColor(ink.text).LineHeight(1.4)
-				ui.Text(c, "Rhine 原界面、模型与场景版权归 LBEILC。与网易云音乐官方无关。").
-					FontSize(11.5).TextColor(ink.muted).LineHeight(1.4)
+	v := mygo.App.Version()
+	ui.Row(c.Key("identity")).Padding(18, 14, 14, 18).Gap(16).AlignItems(ui.Center).Children(func() {
+		ui.Image(c, brandIcon()).Size(56, 56).Fit(ui.Cover).Shrink(0)
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, mygo.App.Name()).FontSize(18).FontWeight(700).Shrink(0)
+				ui.Text(c, v).FontSize(13.5).FontFeatures("tnum").TextColor(ink.muted).SingleLine().Shrink(1).MinWidth(0)
+				if strings.Contains(v, "-preview") {
+					ui.Box(c).Height(20).PaddingX(8).Radius(8).Center().Shrink(0).Background(a.pal.accent.Alpha(0.14)).Children(func() {
+						ui.Text(c, "预览版").FontSize(11.5).FontWeight(600).TextColor(a.pal.accent)
+					})
+				}
 			})
+			ui.Text(c, "基于 nya-owo 的 Cloudy 修改 · AGPL-3.0 开源 · 与网易云音乐官方无关").
+				FontSize(12.5).TextColor(ink.muted).LineHeight(1.4)
+			ui.Text(c, "Rhine 原界面、模型与场景版权归 LBEILC。").
+				FontSize(11.5).TextColor(ink.muted).LineHeight(1.4)
 		})
-		ui.Box(c).Height(.5).Margin(0, 20).Background(ink.line)
-		ui.Row(c.Key("sources")).Padding(11, 20, 12, 20).Gap(8).Wrap().Children(func() {
-			if k.button("rhine", "Rhine 原项目", iconExternal, false, false).Clicked() {
-				openLink(rhineOrigin)
-			}
-			if k.button("cloudy", "Cloudy 源码", iconExternal, false, false).Clicked() {
-				openLink(cloudySource)
-			}
-		})
+		if a.updates && k.button("check-updates", "检查更新", nil, false, false).Clicked() {
+			a.checkForUpdates()
+		}
 	})
+	line := ink.line.Alpha(0.75)
+	ui.Row(c.Key("sources")).Padding(6, 12, 8, 12).Gap(6).AlignItems(ui.Center).Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(ui.Rect{X: r.X + 18, Y: r.Y, W: r.W - 36, H: 1}, line, 0)
+	}).Children(func() {
+		if aboutLink(c.Key("rhine"), ink, a.pal.accent, "Rhine 原项目").Clicked() {
+			openLink(rhineOrigin)
+		}
+		if aboutLink(c.Key("cloudy"), ink, a.pal.accent, "Cloudy 源码").Clicked() {
+			openLink(cloudySource)
+		}
+	})
+}
+
+// aboutLink is a link under the about card: its words and an arrow out.
+func aboutLink(c *ui.Context, ink paneInk, accent ui.Color, label string) ui.Element {
+	b := ui.ButtonBase(c).Height(28).PaddingX(6).Gap(4).Radius(8).AlignItems(ui.Center).Shrink(0).FocusRing(false).Label(label)
+	bg := ui.Transparent
+	if b.Hovered() {
+		bg = ink.hover
+	}
+	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond})).TextColor(accent)
+	b.Children(func() {
+		ui.Text(c, label).FontSize(13).SingleLine()
+		ui.Icon(c, iconExternal).Size(12, 12)
+	})
+	return b
 }
 
 // openLink opens a page in the browser, off the frame.

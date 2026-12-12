@@ -149,8 +149,8 @@ func TestCloudy141FollowupFrames(t *testing.T) {
 	tt.SetDark(false)
 	a.settingsOpen, a.settingsTab = true, settingsStorage
 	save("download-layout")
-	a.settingsTab, a.support.page = settingsAbout, true
-	save("support-at-minimum")
+	a.settingsTab = settingsAbout
+	save("about-at-minimum")
 	a.settingsOpen = false
 	a.pl.Restore(player.Session{Queue: []netease.Track{song}, Order: []int{0}})
 	a.npPane, a.nowPlaying = paneAnalysis, true

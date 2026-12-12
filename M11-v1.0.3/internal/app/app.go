@@ -229,7 +229,7 @@ type app struct {
 	opaqueGlass       bool
 	glassPreviewPlace glassLocation
 	dialogMaterial    bool
-	support           supportState
+	selectPlain       bool
 	npPane            int     // paneLyrics, paneQueue, paneStage, paneComments, paneProgram or paneCaptions
 	npPaneTop         float32 // how far the cover beside the pane starts below its top
 	timedLyrics       timedLyricsState
@@ -328,9 +328,13 @@ type app struct {
 	settings             settings
 	fontPick             fontPicker
 	settingsOpen         bool
+	settingsFromNp       bool
+	settingsConfirming   string
+	settingsConfirmAt    time.Time
 	settingsTab          settingsCategory
 	settingsScroll       [settingsCategoryCount]ui.ScrollState
 	settingsMaterialOpen bool
+	settingsLatentOpen   bool
 	settingsSceneThumbs  map[string]*sceneThumb
 	settingsPreview      npPreview
 	// settingsQuery is what is searched in the settings, settingsSearchBox
@@ -501,7 +505,7 @@ func Run() error {
 		// Before the window: on Windows it lays out its content as it is
 		// made, and the view asks the player what plays.
 		a.art = newArtCache(a.post)
-		a.art.disk = defaultArtDisk(a.settings.OtherCacheMB)
+		a.art.disk = defaultArtDisk(a.settings.CacheFolder, a.settings.OtherCacheMB)
 		a.measureOtherCache(false)
 		a.pl = player.New(a.post)
 		a.loadLocalLibrary()
@@ -517,7 +521,7 @@ func Run() error {
 		a.pl.Smart = a.togetherSmart
 		a.pl.BuildUp = func() bool { return a.settings.BuildUp }
 		a.useAutomix()
-		a.pl.Cache = newSongCache(a.settings.CacheMB)
+		a.pl.Cache = newSongCache(a.settings.CacheFolder, a.settings.CacheMB)
 		a.pl.ListeningProgress = func(t netease.Track, session int, position, elapsed time.Duration, at time.Time) {
 			a.recordHomeProgress(t, session, position, elapsed, at)
 			a.captureWeekProgress(t, elapsed, at)

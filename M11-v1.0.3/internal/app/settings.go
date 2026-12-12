@@ -105,6 +105,12 @@ type settings struct {
 	LiquidGlass bool `json:"liquidGlass"`
 	// LightGlass opts into Cloudy's light player material; absent preserves Rhine dark glass.
 	LightGlass bool `json:"lightGlass"`
+	// NpGear is which of 播放页 and 歌词 Now Playing's gear opens at:
+	// "nowPlaying" or "lyrics", the one last looked at from there, or ""
+	// for the one of the tab showing.
+	NpGear string `json:"npGear,omitempty"`
+	// CacheFolder is a custom folder for song and artwork caches, empty for default.
+	CacheFolder string `json:"cacheFolder,omitempty"`
 	// NpLight gives the line sung, the progress bar and the volume a faint
 	// glow in Now Playing (ui_light.go). As for LiquidGlass, off is kept too.
 	NpLight bool `json:"npLight"`
