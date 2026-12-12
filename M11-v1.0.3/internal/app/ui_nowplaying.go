@@ -829,7 +829,7 @@ func (a *app) stageBar(c *ui.Context, tr *netease.Track, art *artwork, calm floa
 				})
 				a.likeButton(c.Key("like"), tr, 17, white.Alpha(0.6))
 				a.commentCountButton(c.Key("comment-count"), tr, 17, white.Alpha(0.6))
-				a.dislikeButton(c, tr, 17, white.Alpha(0.6))
+				a.npAddButton(c, tr, 17, white.Alpha(0.6))
 				a.npSongMenu(c.Key("more"), tr, 17, white.Alpha(0.6)).Margin(0, 0, 0, -10)
 			})
 			a.transport(c, white, white.Alpha(0.45), white, 22)
@@ -927,7 +927,7 @@ func (a *app) npActions(c *ui.Context, tr *netease.Track, size float32) {
 	}
 	a.likeCountButton(c.Key("like"), tr, size, white.Alpha(0.7))
 	a.commentCountButton(c.Key("comment-count"), tr, size, white.Alpha(0.7))
-	a.dislikeButton(c, tr, size, white.Alpha(0.7))
+	a.npAddButton(c, tr, size, white.Alpha(0.7))
 }
 
 func (a *app) npInfo(c *ui.Context, tr *netease.Track, titleSize float32) {

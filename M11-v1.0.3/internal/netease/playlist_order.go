@@ -72,7 +72,10 @@ func trackIDsWith(get func(string, url.Values, any) error, pid int64) ([]int64, 
 		return nil, err
 	}
 	p := &res.Playlist
-	if p.ID != pid || len(p.TrackIDs) != p.TrackCount {
+	// Fewer IDs than songs is an answer cut short. More is the listener's
+	// cloud drive songs matched to none of NetEase's, which its count
+	// leaves out (#534): an order without them would drop them.
+	if p.ID != pid || len(p.TrackIDs) < p.TrackCount {
 		return nil, fmt.Errorf("netease: playlist %d came with %d of %d songs", p.ID, len(p.TrackIDs), p.TrackCount)
 	}
 	ids := make([]int64, len(p.TrackIDs))

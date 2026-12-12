@@ -289,7 +289,16 @@ func commentHeading(c *ui.Context, title string) {
 func (a *app) commentRow(c *ui.Context, cm *netease.Comment, now time.Time, cs *commentState, d *commentDraft) {
 	ui.Row(c).Padding(12).Gap(12).Radius(14).AlignItems(ui.Start).Children(func() {
 		a.avatar(c, cm.User.AvatarURL, 34, a.commentInk().Alpha(0.1))
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
+		content := cm.Content
+		words := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Selectable().SelectionColor(a.pal.accent.Alpha(0.32))
+		words.ContextMenu(func(m *ui.Menu) {
+			m.EditItems()
+			m.Separator()
+			if m.Item("复制评论").Chosen() {
+				_ = copyText(content)
+			}
+		})
+		words.Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, cm.User.Nickname).FontSize(13).FontWeight(600).TextColor(a.commentInk().Alpha(0.6)).SingleLine().Shrink(1).MinWidth(0)
 				ui.Spacer(c)

@@ -401,7 +401,16 @@ func (a *app) collectionCommentRow(c *ui.Context, cm netease.Comment) {
 	p, s := a.pal, &a.collectionSocial
 	ui.Row(c).Padding(10).Gap(10).AlignItems(ui.Start).Radius(14).Background(p.hover).Children(func() {
 		a.cover(c, cm.User.AvatarURL, 120, 32, 16)
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(6).Children(func() {
+		content := cm.Content
+		words := ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(6).Selectable().SelectionColor(a.pal.accent.Alpha(0.32))
+		words.ContextMenu(func(m *ui.Menu) {
+			m.EditItems()
+			m.Separator()
+			if m.Item("复制评论").Chosen() {
+				_ = copyText(content)
+			}
+		})
+		words.Children(func() {
 			ui.Text(c, cm.User.Nickname).FontSize(13).FontWeight(650)
 			ui.Text(c, cm.Content).FontSize(14).LineHeight(1.45)
 			if len(cm.BeReplied) > 0 {

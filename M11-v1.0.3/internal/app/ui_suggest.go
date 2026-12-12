@@ -165,6 +165,11 @@ func (a *app) searchField(c *ui.Context, coverTint ui.Color, hoverSurface bool) 
 			cb.SetOpen(false)
 		}
 		a.searchHadFocus = in.Focused()
+		if a.query != "" {
+			if iconButton(c.Key("clear-query"), iconX, 13, ink.muted, "清除").Size(24, 24).KeepFocus().Clicked() {
+				a.query = ""
+			}
+		}
 		q := strings.TrimSpace(a.query)
 		s := &a.suggestions
 		if in.Focused() && cb.Open() && q != "" {

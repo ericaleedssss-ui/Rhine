@@ -506,10 +506,12 @@ func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool) {
 	pal := a.pal
 	chosenN := len(a.chosenOf(tracks))
 	all := len(tracks) > 0 && chosenN == len(tracks)
+	pid := a.route.id
+	canRemove := a.batchActive(pid) && a.profile != nil && a.editable(pid) != nil
 	bar := a.floatBar(c.Key("batch-bar"))
 	bar.Children(func() {
 		ui.Icon(c, iconCheck).Size(15, 15).TextColor(pal.accent)
-		ui.Textf(c, "已选 %d 首", chosenN).FontSize(12.5).FontWeight(600).TextColor(pal.text)
+		ui.Textf(c, "已选 %d 首", chosenN).FontSize(12.5).FontWeight(600).TextColor(pal.text).SingleLine()
 		label := "全选"
 		if all {
 			label = "取消全选"
@@ -535,8 +537,19 @@ func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool) {
 		like := pillButton(c.Key("batch-like"), likeIcon, likeLabel, pal.hover.Over(pal.bg), pal.text)
 		next := pillButton(c.Key("batch-next"), iconNext, "下一首播放", pal.hover.Over(pal.bg), pal.text)
 		queue := pillButton(c.Key("batch-queue"), iconQueue, "加入队列", pal.hover.Over(pal.bg), pal.text)
+		buttons := []ui.Element{download, like, next, queue}
+		var cloudDel, remove ui.Element
+		onCloud := a.route.page == pageCloud
+		if onCloud {
+			cloudDel = pillButton(c.Key("batch-cloud-delete"), iconTrash, "删除", pal.hover.Over(pal.bg), dangerColor)
+			buttons = append(buttons, cloudDel)
+		}
+		if canRemove {
+			remove = pillButton(c.Key("batch-playlist-remove"), iconTrash, "移除", pal.hover.Over(pal.bg), dangerColor)
+			buttons = append(buttons, remove)
+		}
 		if chosenN == 0 {
-			for _, b := range []ui.Element{download, like, next, queue} {
+			for _, b := range buttons {
 				b.Disabled(true).Opacity(0.5)
 			}
 		}
@@ -558,15 +571,15 @@ func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool) {
 			a.playNext(take())
 		case queue.Clicked():
 			a.addAllToQueue(take())
-		}
-		if a.route.page == pageCloud {
-			remove := pillButton(c.Key("batch-cloud-delete"), iconTrash, "删除", pal.hover.Over(pal.bg), pal.text)
-			if chosenN == 0 {
-				remove.Disabled(true).Opacity(.5)
+		case onCloud && cloudDel.Clicked():
+			a.confirmCloudDelete(a.chosenOf(tracks))
+		case canRemove && remove.Clicked():
+			ids := make([]int64, 0, chosenN)
+			for _, tr := range a.chosenOf(tracks) {
+				ids = append(ids, tr.ID)
 			}
-			if remove.Clicked() {
-				a.confirmCloudDelete(a.chosenOf(tracks))
-			}
+			a.rememberDialogTrigger(remove)
+			a.deleting = deleteDialog{open: true, id: pid, songs: ids, gen: a.accountScope.Current()}
 		}
 		if pillButton(c.Key("batch-cancel"), nil, "取消", pal.hover.Over(pal.bg), pal.text).Clicked() {
 			a.cancelBatch()
