@@ -12,12 +12,12 @@ import (
 	"netease-music-mygo/internal/player"
 )
 
-// Silk keeps drifting with the music after blur, while hidden windows stop
-// scheduling and other scenes retain their focus requirement.
+// Dynamic backdrops keep drifting with the music in a visible unfocused window,
+// while hidden or minimized windows stop scheduling frames.
 func TestSilkContinuesInVisibleUnfocusedWindow(t *testing.T) {
 	now := time.Unix(0, 0)
 	var bd backdropCache
-	if !backdropWindowMoves(true, true, false) || backdropWindowMoves(true, false, false) || backdropWindowMoves(false, true, false) {
+	if !backdropWindowMoves(true, true, false) || !backdropWindowMoves(false, true, false) || backdropWindowMoves(true, false, false) || backdropWindowMoves(false, false, true) {
 		t.Fatal("incorrect animation policy for visible, hidden or unfocused backgrounds")
 	}
 	var quiet [player.Bands]float32

@@ -327,9 +327,10 @@ func (a *app) nowPlayingBackdrop(c *ui.Context, art *artwork, tint ui.Color, opa
 	})
 }
 
-// The silk can drift with the music in a visible window even when it loses focus.
+// Dynamic backdrops keep drifting with the music in any visible window, even
+// when unfocused; hidden or minimized windows stop scheduling frames.
 func backdropWindowMoves(silk, shown, foreground bool) bool {
-	return shown && (silk || foreground)
+	return shown
 }
 
 // backdropSize bounds the soft background pass at large window sizes.
