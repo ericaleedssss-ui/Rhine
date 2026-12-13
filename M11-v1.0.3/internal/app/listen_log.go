@@ -537,10 +537,7 @@ func (a *app) syncListening(force bool) {
 	a.publishHomeScore(now)
 	uid, gen := l.uid, a.accountScope.Current()
 	a.syncHomeScoreRank(uid, gen)
-	since := time.Time{}
-	if at := latestListen(l.plays); at > 0 {
-		since = time.UnixMilli(at).Add(-listensOverlap)
-	}
+	since := listenSyncSince(l.plays, a.scoreCloud().plays, now)
 	if l.syncTimer != nil {
 		l.syncTimer.Stop()
 		l.syncTimer = nil
@@ -556,14 +553,53 @@ func (a *app) syncListening(force bool) {
 			if gen == a.accountScope.Current() && a.listen.uid == uid {
 				if err == nil && listens != nil {
 					a.mergeListens(listens)
+					a.finishListeningSyncWith(listensToPlays(listens), nil, nil, time.Now())
+					return
 				}
-				a.finishListeningSync(recent, err, time.Now())
+				a.finishListeningSyncWith(recent, recent, err, time.Now())
 			}
 		})
 	}()
 }
 
+func listenSyncSince(ledger, score []listenEntry, now time.Time) time.Time {
+	at := latestListen(ledger)
+	if at == 0 {
+		return time.Time{}
+	}
+	since := time.UnixMilli(at).Add(-listensOverlap)
+	cutoff := dayStartOf(now).AddDate(0, 0, 1-2*scoreDays)
+	if len(score) == 0 {
+		if cutoff.Before(since) {
+			return cutoff
+		}
+		return since
+	}
+	scoreSince := time.UnixMilli(score[len(score)-1].At).Add(-listensOverlap)
+	if scoreSince.Before(cutoff) {
+		scoreSince = cutoff
+	}
+	if scoreSince.Before(since) {
+		return scoreSince
+	}
+	return since
+}
+
+func listensToPlays(listens []netease.Listen) []netease.Play {
+	out := make([]netease.Play, 0, len(listens))
+	for _, r := range listens {
+		if r.Effective {
+			out = append(out, netease.Play{Track: r.Track, At: r.At, Device: listenDev(r)})
+		}
+	}
+	return out
+}
+
 func (a *app) finishListeningSync(recent []netease.Play, err error, now time.Time) {
+	a.finishListeningSyncWith(recent, recent, err, now)
+}
+
+func (a *app) finishListeningSyncWith(scoreRecent, ledgerRecent []netease.Play, err error, now time.Time) {
 	l := &a.listen
 	l.syncing = false
 	if a.win != nil {
@@ -583,8 +619,10 @@ func (a *app) finishListeningSync(recent []netease.Play, err error, now time.Tim
 		state.err = "网易云最近播放同步失败"
 		return
 	}
-	a.keepHomeScorePlays(a.listen.plays, recent, now)
-	a.mergeRecent(recent)
+	a.keepHomeScorePlays(a.listen.plays, scoreRecent, now)
+	if len(ledgerRecent) > 0 {
+		a.mergeRecent(ledgerRecent)
+	}
 	a.publishHomeScore(now)
 }
 

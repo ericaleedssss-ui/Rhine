@@ -112,6 +112,60 @@ func TestHomeScoreKeepsCloudHistory(t *testing.T) {
 	}
 }
 
+// Existing score caches still ingest new NetEase play-record entries purely
+// from NetEase's effective listens without mixing or double-counting local
+// ledger entries, and sync pulls since back when score-recent.json lags behind.
+func TestHomeScoreSyncsFromNetEasePlayRecord(t *testing.T) {
+	dir := t.TempDir()
+	oldListenDir := listenDir
+	listenDir = func() (string, error) { return dir, nil }
+	t.Cleanup(func() { listenDir = oldListenDir })
+
+	a := newTestApp()
+	a.profile = &netease.Profile{UserID: 42}
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, beijing)
+	songOld := netease.Track{ID: 1, Name: "Old", Duration: 180000}
+	songNew := netease.Track{ID: 2, Name: "New", Duration: 240000}
+	songSkip := netease.Track{ID: 3, Name: "Skipped", Duration: 300000}
+	songLocal := netease.Track{ID: 4, Name: "LocalOnly", Duration: 300000}
+
+	// Seed an existing score-recent cache from 4 days ago (len(old) > 0), while
+	// the ledger already has a newer other-device entry from 2 days ago.
+	oldAt := now.AddDate(0, 0, -4)
+	a.keepHomeScorePlays(nil, []netease.Play{{Track: songOld, At: oldAt, Device: "pc"}}, now)
+	a.listen.uid = 42
+	a.listen.plays = []listenEntry{
+		{Track: songOld, At: now.AddDate(0, 0, -2).UnixMilli(), Secs: 180, Dev: "iphone", DevID: "dev-1"},
+		{Track: songNew, At: now.Add(-2*time.Hour - 3*time.Minute).UnixMilli(), Secs: 240, Told: true},
+		{Track: songLocal, At: now.Add(-time.Hour).UnixMilli(), Secs: 300},
+	}
+	sortPlays(a.listen.plays)
+
+	since := listenSyncSince(a.listen.plays, a.scoreCloud().plays, now)
+	if want := oldAt.Add(-listensOverlap); !since.Equal(want) {
+		t.Fatalf("listenSyncSince = %v, want %v to backfill stale score cache", since, want)
+	}
+
+	// NetEase play record returns the effective play (with NetEase's timestamp)
+	// and an ineffective skip; local ledger entries must not double-count or leak.
+	listens := []netease.Listen{
+		{Track: songNew, At: now.Add(-2 * time.Hour), Kind: "pc", DeviceID: "dev-2", Effective: true},
+		{Track: songSkip, At: now.Add(-90 * time.Minute), Kind: "pc", DeviceID: "dev-2", Effective: false},
+		{Track: songNew, At: now.AddDate(0, 0, -1), Kind: "iphone", DeviceID: "dev-1", Effective: true},
+	}
+	a.mergeListens(listens)
+	a.finishListeningSyncWith(listensToPlays(listens), nil, nil, now)
+	ledgerPending.Wait()
+
+	got := a.homeScore(now)
+	if !got.days[6].known || got.days[6].minutes != 4 {
+		t.Fatalf("today score = %+v, want known=true minutes=4 (no double-count or local leak)", got.days[6])
+	}
+	if !got.days[5].known || got.days[5].minutes != 4 {
+		t.Fatalf("yesterday score = %+v, want known=true minutes=4", got.days[5])
+	}
+}
+
 // A partial recent-play list cannot replace NetEase's weekly leader or count.
 func TestHomeScoreUsesOfficialWeekRank(t *testing.T) {
 	a := newTestApp()
