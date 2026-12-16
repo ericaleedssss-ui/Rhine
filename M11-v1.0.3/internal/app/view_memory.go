@@ -128,6 +128,7 @@ func (a *app) tryReleaseViewMemory(now time.Time, gap time.Duration, worth uint6
 	a.trimAutoCache()
 	var droppedArt uint64
 	if a.art != nil && a.win != nil && !a.win.IsVisible() {
+		a.releaseViews()
 		before := a.art.size
 		a.art.trim(artHiddenLimit)
 		// Old bitmaps can still be counted as live by the last GC.
@@ -138,6 +139,35 @@ func (a *app) tryReleaseViewMemory(now time.Time, gap time.Duration, worth uint6
 		go returnViewMemory()
 	}
 	return false
+}
+
+// releaseHidden lets go of what a hidden window has no use for when tucked
+// away to the tray; minimized windows keep view caches since they often return soon.
+func (a *app) releaseHidden(tray bool) {
+	if tray {
+		if a.art != nil {
+			a.art.setHidden(true)
+		}
+		a.releaseViews()
+	}
+	a.trimPageCaches()
+	a.trimAutoCache()
+}
+
+// releaseViews lets go of what the window drew, each of it drawn again for
+// what it shows when it is back: the backdrop Now Playing paints, the
+// record's label and spectrogram, the window a theme change keeps for its
+// reveal, and the gallery's previews, a megabyte each.
+func (a *app) releaseViews() {
+	a.backdropCache = backdropCache{}
+	a.an.drop()
+	if r := a.reveal; r != nil && !r.applied.IsZero() {
+		// The theme changed already: the reveal of a window out of sight
+		// is over. One not yet applied stays, to apply it.
+		a.reveal, r.old = nil, nil
+	}
+	clear(a.pageGallery.thumbs)
+	clear(a.pageGallery.thumbSeen)
 }
 
 func (a *app) viewMemoryBusy(now time.Time) bool {

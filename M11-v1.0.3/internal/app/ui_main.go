@@ -49,6 +49,7 @@ func (a *app) view(c *ui.Context) {
 	a.followCover()
 	if accent, ok := a.coverAccent(); ok && a.settings.AccentCover {
 		a.pal.accent = accent
+		a.pal.onAccent = inkOnAccent(accent)
 	}
 	p := a.pal
 	t.Accent, t.AccentText = p.accent, p.onAccent

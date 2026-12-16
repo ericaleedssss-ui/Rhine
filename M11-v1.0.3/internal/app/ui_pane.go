@@ -54,11 +54,11 @@ func (a *app) paneSurface(e ui.Element, radius float32, onDark bool) ui.Element 
 		return e.Material(g).Border(.5, a.inkOn(onDark).line)
 	}
 	switch {
-	// Rhine: dark and light popup backgrounds share their tint with glass.
+	// Rhine: dark and light popup backgrounds follow the chosen theme pane color.
 	case plain && dark:
-		return e.Background(ui.Hex("#232327")).Border(0.5, white.Alpha(0.12))
+		return e.Background(a.paneOverDark()).Border(0.5, white.Alpha(0.12))
 	case plain:
-		return e.Background(ui.Hex("#f6f6f8")).Border(0.5, ui.RGBA(0, 0, 0, 0.12))
+		return e.Background(a.pal.pane).Border(0.5, ui.RGBA(0, 0, 0, 0.12))
 	case a.pal.dark:
 		return e.Material(glass.Glass{Tint: ui.Hex("#232327").Alpha(0.62)}).Border(0.5, white.Alpha(0.14))
 	case onDark:
@@ -803,13 +803,28 @@ func (a *app) settingsPane(e ui.Element, radius float32, onDark bool) ui.Element
 	}
 	switch {
 	case plain && dark:
-		return e.Background(ui.Hex("#232327")).Border(0.5, white.Alpha(0.12))
+		return e.Background(a.paneOverDark()).Border(0.5, white.Alpha(0.12))
 	case plain:
-		return e.Background(ui.Hex("#f6f6f8")).Border(0.5, ui.RGBA(0, 0, 0, 0.12))
+		return e.Background(a.pal.pane).Border(0.5, ui.RGBA(0, 0, 0, 0.12))
 	case a.pal.dark:
 		return e.Material(glass.Glass{Tint: ui.RGBA(14, 14, 18, 0.62)}).Border(0.5, white.Alpha(0.14))
 	case onDark:
 		return e.Material(glass.Glass{Tint: ui.RGBA(14, 14, 18, 0.86)}).Border(0.5, white.Alpha(0.14))
 	}
 	return e.Material(glass.Glass{Tint: ui.RGBA(250, 250, 252, 0.58)}).Border(0.5, ui.RGBA(0, 0, 0, 0.1))
+}
+
+// paneOverDark is a pane's grey where it shows over a dark stage: the
+// palette's in the dark, and in the light theme, where Now Playing's toasts
+// keep a dark pane, the dark theme's: in the color chosen, as there, and
+// neither the cover's nor the default red when none is.
+func (a *app) paneOverDark() ui.Color {
+	if a.pal.dark {
+		return a.pal.pane
+	}
+	plate := ui.Hex("#232327")
+	if a.settings.Accent != "" {
+		plate = themeAccent(palette{dark: true, pane: plate}, ui.Hex(a.settings.Accent)).pane
+	}
+	return plate
 }

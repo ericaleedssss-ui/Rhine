@@ -37,6 +37,10 @@ func themeAccent(p palette, c ui.Color) palette {
 	}
 	p.bg = p.bg.Mix(c, bg)
 	p.sidebar = p.sidebar.Mix(c, side)
+	// The panes with no glass, a drawer's or a menu's, take it as the
+	// sidebar does: a surface of its own over the page, which kept its own
+	// grey whatever the color chosen.
+	p.pane = p.pane.Mix(c, side)
 	return p
 }
 

@@ -26,9 +26,10 @@ type appAction struct {
 	Volume     *float64 `json:"volume,omitempty"`
 	Enabled    *bool    `json:"enabled,omitempty"`
 	Focus      bool     `json:"focus,omitempty"`
-	Index      *int     `json:"index,omitempty"`
-	Width      int      `json:"width,omitempty"`
-	Height     int      `json:"height,omitempty"`
+	Index      *int           `json:"index,omitempty"`
+	Width      int            `json:"width,omitempty"`
+	Height     int            `json:"height,omitempty"`
+	Args       map[string]any `json:"args,omitempty" jsonschema:"Extra action arguments such as limit, shuffle, or mode"`
 }
 
 type windowInput struct {

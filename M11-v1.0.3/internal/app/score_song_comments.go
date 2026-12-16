@@ -69,7 +69,7 @@ func (a *app) scoreSongCommentsView(c *ui.Context, browse *scoreSongComments) {
 					a.nowPlaying = false
 				}
 			})
-			a.fullScreenButton(c, true)
+			a.npTopButtons(c, true, false)
 			ui.Row(c).Grow(1).Padding(12, pad, npRowFoot, pad).Gap(npGapX(w)).AlignItems(ui.Stretch).Children(func() {
 				ui.Column(c).Width(side).Justify(ui.Center).Gap(12).Children(func() {
 					a.cover(c, tr.Album.PicURL, 600, side, 14).Label("专辑封面")
