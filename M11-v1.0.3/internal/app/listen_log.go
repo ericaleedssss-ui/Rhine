@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"os"
@@ -13,7 +14,9 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
+	"netease-music-mygo/internal/store"
+	"netease-music-mygo/internal/store/legacy"
 )
 
 // 听歌账本: every song the listener plays in Rhine, each time it is
@@ -28,7 +31,7 @@ import (
 
 // listenEntry is one play of a song.
 type listenEntry struct {
-	Track netease.Track `json:"t"`
+	Track legacy.Saved `json:"t"`
 	// At is when it started, in Rhine; for other devices, when NetEase
 	// says they played it. Unix milliseconds.
 	At int64 `json:"at"`
@@ -52,7 +55,7 @@ func (e *listenEntry) at() time.Time { return time.UnixMilli(e.At) }
 // listenState is the signed-in account's ledger, and NetEase's figures of
 // all their listening.
 type listenState struct {
-	pendingTrack   netease.Track
+	pendingTrack   music.Track
 	pendingAt      time.Time
 	pendingElapsed time.Duration
 	pendingSource  string
@@ -75,8 +78,9 @@ type listenState struct {
 	srcGen int
 
 	// NetEase's own: the all-time ranking and the listening total.
-	all        []netease.Ranked
-	total      netease.ListenTotal
+	all        []music.Ranked
+	allList    []music.Track // all's tracks, made once for all
+	total      music.ListenTotal
 	allAt      time.Time
 	allLoading bool
 	totalKnown bool
@@ -130,7 +134,7 @@ func (a *app) listenAccount() int64 {
 	if a.profile == nil {
 		return 0
 	}
-	return a.profile.UserID
+	return a.uid()
 }
 
 // ledger is the signed-in account's plays, read from disk the first time.
@@ -166,35 +170,37 @@ func readLedger(uid int64) ([]listenEntry, int64) {
 	var meta struct {
 		Since int64 `json:"since"`
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
+	if b, err := os.ReadFile(store.Path(filepath.Join(dir, "meta.json"))); err == nil {
 		if err := json.Unmarshal(b, &meta); err != nil || meta.Since < 0 {
 			meta.Since = 0
 		}
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "week-*.json"))
+	// The rollback copy may have been removed by an older Cloudy.
+	for _, name := range store.Weeks(dir) {
+		if !slices.Contains(files, name) {
+			files = append(files, name)
+		}
+	}
 	var plays []listenEntry
-	have := map[playID]bool{}
+	have := map[playID]int{}
 	var old []string
 	for _, f := range files {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
-		var week []listenEntry
-		if json.Unmarshal(b, &week) != nil {
-			continue
-		}
+		week := readWeek(f)
 		// A file of the weeks before Sunday began them, or one an older
 		// Rhine on the same data wrote since: its plays go into the weeks
 		// they are in now.
-		if !isWeekFile(filepath.Base(f)) {
+		if week != nil && !isWeekFile(filepath.Base(f)) && store.Path(f) == f {
 			old = append(old, f)
 		}
 		for i := range week {
-			if id := idOf(&week[i]); !have[id] {
-				have[id] = true
-				plays = append(plays, week[i])
+			id := idOf(&week[i])
+			if j, ok := have[id]; ok {
+				plays[j].Told = plays[j].Told || week[i].Told
+				continue
 			}
+			have[id] = len(plays)
+			plays = append(plays, week[i])
 		}
 	}
 	sortPlays(plays)
@@ -221,10 +227,8 @@ func moveWeeks(dir string, plays []listenEntry, old []string) {
 		byWeek[w] = append(byWeek[w], plays[i])
 	}
 	for w, week := range byWeek {
-		b, err := json.Marshal(week)
-		if err == nil {
-			err = writeFileAtomic(filepath.Join(dir, weekFile(w)), b, 0o600)
-		}
+		current, previous := weekRecords(week)
+		err := store.Save(filepath.Join(dir, weekFile(w)), current, previous)
 		if err != nil {
 			log.Printf("listening: moving the weeks to Sunday: %v", err)
 			return
@@ -248,16 +252,14 @@ func sortPlays(plays []listenEntry) {
 	})
 }
 
-// countsAsSong reports whether t is a song the ledger keeps: not a
-// podcast's episode.
-func countsAsSong(t *netease.Track) bool {
-	return t.ProgramID == 0 && (t.ID > 0 || t.LocalPath != "")
+// countsAsSong limits the legacy ledger and NetEase imports to songs and files.
+func countsAsSong(t *music.Track) bool {
+	return !t.IsEpisode() && (t.Source == music.NetEase && t.ID != "" || t.Source == music.Local && t.LocalPath != "")
 }
 
 // keptTrack is t as the ledger keeps it, without what changes or is long.
-func keptTrack(t netease.Track) netease.Track {
-	t.Privilege, t.Reason, t.Description = nil, "", ""
-	return t
+func keptTrack(t music.Track) legacy.Saved {
+	return legacy.Saved{Track: legacy.Plain(t)}
 }
 
 func weekFile(start time.Time) string {
@@ -325,9 +327,8 @@ func writeListeningEntries(path string, plays []listenEntry, dropped map[playID]
 		for id := range dropped {
 			have[id] = true
 		}
-		if data, err := os.ReadFile(path); dropped != nil && err == nil {
-			var existing []listenEntry
-			if json.Unmarshal(data, &existing) == nil {
+		if dropped != nil {
+			if existing := readWeek(path); len(existing) > 0 {
 				for _, entry := range existing {
 					if id := idOf(&entry); !have[id] {
 						entries = append(entries, entry)
@@ -337,11 +338,8 @@ func writeListeningEntries(path string, plays []listenEntry, dropped map[playID]
 				sortPlays(entries)
 			}
 		}
-		b, err := json.Marshal(entries)
-		if err == nil {
-			err = writeFileAtomic(path, b, 0o600)
-		}
-		if err != nil {
+		current, old := weekRecords(entries)
+		if err := store.Save(path, current, old); err != nil {
 			log.Printf("listening: %v", err)
 			return
 		}
@@ -354,8 +352,10 @@ func writeLedgerMeta(uid int64, since int64) {
 	if err != nil {
 		return
 	}
-	b, _ := json.Marshal(map[string]int64{"since": since})
-	writeFileAtomic(filepath.Join(dir, strconv.FormatInt(uid, 10), "meta.json"), b, 0o600)
+	meta := store.ListeningMeta{Since: since}
+	if err := store.Save(filepath.Join(dir, strconv.FormatInt(uid, 10), "meta.json"), meta, meta); err != nil {
+		log.Printf("listening: %v", err)
+	}
 }
 
 // keepPlay adds a play to the ledger, and writes its week.
@@ -377,7 +377,7 @@ type playID struct {
 	dev  string
 }
 
-func idOf(e *listenEntry) playID { return playID{playKey(&e.Track), e.At, e.Dev + "/" + e.DevID} }
+func idOf(e *listenEntry) playID { return playID{playKey(&e.Track.Track), e.At, e.Dev + "/" + e.DevID} }
 
 func (a *app) saveLedgerWeeks(weeks map[int64]bool, dropped map[playID]bool) {
 	l := &a.listen
@@ -385,12 +385,12 @@ func (a *app) saveLedgerWeeks(weeks map[int64]bool, dropped map[playID]bool) {
 }
 
 // captureWeekProgress counts actual output time; seeking does not count.
-func (a *app) captureWeekProgress(t netease.Track, elapsed time.Duration, at time.Time) {
+func (a *app) captureWeekProgress(t music.Track, elapsed time.Duration, at time.Time) {
 	if a.listenAccount() == 0 || !countsAsSong(&t) {
 		return
 	}
 	l := &a.listen
-	if l.pendingElapsed > 0 && (l.pendingTrack.ID != t.ID || l.pendingTrack.LocalPath != t.LocalPath) {
+	if l.pendingElapsed > 0 && (l.pendingTrack.Key() != t.Key() || l.pendingTrack.LocalPath != t.LocalPath) {
 		a.commitWeekProgress()
 	}
 	if l.pendingElapsed == 0 {
@@ -402,7 +402,7 @@ func (a *app) captureWeekProgress(t netease.Track, elapsed time.Duration, at tim
 func (a *app) commitWeekProgress() {
 	l := &a.listen
 	t, at, elapsed, src := l.pendingTrack, l.pendingAt, l.pendingElapsed, l.pendingSource
-	l.pendingTrack, l.pendingAt, l.pendingElapsed, l.pendingSource = netease.Track{}, time.Time{}, 0, ""
+	l.pendingTrack, l.pendingAt, l.pendingElapsed, l.pendingSource = music.Track{}, time.Time{}, 0, ""
 	if elapsed < listenAfter || a.listenAccount() == 0 {
 		return
 	}
@@ -458,7 +458,7 @@ func (a *app) queueSource() string {
 	case pageDaily, pageDailyHistory:
 		return "daily"
 	case pagePlaylist:
-		if pl := a.playlists[a.route.id]; pl != nil && pl.SpecialType == 5 {
+		if pl := a.playlists[a.route.ref]; pl != nil && pl.Fixed {
 			return "liked"
 		}
 		return "playlist"
@@ -482,12 +482,33 @@ func (a *app) queueSource() string {
 	return "other"
 }
 
-// recentPlaysFor is NetEase's recent plays, asked for in a sync when its
-// full play record cannot be had; tests replace it.
-var recentPlaysFor = func() ([]netease.Play, error) { return netease.RecentPlays(1000) }
+// recentPlaysFor is the account's recent plays at its source, asked for in
+// a sync when its full play record cannot be had; tests replace it.
+var recentPlaysFor = func() ([]music.Play, error) { return accountPlays(1000) }
 
-// listensFor is a page of NetEase's full play record; tests replace it.
-var listensFor = netease.Listens
+// accountPlays are the listener's latest limit plays, on any device, at the
+// account's source.
+func accountPlays(limit int) ([]music.Play, error) {
+	social := accountExtensions().Social
+	if social == nil {
+		return nil, music.ErrUnsupported
+	}
+	ctx, cancel := sourceContext()
+	defer cancel()
+	return social.Plays(ctx, limit)
+}
+
+// listensFor is a page of the account's full play record at its source;
+// tests replace it.
+var listensFor = func(cursor string, size int) ([]music.Listen, string, error) {
+	l := accountExtensions().Listening
+	if l == nil {
+		return nil, "", music.ErrUnsupported
+	}
+	ctx, cancel := sourceContext()
+	defer cancel()
+	return l.Listens(ctx, cursor, size)
+}
 
 const (
 	// listensPage is how many plays a page of NetEase's play record asks
@@ -502,8 +523,8 @@ const (
 
 // fetchListens reads NetEase's play record back from the latest play to
 // the first older than since (all of it for 0).
-func fetchListens(since time.Time) ([]netease.Listen, error) {
-	var out []netease.Listen
+func fetchListens(since time.Time) ([]music.Listen, error) {
+	var out []music.Listen
 	cursor := ""
 	for range listensPages {
 		page, next, err := listensFor(cursor, listensPage)
@@ -511,7 +532,7 @@ func fetchListens(since time.Time) ([]netease.Listen, error) {
 			return nil, err
 		}
 		out = append(out, page...)
-		if next == "" || next == cursor || len(page) == 0 || page[len(page)-1].At.Before(since) {
+		if next == "" || next == cursor || len(page) == 0 || time.UnixMilli(page[len(page)-1].At).Before(since) {
 			break
 		}
 		cursor = next
@@ -536,7 +557,7 @@ func (a *app) syncListening(force bool) {
 	a.keepHomeScorePlays(l.plays, nil, now)
 	a.publishHomeScore(now)
 	uid, gen := l.uid, a.accountScope.Current()
-	a.syncHomeScoreRank(uid, gen)
+	a.syncHomeScoreRank(strconv.FormatInt(uid, 10), gen)
 	since := listenSyncSince(l.plays, a.scoreCloud().plays, now)
 	if l.syncTimer != nil {
 		l.syncTimer.Stop()
@@ -544,7 +565,7 @@ func (a *app) syncListening(force bool) {
 	}
 	go func() {
 		listens, err := fetchListens(since)
-		var recent []netease.Play
+		var recent []music.Play
 		if err != nil {
 			log.Printf("listening: play record: %v", err)
 			recent, err = recentPlaysFor()
@@ -585,21 +606,21 @@ func listenSyncSince(ledger, score []listenEntry, now time.Time) time.Time {
 	return since
 }
 
-func listensToPlays(listens []netease.Listen) []netease.Play {
-	out := make([]netease.Play, 0, len(listens))
+func listensToPlays(listens []music.Listen) []music.Play {
+	out := make([]music.Play, 0, len(listens))
 	for _, r := range listens {
 		if r.Effective {
-			out = append(out, netease.Play{Track: r.Track, At: r.At, Device: listenDev(r)})
+			out = append(out, music.Play{Track: r.Track, At: r.At, Device: listenDev(r)})
 		}
 	}
 	return out
 }
 
-func (a *app) finishListeningSync(recent []netease.Play, err error, now time.Time) {
+func (a *app) finishListeningSync(recent []music.Play, err error, now time.Time) {
 	a.finishListeningSyncWith(recent, recent, err, now)
 }
 
-func (a *app) finishListeningSyncWith(scoreRecent, ledgerRecent []netease.Play, err error, now time.Time) {
+func (a *app) finishListeningSyncWith(scoreRecent, ledgerRecent []music.Play, err error, now time.Time) {
 	l := &a.listen
 	l.syncing = false
 	if a.win != nil {
@@ -642,12 +663,12 @@ func latestListen(plays []listenEntry) int64 {
 // gap) covers: those it has not, filled in before from its recent plays
 // or since taken off it, go; those it has come in. Rhine's own stay, and
 // so do plays older than listens.
-func (a *app) mergeListens(listens []netease.Listen) {
+func (a *app) mergeListens(listens []music.Listen) {
 	l := a.ledger()
 	if len(listens) == 0 {
 		return
 	}
-	from := listens[len(listens)-1].At.UnixMilli()
+	from := listens[len(listens)-1].At
 	added := newListens(l.plays, listens)
 	keep := map[playID]bool{}
 	for i := range added {
@@ -655,7 +676,7 @@ func (a *app) mergeListens(listens []netease.Listen) {
 	}
 	for _, r := range listens {
 		if r.Effective {
-			e := listenEntry{Track: r.Track, At: r.At.UnixMilli(), Dev: listenDev(r), DevID: r.DeviceID}
+			e := listenEntry{Track: keptTrack(r.Track), At: r.At, Dev: listenDev(r), DevID: r.DeviceID}
 			keep[idOf(&e)] = true
 		}
 	}
@@ -690,7 +711,7 @@ func (a *app) mergeListens(listens []netease.Listen) {
 
 // listenDev is what the ledger calls the device of a play of NetEase's
 // play record.
-func listenDev(r netease.Listen) string {
+func listenDev(r music.Listen) string {
 	if r.Kind == "" {
 		return "other"
 	}
@@ -699,25 +720,25 @@ func listenDev(r netease.Listen) string {
 
 // newListens is the plays of listens the ledger should have that plays has
 // not: songs heard 30 seconds or more, on another device than Rhine.
-func newListens(plays []listenEntry, listens []netease.Listen) []listenEntry {
+func newListens(plays []listenEntry, listens []music.Listen) []listenEntry {
 	seen := map[playID]bool{}
-	ours := map[int64][]listenEntry{}
+	ours := map[music.Ref][]listenEntry{}
 	for _, p := range plays {
 		if p.Dev != "" {
 			seen[idOf(&p)] = true
 		} else {
-			ours[p.Track.ID] = append(ours[p.Track.ID], p)
+			ours[p.Track.Ref()] = append(ours[p.Track.Ref()], p)
 		}
 	}
 	var out []listenEntry
 	for _, r := range listens {
 		t := r.Track
-		if !r.Effective || !countsAsSong(&t) || t.ID <= 0 {
+		if !r.Effective || !countsAsSong(&t) || t.Source == music.Local {
 			continue
 		}
-		e := listenEntry{Track: keptTrack(t), At: r.At.UnixMilli(), Secs: int(t.Duration / 1000), Dev: listenDev(r), DevID: r.DeviceID}
+		e := listenEntry{Track: keptTrack(t), At: r.At, Secs: int(t.Duration / 1000), Dev: listenDev(r), DevID: r.DeviceID}
 		id := idOf(&e)
-		if seen[id] || isOurs(ours[t.ID], e.At) {
+		if seen[id] || isOurs(ours[t.Ref()], e.At) {
 			continue
 		}
 		seen[id] = true
@@ -739,7 +760,7 @@ func isOurs(ours []listenEntry, at int64) bool {
 }
 
 // mergeRecent adds the plays recent lists that the ledger has not.
-func (a *app) mergeRecent(recent []netease.Play) {
+func (a *app) mergeRecent(recent []music.Play) {
 	l := a.ledger()
 	added := newPlays(l.plays, recent)
 	if len(added) == 0 {
@@ -753,45 +774,77 @@ func (a *app) mergeRecent(recent []netease.Play) {
 
 // newPlays is the plays recent lists that are not in plays yet: neither
 // filled in before, nor Rhine's own, which it told NetEase of.
-func newPlays(plays []listenEntry, recent []netease.Play) []listenEntry {
-	type key struct{ id, at int64 }
+func newPlays(plays []listenEntry, recent []music.Play) []listenEntry {
+	type key struct {
+		song music.Ref
+		at   int64
+	}
 	seen := map[key]bool{}
-	ours := map[int64][]listenEntry{}
+	ours := map[music.Ref][]listenEntry{}
 	for _, p := range plays {
 		if p.Dev != "" {
-			seen[key{p.Track.ID, p.At}] = true
+			seen[key{p.Track.Ref(), p.At}] = true
 		} else {
-			ours[p.Track.ID] = append(ours[p.Track.ID], p)
+			ours[p.Track.Ref()] = append(ours[p.Track.Ref()], p)
 		}
 	}
 	var out []listenEntry
 	for _, r := range recent {
 		t := r.Track
-		if !countsAsSong(&t) || t.ID <= 0 {
+		if !countsAsSong(&t) || t.Source == music.Local {
 			continue
 		}
-		at := r.At.UnixMilli()
-		if seen[key{t.ID, at}] {
+		at := r.At
+		if seen[key{t.Ref(), at}] {
 			continue
 		}
-		if isOurs(ours[t.ID], at) {
+		if isOurs(ours[t.Ref()], at) {
 			continue
 		}
 		dev := strings.ToLower(r.Device)
 		if dev == "" {
 			dev = "other"
 		}
-		seen[key{t.ID, at}] = true
+		seen[key{t.Ref(), at}] = true
 		out = append(out, listenEntry{Track: keptTrack(t), At: at, Secs: int(t.Duration / 1000), Dev: dev})
 	}
 	return out
 }
 
-// Tests replace NetEase's figures of all the listener's listening.
+// These ask the account's source for its figures of all the listener's
+// listening; tests replace them.
 var (
-	allRanking   = netease.AllRanking
-	listenTotals = netease.Listened
+	allRanking = func(uid int64) ([]music.Ranked, error) {
+		var out []music.Ranked
+		err := accountSocial(func(ctx context.Context, s music.Social) (err error) {
+			out, err = s.Ranking(ctx, strconv.FormatInt(uid, 10))
+			return err
+		})
+		return out, err
+	}
+	listenTotals = func(uid int64) (music.ListenTotal, error) {
+		var out music.ListenTotal
+		err := accountSocial(func(ctx context.Context, s music.Social) error {
+			t, err := s.ListenTotal(ctx, strconv.FormatInt(uid, 10))
+			if t != nil {
+				out = *t
+			}
+			return err
+		})
+		return out, err
+	}
 )
+
+// accountSocial gives f the Social of the account's source, and a while.
+func accountSocial(f func(context.Context, music.Social) error) error {
+	social := accountExtensions().Social
+	if social == nil {
+		return music.ErrUnsupported
+	}
+	ctx, cancel := sourceContext()
+	defer cancel()
+	return f(ctx, social)
+}
 
 // loadAllListening asks NetEase for the all-time ranking and the listening
 // total, unless asked a little while ago.
@@ -804,7 +857,7 @@ func (a *app) loadAllListening() {
 		return
 	}
 	l.allLoading, l.allAt = true, time.Now()
-	uid, gen := a.profile.UserID, a.accountScope.Current()
+	uid, gen := a.uid(), a.accountScope.Current()
 	go func() {
 		all, err := allRanking(uid)
 		total, totalErr := listenTotals(uid)
@@ -815,11 +868,54 @@ func (a *app) loadAllListening() {
 			}
 			l.allLoading = false
 			if err == nil {
-				l.all = all
+				l.all, l.allList = all, nil
 			}
 			if totalErr == nil {
 				l.total, l.totalKnown = total, true
 			}
 		})
 	}()
+}
+
+// allTracks are the tracks of NetEase's all-time ranking, made again only
+// when it changes.
+func (a *app) allTracks() []music.Track {
+	l := &a.listen
+	if len(l.allList) != len(l.all) || len(l.all) > 0 && l.allList[0].Key() != l.all[0].Track.Key() {
+		l.allList = make([]music.Track, len(l.all))
+		for i := range l.all {
+			l.allList[i] = l.all[i].Track
+		}
+		l.allList = withPrivileges(l.allList, a.privKnown)
+	}
+	return l.allList
+}
+
+func weekRecords(week []listenEntry) ([]store.ListenEntry, []listenEntry) {
+	var current []store.ListenEntry
+	var old []listenEntry
+	for _, e := range week {
+		current = append(current, store.ListenEntry{Track: store.StoredTrack(e.Track), At: e.At, Secs: e.Secs, Dev: e.Dev, DevID: e.DevID, Src: e.Src, Told: e.Told})
+		if legacy.Storable(e.Track.Track) {
+			old = append(old, e)
+		}
+	}
+	return current, old
+}
+
+func readWeek(path string) []listenEntry {
+	var week []listenEntry
+	if store.Path(path) == path {
+		if store.ReadJSON(path, &week) != nil {
+			return nil
+		}
+		return week
+	}
+	var current []store.ListenEntry
+	if store.ReadJSON(store.Path(path), &current) == nil {
+		for _, e := range current {
+			week = append(week, listenEntry{legacy.Saved(e.Track), e.At, e.Secs, e.Dev, e.DevID, e.Src, e.Told})
+		}
+	}
+	return week
 }

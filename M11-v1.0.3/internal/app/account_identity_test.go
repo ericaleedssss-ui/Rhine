@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The identity backdrop used to cover the portrait because absolute layers paint after flow content.
@@ -19,17 +19,18 @@ func TestAccountPortraitCoverage(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			a := homeFixture(t)
 			a.settings = defaultSettings()
-			a.profile = &netease.Profile{UserID: 1, Nickname: "Rhine", AvatarURL: "https://example.com/account-avatar"}
-			a.users[1] = &userData{user: &netease.User{}}
+			a.profile = &music.Account{ID: "1", Name: "Rhine", ImageURL: "https://example.com/account-avatar"}
+			a.users[accountRef("1")] = &userData{user: &music.User{}}
 			a.accountOpen, a.accountPanel.pinned = true, true
 			portrait := image.NewRGBA(image.Rect(0, 0, 64, 64))
 			draw.Draw(portrait, portrait.Bounds(), image.NewUniform(color.RGBA{240, 60, 20, 255}), image.Point{}, draw.Src)
 			u := max(.9, playerIslandScale(float32(width)))
-			a.art.add(netease.Sized(a.profile.AvatarURL, int(70*u*3)), &artwork{bmp: ui.NewBitmap(portrait)})
-			a.art.add(netease.Sized(a.profile.AvatarURL, 96), &artwork{bmp: ui.NewBitmap(portrait)})
+			a.art.add(sizedImage(a.profile.ImageURL, int(70*u*3)), &artwork{bmp: ui.NewBitmap(portrait)})
+			a.art.add(sizedImage(a.profile.ImageURL, 96), &artwork{bmp: ui.NewBitmap(portrait)})
 			bg := image.NewRGBA(image.Rect(0, 0, 48, 48))
 			draw.Draw(bg, bg.Bounds(), image.NewUniform(color.RGBA{80, 140, 90, 255}), image.Point{}, draw.Src)
-			a.art.add(netease.Sized(a.profile.AvatarURL, 48)+"#backdrop", &artwork{backdrop: ui.NewBitmap(bg)})
+			a.art.add(sizedImage(a.profile.ImageURL, 48)+"#backdrop", &artwork{backdrop: ui.NewBitmap(bg)})
+			a.art.add(music.SizedImage(a.profile.ImageURL, 192), &artwork{bmp: ui.NewBitmap(bg)})
 			tt := ui.NewTester(func(c *ui.Context) { a.pal = paletteFor(c.Theme()); a.shellHeader(c, 64, ui.Transparent) }, width, 780)
 			tt.Frame()
 			tt.Frame()

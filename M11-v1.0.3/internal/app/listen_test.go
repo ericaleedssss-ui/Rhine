@@ -1,13 +1,16 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Tests keep no ledger on disk, never the developer's: one that wants it
@@ -23,15 +26,15 @@ func withPlays(a *app, plays ...listenEntry) {
 	a.listen = listenState{uid: a.listenAccount(), loaded: true, since: 1, plays: plays, gen: 1}
 }
 
-// playAt is a play of t at, heard secs, on dev ("" for Rhine).
-func playAt(t netease.Track, at time.Time, secs int, dev string) listenEntry {
-	return listenEntry{Track: t, At: at.UnixMilli(), Secs: secs, Dev: dev}
+// playAt is a play of t at, heard secs, on dev ("" for Cloudy).
+func playAt(t music.Track, at time.Time, secs int, dev string) listenEntry {
+	return listenEntry{Track: saved(t), At: at.UnixMilli(), Secs: secs, Dev: dev}
 }
 
 // The weeks are those of NetEase's 听歌足迹: Sunday to Saturday, turning at
 // Beijing's midnight, whatever the clock of the computer.
 func TestListenWeekIsBeijings(t *testing.T) {
-	la := time.FixedZone("PST", -8*60*60)
+	la, _ := time.LoadLocation("America/Los_Angeles")
 	// Saturday 07:59 in Los Angeles is Saturday 23:59 in Beijing: the week
 	// of Sunday 11-22. A minute later it is Sunday in Beijing.
 	sat := time.Date(2026, 11, 28, 7, 59, 0, 0, la)
@@ -54,23 +57,23 @@ func TestListenWeekIsBeijings(t *testing.T) {
 }
 
 // What NetEase's recent plays add: the other devices' plays, once each;
-// not Rhine's own, which it told NetEase of as it ended them.
+// not Cloudy's own, which it told NetEase of as it ended them.
 func TestListenFillsInOtherDevices(t *testing.T) {
-	song := netease.Track{ID: 7, Name: "Slow Motion", Duration: 205000}
-	other := netease.Track{ID: 8, Name: "風になる", Duration: 249000}
+	song := fixtureTrack(7, music.Track{Name: "Slow Motion", Duration: 205000})
+	other := fixtureTrack(8, music.Track{Name: "風になる", Duration: 249000})
 	start := time.Date(2026, 11, 24, 12, 0, 0, 0, beijing)
 	ours := playAt(song, start, 205, "")
-	recent := []netease.Play{
-		// Rhine's own, told as it ended.
-		{Track: song, At: start.Add(205 * time.Second), Device: "osx"},
+	recent := []music.Play{
+		// Cloudy's own, told as it ended.
+		{Track: song, At: start.Add(205 * time.Second).UnixMilli(), Device: "osx"},
 		// The same song on the phone the next day.
-		{Track: song, At: start.Add(24 * time.Hour), Device: "android"},
-		{Track: other, At: start.Add(-time.Hour), Device: "pc"},
+		{Track: song, At: start.Add(24 * time.Hour).UnixMilli(), Device: "android"},
+		{Track: other, At: start.Add(-time.Hour).UnixMilli(), Device: "pc"},
 		// An episode is not a song.
-		{Track: netease.Track{ID: 9, ProgramID: 3}, At: start, Device: "iphone"},
+		{Track: fixtureTrack(9, music.Track{EpisodeID: "3"}), At: start.UnixMilli(), Device: "iphone"},
 	}
 	added := newPlays([]listenEntry{ours}, recent)
-	if len(added) != 2 || added[0].Dev != "android" || added[0].Secs != 205 || added[1].Track.ID != 8 {
+	if len(added) != 2 || added[0].Dev != "android" || added[0].Secs != 205 || added[1].Track.ID != "8" {
 		t.Fatalf("added %+v", added)
 	}
 	// Asked again, nothing is new.
@@ -83,10 +86,10 @@ func TestListenFillsInOtherDevices(t *testing.T) {
 // singers, where it was played, and the song played most in a day.
 func TestListenWeekReport(t *testing.T) {
 	a := newTestApp()
-	a.profile = &netease.Profile{UserID: 1}
-	ar := func(name string) []netease.Artist { return []netease.Artist{{ID: int64(len(name)), Name: name}} }
-	x := netease.Track{ID: 1, Name: "Crucified", Artists: ar("Army of Lovers"), Album: netease.Album{ID: 11, Name: "Big Battle of Egos"}, Duration: 213000}
-	y := netease.Track{ID: 2, Name: "Cruel Summer", Artists: ar("Taylor Swift"), Album: netease.Album{ID: 12, Name: "Lover"}, Duration: 178000}
+	a.profile = &music.Account{ID: "1"}
+	ar := func(name string) []music.Artist { return []music.Artist{{ID: fixtureID(int64(len(name))), Name: name}} }
+	x := fixtureTrack(1, music.Track{Name: "Crucified", Artists: ar("Army of Lovers"), Album: music.Album{ID: "11", Name: "Big Battle of Egos", Thread: "R_AL_3_" + "11"}, Duration: 213000})
+	y := fixtureTrack(2, music.Track{Name: "Cruel Summer", Artists: ar("Taylor Swift"), Album: music.Album{ID: "12", Name: "Lover", Thread: "R_AL_3_" + "12"}, Duration: 178000})
 	mon := time.Date(2026, 11, 22, 0, 0, 0, 0, beijing) // a Sunday
 	withPlays(a,
 		playAt(x, mon.Add(9*time.Hour), 213, ""),
@@ -100,7 +103,7 @@ func TestListenWeekReport(t *testing.T) {
 	// The Saturday before comes first.
 	a.listen.plays[1].Src, a.listen.plays[2].Src = "daily", "playlist"
 	r := a.report(mon)
-	if r.count != 4 || r.secs != 213+213+100+178 || len(r.songs) != 2 || r.songs[0].Track.ID != 1 || r.songs[0].Plays != 3 {
+	if r.count != 4 || r.secs != 213+213+100+178 || len(r.songs) != 2 || r.songs[0].Track.ID != "1" || r.songs[0].Plays != 3 {
 		t.Fatalf("report %+v", r)
 	}
 	if r.days[0] != 426 || r.days[1] != 278 || r.phone != 2 || r.computer != 2 {
@@ -109,7 +112,7 @@ func TestListenWeekReport(t *testing.T) {
 	if r.artists[0].Name != "Army of Lovers" || r.artists[0].Plays != 3 || r.albums[0].Name != "Big Battle of Egos" {
 		t.Fatalf("artists %+v albums %+v", r.artists, r.albums)
 	}
-	if r.loop.Track.ID != 1 || r.loop.Plays != 2 || !r.loopDay.Equal(mon) {
+	if r.loop.Track.ID != "1" || r.loop.Plays != 2 || !r.loopDay.Equal(mon) {
 		t.Fatalf("loop %+v on %v", r.loop, r.loopDay)
 	}
 	if len(r.sources) != 2 || r.sources[0].Plays != 1 {
@@ -133,7 +136,7 @@ func TestListenWeekReport(t *testing.T) {
 	}
 }
 
-// A song heard in Rhine goes in the ledger, which keeps it on disk by
+// A song heard in Cloudy goes in the ledger, which keeps it on disk by
 // week, per account; one skipped before half a minute does not.
 func TestListenKeepsPlays(t *testing.T) {
 	dir := t.TempDir()
@@ -141,18 +144,15 @@ func TestListenKeepsPlays(t *testing.T) {
 	listenDir = func() (string, error) { return dir, nil }
 	t.Cleanup(func() { listenDir = old })
 	a := newTestApp()
-	a.profile = &netease.Profile{UserID: 42}
-	song := netease.Track{ID: 5, Name: "英雄", Duration: 202000}
+	a.profile = &music.Account{ID: "42"}
+	song := fixtureTrack(5, music.Track{Name: "英雄", Duration: 202000})
 	now := time.Date(2026, 11, 25, 20, 0, 0, 0, beijing)
 	a.listen.src = "search"
-	a.captureWeekProgress(song, 20*time.Second, now)
-	a.commitWeekProgress()
-	a.captureWeekProgress(song, 90*time.Second, now)
-	a.commitWeekProgress()
-	a.captureWeekProgress(song, 202*time.Second, now.Add(time.Hour))
-	a.commitWeekProgress()
-	a.captureWeekProgress(netease.Track{ID: 6, ProgramID: 9, Duration: 600000}, time.Minute, now)
-	a.commitWeekProgress()
+	m := song
+	a.keepListened(m, 20*time.Second, false, false, now)
+	a.keepListened(m, 90*time.Second, false, false, now)
+	a.keepListened(m, 202*time.Second, true, false, now.Add(time.Hour))
+	a.keepListened(fixtureTrack(6, music.Track{Duration: 600000, EpisodeID: "9"}), time.Minute, true, false, now)
 	l := a.ledger()
 	if len(l.plays) != 2 || l.plays[0].Secs != 90 || l.plays[1].Secs != 202 || l.plays[0].Src != "search" {
 		t.Fatalf("plays %+v", l.plays)
@@ -172,8 +172,156 @@ func TestListenKeepsPlays(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	// Another account has its own.
-	a.profile = &netease.Profile{UserID: 43}
+	a.profile = &music.Account{ID: "43"}
 	if l := a.ledger(); l.uid != 43 || len(l.plays) != 0 {
 		t.Fatalf("account 43: %+v", l.plays)
+	}
+}
+
+// Two copies of Cloudy on the same data each wrote the week from what they
+// had read at start, and each write took the other's plays off the disk.
+// What the file holds that the ledger has not now comes into it before the
+// write, and ledger.log tells of it.
+func TestListenKeepsAnotherCopysPlays(t *testing.T) {
+	dir := t.TempDir()
+	old := listenDir
+	listenDir = func() (string, error) { return dir, nil }
+	t.Cleanup(func() { listenDir = old })
+	mon := time.Date(2026, 11, 29, 0, 0, 0, 0, beijing) // a Sunday
+	a := newTestApp()
+	a.profile = &music.Account{ID: "42"}
+	first := playAt(song(1, "one"), mon.Add(time.Hour), 200, "")
+	a.keepPlay(first)
+	week := filepath.Join(dir, "42", weekFile(mon))
+	waitFor := func(want []listenEntry) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			plays, _ := readLedger(42)
+			if reflect.DeepEqual(plays, want) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("on disk %v, want %v", plays, want)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	waitFor([]listenEntry{first})
+	// The other copy, on the same disk, keeps a play of its own.
+	theirs := playAt(song(2, "two"), mon.Add(2*time.Hour), 6*3600, "android")
+	b, _ := json.Marshal([]listenEntry{first, theirs})
+	if err := writeFileAtomic(week, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mine := playAt(song(3, "three"), mon.Add(3*time.Hour), 180, "")
+	a.keepPlay(mine)
+	want := []listenEntry{first, theirs, mine}
+	if !reflect.DeepEqual(a.listen.plays, want) {
+		t.Fatalf("ledger %v, want %v", a.listen.plays, want)
+	}
+	waitFor(want)
+	if r := a.report(mon); r.secs != 200+6*3600+180 {
+		t.Fatalf("week %d s", r.secs)
+	}
+	note, err := os.ReadFile(filepath.Join(dir, "42", "ledger.log"))
+	if err != nil || !strings.Contains(string(note), "load (account was 0)") || !strings.Contains(string(note), "held 1 plays the ledger had not") || !strings.Contains(string(note), "week 11-29: 3 plays") {
+		t.Fatalf("ledger.log %q, %v", note, err)
+	}
+}
+
+// Losing a ledger's metadata used to replace intact weekly plays with the shared recent history.
+func TestListenRepairsMetaAndKeepsWeeks(t *testing.T) {
+	for name, meta := range map[string]string{
+		"missing":     "",
+		"malformed":   "{",
+		"bad type":    `{"since":42,"since":"invalid"}`,
+		"nonpositive": `{"since":-1}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			old := listenDir
+			listenDir = func() (string, error) { return dir, nil }
+			t.Cleanup(func() { listenDir = old })
+			history := tempHistory(t)
+			mon := time.Date(2026, 11, 22, 0, 0, 0, 0, beijing) // a Sunday
+			write := func(path string, value any) []byte {
+				t.Helper()
+				b, err := json.Marshal(value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := writeFileAtomic(path, b, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return b
+			}
+			write(history, []playedSong{{Track: saved(song(99, "shared")), At: mon.Add(time.Hour).UnixMilli()}})
+			account := filepath.Join(dir, "42")
+			currentWeek := filepath.Join(account, weekFile(mon))
+			previousWeek := filepath.Join(account, weekFile(mon.AddDate(0, 0, -7)))
+			x := song(5, "repeat")
+			older := playAt(song(6, "other week"), mon.Add(-time.Hour), 47, "pc")
+			first := playAt(x, mon.Add(time.Hour), 90, "")
+			first.Src = "playlist"
+			second := playAt(x, mon.Add(2*time.Hour), 200, "android")
+			previousBytes := write(previousWeek, []listenEntry{older})
+			currentBytes := write(currentWeek, []listenEntry{first, second})
+			if meta != "" {
+				if err := os.WriteFile(filepath.Join(account, "meta.json"), []byte(meta), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			a := newTestApp()
+			a.recent.loaded = false
+			a.profile = &music.Account{ID: "42"}
+			want := []listenEntry{older, first, second}
+			started := time.Now().UnixMilli()
+			l := a.ledger()
+			if !reflect.DeepEqual(l.plays, want) || l.since < started {
+				t.Fatalf("recovered %v since %d, want %v and a new coverage date", l.plays, l.since, want)
+			}
+			if got, err := os.ReadFile(currentWeek); err != nil || string(got) != string(currentBytes) {
+				t.Fatalf("metadata repair changed intact week: %s, %v", got, err)
+			}
+			if _, since := readLedger(42); since != l.since {
+				t.Fatalf("repaired metadata records %d, want %d", since, l.since)
+			}
+
+			third := playAt(x, mon.Add(3*time.Hour), 64, "")
+			third.Src = "search"
+			a.keepPlay(third)
+			want = append(want, third)
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				plays, _ := readLedger(42)
+				if reflect.DeepEqual(plays, want) {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("week append on disk: %v, want %v", plays, want)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			b := newTestApp()
+			b.profile = a.profile
+			if got := b.ledger(); !reflect.DeepEqual(got.plays, want) || got.since != l.since {
+				t.Fatalf("reopened ledger: %v since %d, want %v since %d", got.plays, got.since, want, l.since)
+			}
+			if got, err := os.ReadFile(previousWeek); err != nil || string(got) != string(previousBytes) {
+				t.Fatalf("append changed a different week: %s, %v", got, err)
+			}
+
+			b.profile = &music.Account{ID: "43"}
+			b.recent.loaded = false
+			if got := b.ledger(); len(got.plays) != 0 {
+				t.Fatalf("new account imported shared history: %v", got.plays)
+			}
+			b.loadHistory()
+			if len(b.recent.played) != 1 || b.recent.played[0].Track.ID != "99" {
+				t.Fatalf("shared history was lost: %v", b.recent.played)
+			}
+		})
 	}
 }

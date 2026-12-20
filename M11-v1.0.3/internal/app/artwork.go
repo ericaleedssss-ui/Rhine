@@ -17,7 +17,6 @@ import (
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 
-	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/scene"
 )
 
@@ -244,7 +243,7 @@ func loadArtWithDisk(disk *artDisk, url string, backdrop, sticker, animate bool)
 			return art, nil
 		}
 	}
-	b, err := netease.FetchLimited(url, limit)
+	b, err := fetchPictureLimited(url, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -262,7 +261,7 @@ func decodeFetchedArt(b []byte, url string, backdrop, sticker, animate bool) (*a
 	if sticker && isWebPSticker(b) {
 		return decodeWebPStickerFrames(b, 1)
 	}
-	if _, n := netease.LocalSize(url); n > 0 {
+	if _, n := pictureSize(url); n > 0 {
 		b = thumbnail(b, n)
 	}
 	source := stripPNGAlphaTransparency(stillCover(b))
@@ -319,7 +318,7 @@ func decodeArt(b []byte) (*ui.Bitmap, image.Image, error) {
 }
 
 func fetchImage(url string) (image.Image, error) {
-	b, err := netease.Fetch(url)
+	b, err := fetchPicture(url)
 	if err != nil {
 		return nil, err
 	}

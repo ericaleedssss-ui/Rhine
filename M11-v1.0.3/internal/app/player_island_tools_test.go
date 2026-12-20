@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The right-side tools stay usable at minimum width without taking the queue's place beside Next.
@@ -17,7 +17,7 @@ func TestIslandRightTools(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.pl.Cue([]netease.Track{{ID: 7, Name: "歌", Duration: 180000}})
+	a.pl.Cue([]music.Track{{ID: 7, Name: "歌", Duration: 180000}})
 	old := onShowMini
 	defer func() { onShowMini = old }()
 	opens := 0
@@ -63,7 +63,7 @@ func TestIslandHoveredCoverOpensNowPlaying(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.motion = motionFull
-	a.pl.Cue([]netease.Track{{ID: 7, Name: "歌", Duration: 180000}})
+	a.pl.Cue([]music.Track{{ID: 7, Name: "歌", Duration: 180000}})
 	tt := ui.NewTester(func(c *ui.Context) { a.pal = paletteFor(c.Theme()); a.playerBar(c) }, 1180, 780)
 	tt.Frame()
 	cover := a.barSpot.cover

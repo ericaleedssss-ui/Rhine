@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/lyrics"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Through the quiet parts of a song, its intro, an interlude or its outro,
@@ -29,18 +29,18 @@ const (
 // quietState caches the shared quiet intervals and keeps the Now Playing
 // card around for its exit animation.
 type quietState struct {
-	track  int64
+	track  music.TrackKey
 	first  *lyrics.Line
 	lines  int
 	length time.Duration
 	loaded bool
 	quiets []lyrics.Quiet
-	cm     *netease.Comment
+	cm     *music.Comment
 }
 
 // quietComment returns the hot comment to show at pos, nil for none, and
 // how long until that changes, 0 for never.
-func (a *app) quietComment(tr *netease.Track, lines []lyrics.Line, loaded bool, pos time.Duration) (*netease.Comment, time.Duration) {
+func (a *app) quietComment(tr *music.Track, lines []lyrics.Line, loaded bool, pos time.Duration) (*music.Comment, time.Duration) {
 	if tr == nil {
 		return nil, 0
 	}
@@ -50,8 +50,8 @@ func (a *app) quietComment(tr *netease.Track, lines []lyrics.Line, loaded bool, 
 		first = &lines[0]
 	}
 	length := tr.Length()
-	if qs.track != tr.ID {
-		*qs = quietState{track: tr.ID}
+	if qs.track != tr.Key() {
+		*qs = quietState{track: tr.Key()}
 	}
 	if qs.first != first || qs.lines != len(lines) || qs.loaded != loaded || qs.length != length {
 		qs.first, qs.lines, qs.loaded, qs.length = first, len(lines), loaded, length
@@ -61,10 +61,10 @@ func (a *app) quietComment(tr *netease.Track, lines []lyrics.Line, loaded bool, 
 			qs.quiets = lyrics.Quiets(lines, length, quietLeast)
 		}
 	}
-	var hot []*netease.Comment
-	if cs := &a.comments; cs.track == tr.ID {
+	var hot []*music.Comment
+	if cs := &a.comments; cs.track == tr.Key() {
 		for i := range cs.hot {
-			if n := utf8.RuneCountInString(strings.TrimSpace(cs.hot[i].Content)); n > 0 && n <= quietRunes {
+			if n := utf8.RuneCountInString(strings.TrimSpace(cs.hot[i].Text)); n > 0 && n <= quietRunes {
 				hot = append(hot, &cs.hot[i])
 			}
 		}
@@ -94,7 +94,7 @@ func (a *app) quietComment(tr *netease.Track, lines []lyrics.Line, loaded bool, 
 	return nil, 0
 }
 
-func (a *app) playbackHotComment(c *ui.Context, tr *netease.Track, lines []lyrics.Line, loaded bool) *netease.Comment {
+func (a *app) playbackHotComment(c *ui.Context, tr *music.Track, lines []lyrics.Line, loaded bool) *music.Comment {
 	pl := a.pl
 	cm, next := a.quietComment(tr, lines, loaded, pl.Position())
 	if pl.Playing() && next > 0 {
@@ -106,7 +106,7 @@ func (a *app) playbackHotComment(c *ui.Context, tr *netease.Track, lines []lyric
 // quietShown returns how far a hot comment has come in on el, the
 // lyrics, from 0 to 1, keeping it to show as it goes, and whether one
 // shows now.
-func (a *app) quietShown(c *ui.Context, el ui.Element, tr *netease.Track, lines []lyrics.Line, loaded bool) (float32, bool) {
+func (a *app) quietShown(c *ui.Context, el ui.Element, tr *music.Track, lines []lyrics.Line, loaded bool) (float32, bool) {
 	cm := a.playbackHotComment(c, tr, lines, loaded)
 	to := float32(0)
 	if cm != nil {
@@ -161,7 +161,7 @@ func (a *app) hotCard(c *ui.Context, dim, size float32, place func(ui.Element)) 
 		Padding(16, 12).Gap(14).Radius(14).FocusRing(false).Label("查看评论")
 	place(card)
 	// Each comment rises in on its own as it takes the last one's place.
-	seen := ui.Local(card, "seen", func() int64 { return 0 })
+	seen := ui.Local(card, "seen", func() string { return "" })
 	if *seen != cm.ID {
 		*seen = cm.ID
 		card.Jump("in", 0)
@@ -176,14 +176,14 @@ func (a *app) hotCard(c *ui.Context, dim, size float32, place func(ui.Element)) 
 			ui.Icon(c, iconComment).Size(14, 14)
 			ui.Text(c, "热评").FontSize(12.5).FontWeight(700).LetterSpacing(0.6)
 		})
-		ui.Text(c, cm.Content).FontSize(size).FontWeight(600).LineHeight(1.5).TextColor(white.Alpha(0.92)).MaxLines(6)
+		ui.Text(c, cm.Text).FontSize(size).FontWeight(600).LineHeight(1.5).TextColor(white.Alpha(0.92)).MaxLines(6)
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			a.avatar(c, cm.User.AvatarURL, 22, white.Alpha(0.1))
-			ui.Text(c, cm.User.Nickname).FontSize(13).TextColor(white.Alpha(0.6)).SingleLine().Shrink(1).MinWidth(0)
-			if cm.LikedCount > 0 {
+			a.avatar(c, cm.AvatarURL, 22, white.Alpha(0.1))
+			ui.Text(c, cm.Author).FontSize(13).TextColor(white.Alpha(0.6)).SingleLine().Shrink(1).MinWidth(0)
+			if cm.Likes > 0 {
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Margin(0, 0, 0, 6).TextColor(white.Alpha(0.45)).Children(func() {
 					ui.Icon(c, iconThumb).Size(13, 13)
-					ui.Text(c, count(cm.LikedCount)).FontSize(12).FontFeatures("tnum")
+					ui.Text(c, count(cm.Likes)).FontSize(12).FontFeatures("tnum")
 				})
 			}
 		})

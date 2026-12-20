@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 const (
@@ -43,7 +43,7 @@ func islandTransportButton(i int) ui.Rect {
 // font's line box. The hover circle and flight geometry stay on the button.
 
 type islandCinemaKey struct {
-	trackID     int64
+	trackID     string
 	cover       *ui.Bitmap
 	dark, clear bool
 }
@@ -54,12 +54,12 @@ type islandCinemaCache struct {
 	busy        bool
 }
 
-func (n *notch) islandPanorama(tr *netease.Track, dark, prepare bool) *ui.Bitmap {
+func (n *notch) islandPanorama(tr *music.Track, dark, prepare bool) *ui.Bitmap {
 	s := &n.island.cinema
 	key := islandCinemaKey{dark: dark, clear: n.islandClearMode()}
 	if tr != nil {
 		key.trackID = tr.ID
-		url := netease.Sized(tr.Album.PicURL, cinemaCoverSize)
+		url := music.SizedImage(tr.Album.ImageURL, cinemaCoverSize)
 		var art *artwork
 		if prepare {
 			art = n.a.art.get(url, false)
@@ -248,7 +248,7 @@ func paintIslandPanorama(p *ui.Painter, r ui.Rect, pano *ui.Bitmap, dark, liveGl
 	}})
 }
 
-func (n *notch) islandFull(c *ui.Context, tr *netease.Track, cover, panorama *ui.Bitmap) {
+func (n *notch) islandFull(c *ui.Context, tr *music.Track, cover, panorama *ui.Bitmap) {
 	a, ink := n.a, n.islandInk()
 	pl := a.pl
 	enabled := n.open && n.sheet == islandNoSheet

@@ -9,7 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Top and side navigation fold independently, and hiding a side entry leaves the top entry available.
@@ -80,11 +80,11 @@ func TestNavigationOpensCloudDrive(t *testing.T) {
 	if _, ok := tt.Find("登录网易云"); !ok {
 		t.Fatal("the logged-out cloud drive did not offer login")
 	}
-	a.profile = &netease.Profile{UserID: 8}
-	a.cloud.drive = &netease.CloudDrive{
-		Songs: []netease.Track{
-			{ID: 9, Name: "Night Radio", Artists: []netease.Artist{{Name: "Rhine"}}, Privilege: &netease.Privilege{Cs: true}},
-			{ID: 10, Name: "Silver Tone", Artists: []netease.Artist{{Name: "Rhine"}}, Privilege: &netease.Privilege{Cs: true}},
+	a.profile = &music.Account{ID: "8"}
+	a.cloud.drive = &music.CloudDrive{
+		Tracks: []music.Track{
+			withRights(fixtureTrack(9, music.Track{Name: "Night Radio", Artists: []music.Artist{{Name: "Rhine"}}}), 0, &fixturePrivilege{Cs: true}),
+			withRights(fixtureTrack(10, music.Track{Name: "Silver Tone", Artists: []music.Artist{{Name: "Rhine"}}}), 0, &fixturePrivilege{Cs: true}),
 		},
 		Used: 42 << 20, Max: 50 << 30,
 	}

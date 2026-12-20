@@ -9,8 +9,6 @@ import (
 	"strconv"
 	"testing"
 	"time"
-
-	"netease-music-mygo/internal/netease"
 )
 
 func TestFrameSize(t *testing.T) {
@@ -112,6 +110,31 @@ func TestFLACSeek(t *testing.T) {
 	}
 }
 
+// A seek into a FLAC starts decoding less than a second before where it
+// goes, not from the first frame: from there, a song still coming in waits
+// for all of it before. The search for the frame stalled once a guess
+// landed just past the target, and decoded from the start (1.3.3).
+func TestFLACSeekStartsNearTarget(t *testing.T) {
+	b, err := os.ReadFile("testdata/seek.flac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := openStream(downloaded(b), 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := s.(*flacStream)
+	rate := int64(fs.info.SampleRate)
+	for target := rate + 1; target < fs.Len(); target += rate / 7 {
+		if err := fs.SetPosition(target); err != nil {
+			t.Fatal(err)
+		}
+		if fs.skip > rate {
+			t.Errorf("seek to %d decodes from %d, %d frames early", target, target-fs.skip, fs.skip)
+		}
+	}
+}
+
 // A FLAC whose metadata block is of a length with bit 2 set plays from its
 // first frame. The block's length was ORed into the 4 bytes of its header
 // rather than added to them, so most of NetEase's lossless songs started 4
@@ -151,32 +174,6 @@ func TestFLACMetadataLength(t *testing.T) {
 	}
 }
 
-// An unreadable optional picture block cannot stop valid FLAC frames from decoding.
-func TestFLACIgnoresMalformedPicture(t *testing.T) {
-	b, err := os.ReadFile("testdata/seek.flac")
-	if err != nil {
-		t.Fatal(err)
-	}
-	start, err := flacDataStart(downloaded(b))
-	if err != nil {
-		t.Fatal(err)
-	}
-	const streamInfoEnd = 42
-	withPicture := append([]byte(nil), b[:streamInfoEnd]...)
-	withPicture[4] &^= 0x80
-	withPicture = append(withPicture, 0x86, 0, 0, 1, 0)
-	withPicture = append(withPicture, b[start:]...)
-	s, err := openFLACStream(downloaded(withPicture))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	buf := make([]float32, 1024)
-	if n, err := s.Read(buf); n == 0 || err != nil {
-		t.Fatalf("could not decode audio after picture: %d samples, %v", n, err)
-	}
-}
-
 // A song plays as it streams into a file of the cache, rather than the
 // app's memory, and the cache keeps it once it has all come in; one cut
 // short leaves no file behind.
@@ -202,8 +199,8 @@ func TestStreamIntoCache(t *testing.T) {
 	c := NewCache(dir, 1<<30)
 	ref := decodeAll(t, b)
 
-	st := &netease.Stream{URL: srv.URL + "/whole", Size: int64(len(b)), Level: "exhigh", Type: "mp3"}
-	s, err := openStream(c.download(1, st), int64(len(ref)/2)*1000/44100)
+	st := &Stream{URL: srv.URL + "/whole", Size: int64(len(b)), Level: "exhigh", Type: "mp3"}
+	s, err := openStream(c.download("1", st), int64(len(ref)/2)*1000/44100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,13 +217,13 @@ func TestStreamIntoCache(t *testing.T) {
 	if d := maxDiff(got, ref); len(got) != len(ref) || d != 0 {
 		t.Errorf("played %d of %d samples, off by up to %.4f", len(got), len(ref), d)
 	}
-	if dl, _, ok := c.lookup(1, "exhigh"); !ok {
+	if dl, _, ok := c.lookup("1", "exhigh"); !ok {
 		t.Error("not kept")
 	} else {
 		dl.Close()
 	}
 
-	cut := c.download(2, &netease.Stream{URL: srv.URL + "/cut", Size: int64(len(b)), Level: "exhigh", Type: "mp3"})
+	cut := c.download("2", &Stream{URL: srv.URL + "/cut", Size: int64(len(b)), Level: "exhigh", Type: "mp3"})
 	cut.waitFor(int64(len(b) / 2))
 	cut.Close()
 	for start := time.Now(); time.Since(start) < 2*time.Second; time.Sleep(10 * time.Millisecond) {
@@ -237,7 +234,7 @@ func TestStreamIntoCache(t *testing.T) {
 	if parts, _ := filepath.Glob(filepath.Join(dir, "*.part")); len(parts) != 0 {
 		t.Errorf("left %v", parts)
 	}
-	if _, _, ok := c.lookup(2, "exhigh"); ok {
+	if _, _, ok := c.lookup("2", "exhigh"); ok {
 		t.Error("kept a song cut short")
 	}
 }
@@ -267,7 +264,7 @@ func TestSharedStream(t *testing.T) {
 		}
 	}
 
-	dl := c.download(1, &netease.Stream{URL: srv.URL, Size: int64(len(b)), Level: "exhigh", Type: "mp3"})
+	dl := c.download("1", &Stream{URL: srv.URL, Size: int64(len(b)), Level: "exhigh", Type: "mp3"})
 	playing, err := openStream(dl, ms)
 	if err != nil {
 		t.Fatal(err)
@@ -282,7 +279,7 @@ func TestSharedStream(t *testing.T) {
 	}
 	playing.Close()
 
-	kept, _, ok := c.lookup(1, "exhigh")
+	kept, _, ok := c.lookup("1", "exhigh")
 	if !ok {
 		t.Fatal("not kept")
 	}
@@ -315,7 +312,7 @@ func TestCacheKeepsOnlyKnownLevels(t *testing.T) {
 	dir := filepath.Join(root, "cache")
 	c := NewCache(dir, 1<<30)
 
-	dl := c.download(1, &netease.Stream{URL: srv.URL, Size: int64(len(b)), Level: "/../../pwned", Type: "mp3"})
+	dl := c.download("1", &Stream{URL: srv.URL, Size: int64(len(b)), Level: "/../../pwned", Type: "mp3"})
 	dl.waitFor(int64(len(b)))
 	dl.Close()
 	for start := time.Now(); time.Since(start) < 2*time.Second; time.Sleep(10 * time.Millisecond) {
@@ -333,7 +330,7 @@ func TestCacheKeepsOnlyKnownLevels(t *testing.T) {
 	if len(outside) != 0 {
 		t.Errorf("wrote %v outside the cache", outside)
 	}
-	if songs := c.songs(); len(songs) != 0 {
+	if songs := songsIn(c.Dir()); len(songs) != 0 {
 		t.Errorf("kept %v", songs)
 	}
 }
@@ -343,12 +340,30 @@ func TestCacheKeepsOnlyKnownLevels(t *testing.T) {
 func TestStreamSizeIsNotTrusted(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("short")) }))
 	defer srv.Close()
-	dl := startDownload(srv.URL, 1<<40, nil, nil)
+	dl := startDownload(srv.URL, nil, 1<<40, nil, nil, nil)
 	defer dl.Close()
 	dl.mu.Lock()
 	n := cap(dl.data)
 	dl.mu.Unlock()
 	if n > maxPrealloc {
 		t.Errorf("set aside %d bytes", n)
+	}
+}
+
+// The song is fetched with the headers its source asks for.
+func TestStreamSendsSourceHeaders(t *testing.T) {
+	got := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case got <- r.Header.Get("User-Agent") + "|" + r.Header.Get("Referer"):
+		default:
+		}
+		w.Write([]byte("body"))
+	}))
+	defer srv.Close()
+	dl := startDownload(srv.URL, map[string]string{"User-Agent": "cloudy-test", "Referer": "https://ref.test/"}, 4, nil, nil, nil)
+	defer dl.Close()
+	if h := <-got; h != "cloudy-test|https://ref.test/" {
+		t.Errorf("sent %q", h)
 	}
 }

@@ -11,7 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/lyrics"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
+	"netease-music-mygo/internal/picture"
 )
 
 // The two windows replace each other, even with the old background option
@@ -28,8 +29,8 @@ func TestMiniModeNativeRoundTrip(t *testing.T) {
 		{At: 22 * time.Second, End: 30 * time.Second, Text: "黄昏停在屋檐与云层相交的地方", Translation: "Dusk pauses where the eaves meet the clouds"},
 		{At: 31 * time.Second, End: 36 * time.Second, Text: "晚风把故事轻声唱给你听"},
 	})
-	a.art.art[netease.Sized(cinemaQACoverURL, 120)] = art
-	a.comments = commentState{track: 9, loaded: true, hot: []netease.Comment{{ID: 1, Content: "黄昏的风从屋檐下吹来。", LikedCount: 318}}}
+	a.art.art[picture.Sized(cinemaQACoverURL, 120)] = art
+	a.comments = commentState{track: neteaseKey(9), loaded: true, hot: []music.Comment{{ID: "1", Text: "黄昏的风从屋檐下吹来。", Likes: 318}}}
 	a.settings = defaultSettings()
 	a.settings.Notch, a.settings.NotchVirtual = true, true
 	a.settings.NotchScale, a.settings.NotchPinOpen = 1, true

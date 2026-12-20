@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 const (
@@ -23,7 +23,7 @@ func (a *app) npPortraitView(w, h float32) bool {
 	return a.more.npPortrait
 }
 
-func (a *app) npPortraitBody(c *ui.Context, tr *netease.Track, art *artwork, accent ui.Color, w, h float32, pointerIn bool, calm float32) {
+func (a *app) npPortraitBody(c *ui.Context, tr *music.Track, art *artwork, accent ui.Color, w, h float32, pointerIn bool, calm float32) {
 	pad := min(42, w*0.07)
 	cover := min(w*0.28, h*0.23, npSideMax(w))
 	a.more.npPaneW = max(1, w-2*pad)
@@ -66,7 +66,7 @@ func (a *app) npPortraitBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 		if tools != lyricToolsNone && calm < 0.5 {
 			p, pg := pane.LayoutBounds(), page.LayoutBounds()
 			if p.H > 0 {
-				a.lyricTools(c, tr.ID, ui.Rect{X: p.X - pg.X, Y: p.Y + p.H - pg.Y + 4, W: p.W}, tools)
+				a.lyricTools(c, tr.Ref(), ui.Rect{X: p.X - pg.X, Y: p.Y + p.H - pg.Y + 4, W: p.W}, tools)
 			} else {
 				c.After(16 * time.Millisecond)
 			}

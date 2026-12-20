@@ -6,11 +6,12 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 func listeningFixture() *app {
@@ -18,18 +19,18 @@ func listeningFixture() *app {
 	a.settings = defaultSettings()
 	a.motion = motionFull
 	a.nowPlaying = true
-	a.pl.Cue([]netease.Track{{ID: 42, Name: "Too Timid", Artists: []netease.Artist{{Name: "Holdan Sutton"}}, Duration: 200000}})
+	a.pl.Cue([]music.Track{fixtureTrack(42, music.Track{Name: "Too Timid", Artists: []music.Artist{{Name: "Holdan Sutton"}}, Duration: 200000})})
 	s := &a.more.listening
-	s.song = 42
+	s.song = "42"
 	s.hovered = -1
 	s.countOK = true
-	s.count = netease.ListeningCount{OnlineUserCnt: 1680, OnlineUserStr: "999+", IntervalSeconds: 60, ShowEntrance: true}
-	var page netease.ListeningPage
+	s.count = listeningCount{OnlineUserCnt: 1680, OnlineUserStr: "999+", IntervalSeconds: 60, ShowEntrance: true}
+	var page listeningPage
 	for i := int64(1); i <= 40; i++ {
-		var u netease.ListeningUser
-		u.User.ID = i
-		u.User.Nickname = "听友"
-		u.Reasons = []netease.ListeningReason{{Reason: "共同关注某位艺人", Highlight: "某位艺人"}}
+		var u listeningUser
+		u.User.ID = strconv.FormatInt(i, 10)
+		u.User.Name = "听友"
+		u.Reasons = []listeningReason{{Reason: "共同关注某位艺人", Highlight: "某位艺人"}}
 		page.Users = append(page.Users, u)
 	}
 	s.appendPage(page)
@@ -134,9 +135,9 @@ func TestListeningPages(t *testing.T) {
 	s := &a.more.listening
 	s.start = time.Unix(100, 0)
 	s.active = true
-	var u netease.ListeningUser
-	u.User.ID = 40
-	s.appendPage(netease.ListeningPage{Users: []netease.ListeningUser{u, u}, NextPage: 2, HasMore: true})
+	var u listeningUser
+	u.User.ID = "40"
+	s.appendPage(listeningPage{Users: []listeningUser{u, u}, NextPage: 2, HasMore: true})
 	if len(s.users) != 40 || s.count.OnlineUserCnt != 1680 || s.start != time.Unix(100, 0) || !s.hasMore {
 		t.Fatal("pagination rebuilt graph or duplicated a user")
 	}
@@ -163,16 +164,16 @@ func TestListeningHoverAndDepth(t *testing.T) {
 	}
 	for i := range a.more.listening.nodes {
 		u := &a.more.listening.nodes[i]
-		u.User.AvatarURL = "test://listening-avatar"
+		u.User.ImageURL = "test://listening-avatar"
 		oi := 0
 		if i >= 10 {
 			oi = 2
 		} else if i >= 4 {
 			oi = 1
 		}
-		seed := float64(uint64(u.User.ID)*2654435761%10000) / 10000
+		seed := float64(uint64(neteaseNum(u.User.ID))*2654435761%10000) / 10000
 		size := [3]float32{76, 62, 50}[oi] * float32(.82+.33*seed)
-		a.art.add(netease.Sized(u.User.AvatarURL, int(size*3)), &artwork{bmp: ui.NewBitmap(pic), used: time.Now(), size: 1})
+		a.art.add(music.SizedImage(u.User.ImageURL, int(size*3)), &artwork{bmp: ui.NewBitmap(pic), used: time.Now(), size: 1})
 	}
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.listeningSync(c, a.pl.Current())
@@ -281,10 +282,10 @@ func TestListeningSongIsolation(t *testing.T) {
 	s.active = true
 	a.npPane = paneListening
 	gen := s.generation
-	a.pl.Cue([]netease.Track{{ID: 99, Name: "Next"}})
+	a.pl.Cue([]music.Track{namedSong(99, "Next")})
 	tt := ui.NewTester(func(c *ui.Context) { a.listeningSync(c, a.pl.Current()) }, 200, 100)
 	tt.Frame()
-	if !cancelled || s.generation <= gen || s.song != 99 || len(s.users) != 0 || s.countOK || s.active || a.npPane == paneListening {
+	if !cancelled || s.generation <= gen || s.song != "99" || len(s.users) != 0 || s.countOK || s.active || a.npPane == paneListening {
 		t.Fatal("song switch retained previous graph")
 	}
 }

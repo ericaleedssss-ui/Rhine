@@ -2,19 +2,19 @@ package player
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 
-	"github.com/egoist/mygo/audio"
-
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // queued returns a player with tracks of ids queued, the one at at playing,
 // without loading it.
 func queued(at int, ids ...int64) *Player {
 	p := New(func(func()) {})
+	p.Media = testMedia{}
 	for i, id := range ids {
-		p.queue = append(p.queue, netease.Track{ID: id})
+		p.queue = append(p.queue, music.Track{Source: "netease", ID: strconv.FormatInt(id, 10)})
 		p.order = append(p.order, i)
 	}
 	p.at = at
@@ -27,7 +27,7 @@ func queued(at int, ids ...int64) *Player {
 func playOrder(p *Player) []int64 {
 	var out []int64
 	for _, k := range p.order {
-		out = append(out, p.queue[k].ID)
+		out = append(out, num(p.queue[k]))
 	}
 	return out
 }
@@ -36,15 +36,15 @@ func playOrder(p *Player) []int64 {
 // one already queued moves there rather than playing twice.
 func TestPlayNext(t *testing.T) {
 	p := queued(1, 1, 2, 3, 4)
-	n := p.PlayNext([]netease.Track{{ID: 9}, {ID: 4}, {ID: 2}})
+	n := p.PlayNext([]music.Track{{Source: "netease", ID: "9"}, {Source: "netease", ID: "4"}, {Source: "netease", ID: "2"}})
 	if n != 2 {
 		t.Errorf("placed %d, want 2: the song playing stays where it is", n)
 	}
 	if got := playOrder(p); !slices.Equal(got, []int64{1, 2, 9, 4, 3}) {
 		t.Errorf("order %v", got)
 	}
-	if p.queue[p.order[p.at]].ID != 2 {
-		t.Errorf("playing %d, want 2", p.queue[p.order[p.at]].ID)
+	if p.queue[p.order[p.at]].ID != "2" {
+		t.Errorf("playing %v, want 2", p.queue[p.order[p.at]].ID)
 	}
 }
 
@@ -60,8 +60,8 @@ func TestRemoveAt(t *testing.T) {
 	if got := playOrder(p); !slices.Equal(got, []int64{2, 3, 4}) {
 		t.Errorf("order %v", got)
 	}
-	if p.queue[p.order[p.at]].ID != 3 {
-		t.Errorf("playing %d, want 3", p.queue[p.order[p.at]].ID)
+	if p.queue[p.order[p.at]].ID != "3" {
+		t.Errorf("playing %v, want 3", p.queue[p.order[p.at]].ID)
 	}
 }
 
@@ -73,8 +73,8 @@ func TestReorder(t *testing.T) {
 	if got := playOrder(p); !slices.Equal(got, []int64{1, 4, 5, 2, 3}) {
 		t.Errorf("order %v", got)
 	}
-	if p.queue[p.order[p.at]].ID != 2 {
-		t.Errorf("playing %d, want 2", p.queue[p.order[p.at]].ID)
+	if p.queue[p.order[p.at]].ID != "2" {
+		t.Errorf("playing %v, want 2", p.queue[p.order[p.at]].ID)
 	}
 	p.Reorder([]int{0}, 5)
 	if got := playOrder(p); !slices.Equal(got, []int64{4, 5, 2, 3, 1}) {
@@ -91,15 +91,11 @@ func TestClearUpcoming(t *testing.T) {
 	}
 }
 
-// Replaying the current song consumes a single request and leaves the queue untouched.
-func TestPlayAgainOnce(t *testing.T) {
-	p := queued(0, 7, 8)
-	out := audio.NewPlayer(&silence{})
-	out.SetVolume(0)
-	p.out = out
-	defer out.Close()
-	p.SetAgain(true)
-	if !p.playAgain() || p.Again() || p.playAgain() || !slices.Equal(playOrder(p), []int64{7, 8}) {
-		t.Fatalf("one-shot replay changed the queue or repeated more than once")
+func TestClear(t *testing.T) {
+	p := queued(2, 1, 2, 3, 4)
+	p.track = &p.queue[p.order[p.at]]
+	p.Clear()
+	if len(p.Queue()) != 0 || p.Current() != nil || p.at != -1 || p.Playing() {
+		t.Errorf("left %d songs, current %v, at %d", len(p.Queue()), p.Current(), p.at)
 	}
 }

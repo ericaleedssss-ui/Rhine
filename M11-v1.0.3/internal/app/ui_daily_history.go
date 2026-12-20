@@ -5,11 +5,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 type dailyHistoryState struct {
-	days     netease.HistoryDays
+	days     music.HistoryDays
 	loaded   bool
 	busy     bool
 	err      error
@@ -18,7 +18,7 @@ type dailyHistoryState struct {
 }
 
 type dailyHistoryDate struct {
-	songs []netease.Track
+	songs []music.Track
 	busy  bool
 	err   error
 }
@@ -31,7 +31,20 @@ func (a *app) loadDailyHistory() {
 	gen := a.accountScope.Current()
 	h.busy, h.err = true, nil
 	go func() {
-		days, err := netease.HistoryRecommendDates()
+		var days music.HistoryDays
+		d := accountExtensions().Discover
+		var err error
+		if d == nil {
+			err = music.ErrUnsupported
+		} else {
+			ctx, cancel := sourceContext()
+			defer cancel()
+			var got *music.HistoryDays
+			got, err = d.HistoryDates(ctx)
+			if got != nil {
+				days = *got
+			}
+		}
 		a.post(func() {
 			if gen != a.accountScope.Current() {
 				return
@@ -57,7 +70,17 @@ func (a *app) selectDailyHistoryDate(date string) {
 	h.byDate[date] = d
 	gen := a.accountScope.Current()
 	go func() {
-		songs, err := netease.HistoryRecommendSongs(date)
+		var songs []music.Track
+		disc := accountExtensions().Discover
+		var err error
+		if disc == nil {
+			err = music.ErrUnsupported
+		} else {
+			ctx, cancel := sourceContext()
+			defer cancel()
+			songs, err = disc.HistoryDaily(ctx, date)
+			music.FromSource(accountSource, songs)
+		}
 		a.post(func() {
 			if gen == a.accountScope.Current() {
 				d.songs, d.err, d.busy = songs, err, false
@@ -72,7 +95,7 @@ func (a *app) dailyHistoryPage(c *ui.Context) {
 		return
 	}
 	h, p := &a.dailyHistory, a.pal
-	var songs []netease.Track
+	var songs []music.Track
 	d := h.byDate[h.selected]
 	if d != nil {
 		songs = d.songs
@@ -118,9 +141,9 @@ func (a *app) dailyHistoryPage(c *ui.Context) {
 				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, fmt.Sprintf("%d 首", len(songs))).FontSize(13).TextColor(p.muted)
 					if pillButton(c.Key("play"), iconPlay, "播放全部", p.accent, p.onAccent).Clicked() {
-						playable := make([]netease.Track, 0, len(songs))
+						playable := make([]music.Track, 0, len(songs))
 						for _, song := range songs {
-							if song.Playable() {
+							if !song.Unavailable {
 								playable = append(playable, song)
 							}
 						}

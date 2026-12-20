@@ -7,16 +7,16 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The account menu opens the week report, and its tabs change the active view.
 func TestCloudy1311WeekNavigation(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.profile = &netease.Profile{UserID: 42, Nickname: "听歌的人"}
+	a.profile = &music.Account{ID: "42", Name: "听歌的人"}
 	now := weekStartOf(time.Now())
-	track := netease.Track{ID: 19, Name: "Crucified", Duration: 200000}
+	track := fixtureTrack(19, music.Track{Name: "Crucified", Duration: 200000})
 	withPlays(a, playAt(track, now.Add(-time.Hour), 200, ""), playAt(track, now.Add(time.Minute), 200, ""))
 	tt := ui.NewTester(a.view, 1180, 880)
 	tt.Frame()

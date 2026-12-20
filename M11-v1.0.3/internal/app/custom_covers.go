@@ -13,30 +13,37 @@ import (
 	"github.com/egoist/mygo"
 
 	"netease-music-mygo/internal/local"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
-func (a *app) playlistCoverKey(id int64) string {
-	var userID int64
-	if a.profile != nil {
-		userID = a.profile.UserID
+func (a *app) playlistCoverKey(id string) string {
+	userID := "0"
+	if a.profile != nil && a.profile.ID != "" {
+		userID = a.profile.ID
 	}
-	return fmt.Sprintf("playlist:%d:%d", userID, id)
+	return fmt.Sprintf("playlist:%s:%s", userID, id)
 }
 
-func (a *app) playlistCover(pl *netease.Playlist) string {
+func (a *app) playlistCover(pl *music.Playlist) string {
 	if url := a.customCover(a.playlistCoverKey(pl.ID)); url != "" {
 		return url
 	}
-	return pl.Cover()
+	return pl.ImageURL
+}
+
+func (a *app) playlistImage(ref music.Ref, cover string) string {
+	if url := a.customCover(a.playlistCoverKey(ref.ID)); url != "" {
+		return url
+	}
+	return cover
 }
 
 func songCoverKey(path string) string {
 	return "file:" + local.PathKey(path)
 }
 
-func (a *app) trackCover(tr *netease.Track) string {
-	return a.localCover(tr.LocalPath, tr.Album.PicURL)
+func (a *app) trackCover(tr *music.Track) string {
+	return a.localCover(tr.LocalPath, tr.Album.ImageURL)
 }
 
 func (a *app) localCover(path, original string) string {

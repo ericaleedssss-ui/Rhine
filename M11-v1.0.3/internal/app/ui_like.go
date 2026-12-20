@@ -7,42 +7,51 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/accountscope"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // likes are the songs and episodes the listener likes, which hearts show
 // filled.
 
-// These like or unlike a song or an episode with NetEase, and ask which
-// episodes the listener likes; tests replace them.
+// These like or unlike a song or an episode (by its episode's Ref) with its
+// source, and ask which episodes the listener likes; tests replace them.
 var (
-	likeSong      = netease.Like
-	likeProgram   = netease.LikeProgram
-	programsLiked = netease.ProgramsLiked
+	likeSong      = likeSourceSong
+	likeProgram   = likeSourceEpisode
+	programsLiked = accountEpisodesLiked
 )
 
-// loadLiked loads the listener's liked songs.
-func (a *app) loadLiked(uid int64) {
-	gen := a.accountScope.Current()
-	go func() {
-		ids, err := netease.LikedIDs(uid)
-		a.post(func() {
-			if err != nil || gen != a.accountScope.Current() || a.profile == nil || a.profile.UserID != uid {
-				return
-			}
-			a.liked = make(map[int64]bool, len(ids))
-			for _, id := range ids {
-				a.liked[id] = true
-			}
-			a.heartsGone(a.liked, time.Now())
-		})
-	}()
+func likeSourceSong(ref music.Ref, on bool) error    { return sourceLike(ref, false, on) }
+func likeSourceEpisode(ref music.Ref, on bool) error { return sourceLike(ref, true, on) }
+
+// accountEpisodesLiked says which of the episodes refs the listener likes,
+// at the account's source, whose they are.
+func accountEpisodesLiked(refs []music.Ref) (map[music.Ref]bool, error) {
+	pods := accountExtensions().Podcasts
+	if pods == nil {
+		return nil, music.ErrUnsupported
+	}
+	ask := make([]string, len(refs))
+	for i, ref := range refs {
+		ask[i] = ref.ID
+	}
+	ctx, cancel := sourceContext()
+	defer cancel()
+	liked, err := pods.Liked(ctx, ask)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[music.Ref]bool, len(liked))
+	for id, on := range liked {
+		out[music.Ref{Source: accountSource, ID: id}] = on
+	}
+	return out, nil
 }
 
 // toggleLike likes a song or an episode, or unlikes it, at once in the app
 // and then with NetEase, which may refuse: the heart goes back then. Signed
 // out, it asks the listener to sign in.
-func (a *app) toggleLike(tr *netease.Track) {
+func (a *app) toggleLike(tr *music.Track) {
 	if heartless(tr) {
 		return
 	}
@@ -51,43 +60,17 @@ func (a *app) toggleLike(tr *netease.Track) {
 		a.openLogin()
 		return
 	}
-	if tr.ProgramID != 0 {
-		a.toggleProgramLike(tr.ProgramID)
+	if tr.IsEpisode() {
+		a.toggleProgramLike(tr.EpisodeRef())
 		return
 	}
 	if a.liked == nil {
-		a.liked = map[int64]bool{}
+		a.liked = map[music.Ref]bool{}
 	}
-	id, like := tr.ID, !a.liked[tr.ID]
-	// Rhine: a song has one write in flight, and a failed write rolls the heart back.
-	if a.likePending[id] {
-		return
-	}
-	if a.likePending == nil {
-		a.likePending = map[int64]bool{}
-	}
-	a.likePending[id] = true
-	gen := a.accountScope.Current()
-	a.setLiked(id, like)
-	go func() {
-		err := likeSong(id, like)
-		a.post(func() {
-			a.likeAnswered(gen, id, like, err)
-		})
-	}()
+	a.editLike(tr)
 }
 
-// A downloaded track with a NetEase ID shares the original song's heart.
-func heartless(tr *netease.Track) bool { return tr.ProgramID == 0 && tr.ID <= 0 }
-
-func (a *app) toggleProgramLike(id int64) {
-	if a.programLikePending[id] {
-		return
-	}
-	if a.programLikePending == nil {
-		a.programLikePending = map[int64]bool{}
-	}
-	a.programLikePending[id] = true
+func (a *app) toggleProgramLike(id music.Ref) {
 	like := !a.likedPrograms[id]
 	gen := a.accountScope.Current()
 	a.setProgramLiked(id, like)
@@ -99,19 +82,30 @@ func (a *app) toggleProgramLike(id int64) {
 	}()
 }
 
-// isLiked reports whether the listener likes tr, a song or an episode.
-func (a *app) isLiked(tr *netease.Track) bool {
-	if tr.ProgramID != 0 {
-		return a.likedPrograms[tr.ProgramID]
+// heartless reports whether tr has no heart: a file NetEase knows no song
+// of, one put in a folder by hand, or a song of another source than the
+// account's, whose likes the app does not keep. A song downloaded, or a
+// file found on NetEase, is NetEase's song still, and can be liked, as in
+// NetEase's own apps (1.3.9 gave no heart to any file).
+func heartless(tr *music.Track) bool {
+	return tr.Source != accountSource || !installedSource(tr.Source)
+}
+
+func (a *app) isLiked(tr *music.Track) bool {
+	if heartless(tr) {
+		return false
 	}
-	return a.liked[tr.ID]
+	if tr.IsEpisode() {
+		return a.likedPrograms[tr.EpisodeRef()]
+	}
+	return a.liked[tr.Ref()]
 }
 
 // likeCurrent likes the song or episode playing, or unlikes it, from the
 // keyboard (⌘D), which shows no heart: a toast says which it did.
 func (a *app) likeCurrent() {
 	tr := a.pl.Current()
-	if tr == nil || heartless(tr) || (tr.ProgramID == 0 && a.likePending[tr.ID]) || a.programLikePending[tr.ProgramID] {
+	if tr == nil || heartless(tr) {
 		return
 	}
 	a.toggleLike(tr)
@@ -119,18 +113,18 @@ func (a *app) likeCurrent() {
 	case a.profile == nil:
 		return // asked to sign in
 	case !a.isLiked(tr):
-		a.toast = "已取消喜欢"
-	case tr.ProgramID != 0:
-		a.toast = "已喜欢这期节目"
+		a.say("like", "已取消喜欢")
+	case tr.IsEpisode():
+		a.say("like", "已喜欢这期节目")
 	default:
-		a.toast = "已添加到我喜欢的音乐"
+		a.say("like", "已添加到我喜欢的音乐")
 	}
 }
 
-func (a *app) setLiked(id int64, like bool) {
+func (a *app) setLiked(id music.Ref, like bool) {
 	if like {
 		if a.liked == nil {
-			a.liked = map[int64]bool{}
+			a.liked = map[music.Ref]bool{}
 		}
 		a.liked[id] = true
 	} else {
@@ -140,9 +134,9 @@ func (a *app) setLiked(id int64, like bool) {
 
 // setProgramLiked says the listener likes an episode, or doesn't, over
 // what NetEase may still answer of it.
-func (a *app) setProgramLiked(id int64, like bool) {
+func (a *app) setProgramLiked(id music.Ref, like bool) {
 	if a.likedPrograms == nil {
-		a.likedPrograms = map[int64]bool{}
+		a.likedPrograms = map[music.Ref]bool{}
 	}
 	a.likedPrograms[id] = like
 	delete(a.askedPrograms, id)
@@ -151,11 +145,11 @@ func (a *app) setProgramLiked(id int64, like bool) {
 // askProgramLikes asks NetEase whether the listener likes the episodes
 // ids, those not asked about yet: NetEase lists no episodes they like.
 // An episode it doesn't answer of shows not liked, and isn't asked again.
-func (a *app) askProgramLikes(ids []int64) {
+func (a *app) askProgramLikes(ids []music.Ref) {
 	if a.profile == nil {
 		return
 	}
-	var ask []int64
+	var ask []music.Ref
 	for _, id := range ids {
 		if _, known := a.likedPrograms[id]; !known && !a.askedPrograms[id] {
 			ask = append(ask, id)
@@ -165,12 +159,12 @@ func (a *app) askProgramLikes(ids []int64) {
 		return
 	}
 	if a.askedPrograms == nil {
-		a.askedPrograms = map[int64]bool{}
+		a.askedPrograms = map[music.Ref]bool{}
 	}
 	for _, id := range ask {
 		a.askedPrograms[id] = true
 	}
-	uid := a.profile.UserID
+	uid := a.uid()
 	gen := a.accountScope.Current()
 	go func() {
 		liked, _ := programsLiked(ask)
@@ -184,8 +178,8 @@ func (a *app) askProgramLikes(ids []int64) {
 
 // programLikesAnswered takes NetEase's answer of whether uid likes the
 // episodes asked about.
-func (a *app) programLikesAnswered(uid int64, asked []int64, liked map[int64]bool) {
-	if a.profile == nil || a.profile.UserID != uid {
+func (a *app) programLikesAnswered(uid int64, asked []music.Ref, liked map[music.Ref]bool) {
+	if a.profile == nil || a.uid() != uid {
 		return
 	}
 	for _, id := range asked {
@@ -199,17 +193,22 @@ func (a *app) programLikesAnswered(uid int64, asked []int64, liked map[int64]boo
 // likeButton is a heart that likes tr: filled in red once liked. Liking
 // pops it in on a spring while a ring swells around it and confetti flies
 // out; unliking lets it give a little.
-func (a *app) likeButton(c *ui.Context, tr *netease.Track, size float32, color ui.Color, accent ...ui.Color) ui.Element {
+func (a *app) likeButton(c *ui.Context, tr *music.Track, size float32, color ui.Color, accent ...ui.Color) ui.Element {
+	return a.heartButton(c, tr, size, color, a.pal.accent, iconHeart, iconHeartFill, accent...)
+}
+
+func (a *app) heartButton(c *ui.Context, tr *music.Track, size float32, color, likedColor ui.Color, outline, filled *ui.SVG, accent ...ui.Color) ui.Element {
+	// A file NetEase knows nothing of has no heart there.
 	if heartless(tr) {
 		return ui.Box(c).Size(size+16, size+16)
 	}
-	if tr.ProgramID != 0 {
-		a.askProgramLikes([]int64{tr.ProgramID})
+	if tr.IsEpisode() {
+		a.askProgramLikes([]music.Ref{tr.EpisodeRef()})
 	}
 	liked := a.isLiked(tr)
-	icon, label := iconHeart, "喜欢"
+	icon, label := outline, "喜欢"
 	if liked {
-		icon, color, label = iconHeartFill, a.pal.accent, "取消喜欢"
+		icon, color, label = filled, likedColor, "取消喜欢"
 	}
 	// The burst goes on a wrapper, which the heart's pop does not scale.
 	wrap := ui.Box(c).Center()
@@ -230,9 +229,9 @@ func (a *app) likeButton(c *ui.Context, tr *netease.Track, size float32, color u
 		a.toggleLike(tr)
 	}
 	if !burst.IsZero() {
-		start, accent := *burst, a.pal.accent
+		start, burstAccent := *burst, likedColor
 		wrap.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			if drawBurst(p, r, size, p.Now().Sub(start), accent) {
+			if drawBurst(p, r, size, p.Now().Sub(start), burstAccent) {
 				p.AnimationFrame()
 			}
 		})
@@ -291,88 +290,54 @@ func drawBurst(p *ui.Painter, r ui.Rect, size float32, elapsed time.Duration, ac
 }
 
 // likeAnswered applies a reply only to the login that requested it.
-func (a *app) likeAnswered(gen accountscope.Token, id int64, like bool, err error) {
+func (a *app) likeAnswered(gen accountscope.Token, id music.Ref, like bool, err error) {
 	if gen != a.accountScope.Current() || a.profile == nil {
 		return
 	}
-	delete(a.likePending, id)
-	if err != nil {
-		a.setLiked(id, !like)
-		a.toast = likeFailed(err, "操作失败，请稍后再试")
+	e := a.likeEdits[id]
+	if e == nil {
+		if err != nil {
+			a.setLiked(id, !like)
+			a.toast = likeFailed(err, "操作失败，请稍后再试")
+		}
 		return
 	}
-	a.heartMade(id, like, time.Now())
-	a.redCountChanged(id)
-	// The liked songs' playlist changed: load it anew when shown.
-	for _, pl := range a.mine {
-		if pl.SpecialType == 5 {
-			delete(a.playlists, pl.ID)
-			if a.route.page == pagePlaylist && a.route.id == pl.ID {
-				a.loadPlaylist(pl.ID, false)
-			}
-		}
+	e.busy = false
+	if err == nil {
+		e.confirmed = like
+		a.heartMade(id, like, time.Now())
+		a.redCountChanged(id)
+	} else if e.desired == like {
+		e.desired = e.confirmed
+		a.applyLike(e, e.confirmed)
+		a.say("like", likeFailed(err, "操作失败，已恢复原状态，请稍后重试"))
+	}
+	if err != nil {
+		a.likeNext = time.Now().Add(2 * time.Second)
+	}
+	a.sendLike(id, e)
+	if len(a.likeEdits) == 0 && a.route.page == pagePlaylist && a.playlists[a.route.ref] == nil {
+		a.loadPlaylist(a.route.ref, false)
 	}
 }
 
-// programLikeAnswered applies a reply only to the login that requested it.
 // likeFailed is what a heart NetEase refused says: its reason when it gives
 // one, as the liked songs being full (#234), which "try again later" would
 // only mislead about; otherwise fallback.
 func likeFailed(err error, fallback string) string {
-	if r := netease.Reason(err); r != "" {
+	if r := refusal(err); r != "" {
 		return "操作失败：" + r
 	}
 	return fallback
 }
 
-func (a *app) programLikeAnswered(gen accountscope.Token, id int64, like bool, err error) {
+// programLikeAnswered applies a reply only to the login that requested it.
+func (a *app) programLikeAnswered(gen accountscope.Token, id music.Ref, like bool, err error) {
 	if gen != a.accountScope.Current() || a.profile == nil {
 		return
 	}
-	delete(a.programLikePending, id)
 	if err != nil {
 		a.setProgramLiked(id, !like)
 		a.toast = "操作失败，请稍后再试"
 	}
-}
-
-func (a *app) heartButton(c *ui.Context, tr *netease.Track, size float32, color, likedColor ui.Color, outline, filled *ui.SVG, accent ...ui.Color) ui.Element {
-	if heartless(tr) {
-		return ui.Box(c).Size(size+16, size+16)
-	}
-	if tr.ProgramID != 0 {
-		a.askProgramLikes([]int64{tr.ProgramID})
-	}
-	liked := a.isLiked(tr)
-	icon, label := outline, "喜欢"
-	if liked {
-		icon, color, label = filled, likedColor, "取消喜欢"
-	}
-	// The burst goes on a wrapper, which the heart's pop does not scale.
-	wrap := ui.Box(c).Center()
-	var b ui.Element
-	wrap.Children(func() { b = iconButton(c, icon, size, color, label, accent...) })
-	scale := b.AnimateTo("pop", 1, ui.Animation{Spring: ui.SpringOptions{Duration: 550 * time.Millisecond, Bounce: 0.55}})
-	b.Scale(scale, scale)
-	burst := ui.Local(wrap, "burst", func() time.Time { return time.Time{} })
-	if b.Clicked() {
-		switch {
-		case a.profile == nil:
-		case liked:
-			b.Jump("pop", 0.8)
-		default:
-			b.Jump("pop", 0.2)
-			*burst = c.Now()
-		}
-		a.toggleLike(tr)
-	}
-	if !burst.IsZero() {
-		start, accent := *burst, likedColor
-		wrap.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			if drawBurst(p, r, size, p.Now().Sub(start), accent) {
-				p.AnimationFrame()
-			}
-		})
-	}
-	return wrap
 }

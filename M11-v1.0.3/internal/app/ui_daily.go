@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/player"
 )
 
@@ -17,7 +17,7 @@ import (
 func (a *app) dailyArt(c *ui.Context, now time.Time, size float32) {
 	var art *artwork
 	if len(a.daily) > 0 {
-		art = a.art.get(netease.Sized(a.daily[0].Album.PicURL, 600), true)
+		art = a.art.get(sizedImage(a.daily[0].Album.ImageURL, 600), true)
 	}
 	radius := size * 0.07
 	box := ui.Box(c).Size(size, size).Radius(radius).Background(ui.Hex("#3a3a40")).
@@ -52,7 +52,7 @@ func (a *app) dailyCard(c *ui.Context, now time.Time) {
 	w, _ := c.Size()
 	inner := w - 2*pagePad
 	still := c.Preferences().ReduceMotion
-	art := a.art.get(netease.Sized(songs[0].Album.PicURL, 600), true)
+	art := a.art.get(sizedImage(songs[0].Album.ImageURL, 600), true)
 	card := ui.ButtonBase(c.Key("daily")).Height(dailyHeight).Radius(dailyRadius).FocusRing(false).Label("每日推荐").TextColor(white)
 	hovered := card.Hovered()
 	ours, playing := a.dailyPlaying()
@@ -126,7 +126,7 @@ func (a *app) dailyCard(c *ui.Context, now time.Time) {
 				})
 			})
 			if showPicks {
-				a.dailyPicks(c, songs, ours)
+				a.dailyPicks(c, songs, ours, playing)
 			}
 			if showStack {
 				a.dailyStack(c, songs, hovered && !still, out)
@@ -168,6 +168,51 @@ func (a *app) dailyPlaying() (ours, playing bool) {
 		return false, false
 	}
 	return true, a.pl.Playing()
+}
+
+// queueIs reports whether songs are what the player plays from.
+func (a *app) queueIs(songs []music.Track) bool {
+	q, cur := a.pl.Queue(), a.pl.Current()
+	return cur != nil && len(q) == len(songs) && len(q) > 0 && q[0].Key() == songs[0].Key() && q[len(q)-1].Key() == songs[len(q)-1].Key()
+}
+
+// pickMark is what a song's row on the daily and style cards shows before
+// its name, in a box size across: its number, or a play button under the
+// pointer; on the song that plays, a round button lit up, its bars moving
+// with the music as it plays, which turn to pause under the pointer, or to
+// play when paused. The row's click is the button's.
+func (a *app) pickMark(c *ui.Context, num string, numColor ui.Color, size float32, hovered, current, playing bool) {
+	box := ui.Box(c).Size(size, size).Shrink(0).Center().Radius(999)
+	on := box.AnimateTo("on", b2f(current), ui.Snappy)
+	if on > 0.005 {
+		lit := float32(0.2)
+		if hovered {
+			lit = 0.3
+		}
+		box.Background(white.Alpha(lit * on))
+		box.AnimatePose(ui.Pose{Scale: 0.7 + 0.3*on}, ui.Snappy)
+	}
+	icon := size * 0.42
+	box.Children(func() {
+		switch {
+		case current && playing && !hovered:
+			ui.Box(c).Size(size*0.48, size*0.42).Draw(func(p *ui.Painter, r ui.Rect) {
+				lv, live := a.pl.Levels()
+				a.dailyBars.step(p.Now(), lv, live)
+				drawBars(p, r, &a.dailyBars, 3, white, 2)
+				if live || a.dailyBars.group(0, player.Bands) > 0.01 {
+					p.AnimationFrameRate(dailyRate)
+				}
+			})
+		case current && playing:
+			ui.Icon(c, iconPause).Size(icon, icon)
+		case current || hovered:
+			// A play icon sits a little right of its middle, as it looks.
+			ui.Icon(c, iconPlay).Size(icon, icon).Margin(0, 0, 0, 1)
+		default:
+			ui.Text(c, num).FontSize(12).FontWeight(700).FontFeatures("tnum").TextColor(numColor)
+		}
+	})
 }
 
 // dailyColors returns the card's colors for the day's first cover: a deep
@@ -268,7 +313,7 @@ func (s *spinState) step(now time.Time, to float64) bool {
 }
 
 // dailyArtists names the first few singers of songs, and how many songs.
-func dailyArtists(songs []netease.Track) string {
+func dailyArtists(songs []music.Track) string {
 	var names []string
 	seen := map[string]bool{}
 	for i := range songs {
@@ -293,7 +338,7 @@ func dailyArtists(songs []netease.Track) string {
 
 // dailyPlayButton plays the day's songs; while they play it says so, its
 // bars dancing, and pauses them; paused, it goes on.
-func (a *app) dailyPlayButton(c *ui.Context, songs []netease.Track, ours, playing bool) {
+func (a *app) dailyPlayButton(c *ui.Context, songs []music.Track, ours, playing bool) {
 	ink := ui.Hex("#1d1d1f")
 	b := ui.ButtonBase(c).Height(38).PaddingX(20).Gap(8).Radius(999).AlignItems(ui.Center).TextColor(ink).
 		Shadow(0, 6, 16, -6, ui.RGBA(0, 0, 0, 0.35))
@@ -350,19 +395,22 @@ func (a *app) dailyPlayButton(c *ui.Context, songs []netease.Track, ours, playin
 
 // dailyPicks lists the day's first songs, numbered, the one playing with
 // its bars; each plays the day's songs from it.
-func (a *app) dailyPicks(c *ui.Context, songs []netease.Track, ours bool) {
+func (a *app) dailyPicks(c *ui.Context, songs []music.Track, ours, playing bool) {
 	cur := a.pl.Current()
 	ui.Column(c.Key("picks")).Width(236).Shrink(0).Gap(2).Children(func() {
 		for i := range min(3, len(songs)) {
 			tr := &songs[i]
-			row := ui.ButtonBase(c.Key(tr.ID)).Row().Gap(12).Padding(7, 12).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
-			a.songContext(row, tr, 0)
+			row := ui.ButtonBase(c.Key(tr.Key())).Row().Gap(12).Padding(7, 12).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
+			a.songContext(row, tr, music.Ref{})
 			bg := white.Alpha(0)
 			if row.Hovered() {
 				bg = white.Alpha(0.1)
 			}
-			row.Background(row.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond}))
-			current := ours && cur != nil && cur.ID == tr.ID
+			row.Background(row.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond}))
+			current := ours && cur != nil && cur.Ref() == tr.Ref()
+			if current && playing {
+				row.Label("暂停 " + tr.Name)
+			}
 			row.Children(func() {
 				ui.Box(c).Width(18).Center().Children(func() {
 					if current {
@@ -385,7 +433,7 @@ func (a *app) dailyPicks(c *ui.Context, songs []netease.Track, ours bool) {
 
 // dailyStack is the day's first cover, as a sleeve with its record out as
 // far as out, the two covers after it behind; fanned, they spread.
-func (a *app) dailyStack(c *ui.Context, songs []netease.Track, fanned bool, out float32) {
+func (a *app) dailyStack(c *ui.Context, songs []music.Track, fanned bool, out float32) {
 	spring := ui.Animation{Spring: ui.SpringOptions{Duration: 600 * time.Millisecond, Bounce: 0.3}}
 	ui.Box(c.Key("stack")).Size(stackWidth, sleeveSize).Shrink(0).Children(func() {
 		// The covers behind, the farthest first.
@@ -398,7 +446,7 @@ func (a *app) dailyStack(c *ui.Context, songs []netease.Track, fanned bool, out 
 			cov := ui.Box(c.Key(i)).Absolute().Left(sleeveLeft-30*float32(i)).Top((sleeveSize-size)/2).Size(size, size).Radius(14).
 				Opacity(1-0.12*float32(i)).Shadow(0, 10, 22, -6, ui.RGBA(0, 0, 0, 0.45))
 			cov.AnimatePose(pose, spring)
-			cov.Children(func() { a.coverFill(c, songs[i].Album.PicURL, 240, 14) })
+			cov.Children(func() { a.coverFill(c, songs[i].Album.ImageURL, 240, 14) })
 		}
 		// The record, behind its sleeve.
 		mid := float32(sleeveLeft + sleeveSize/2)
@@ -409,14 +457,14 @@ func (a *app) dailyStack(c *ui.Context, songs []netease.Track, fanned bool, out 
 				if spin.step(p.Now(), spin.to) {
 					p.AnimationFrame()
 				}
-				drawRecord(p, r, bitmap(a.art.get(netease.Sized(songs[0].Album.PicURL, 240), false)), float32(spin.angle))
+				drawRecord(p, r, bitmap(a.art.get(sizedImage(songs[0].Album.ImageURL, 240), false)), float32(spin.angle))
 			})
 		// The sleeve.
 		sleeve := ui.Box(c.Key("sleeve")).Absolute().Left(sleeveLeft).Top(0).Size(sleeveSize, sleeveSize).Radius(14).
 			Shadow(0, 16, 30, -8, ui.RGBA(0, 0, 0, 0.5))
 		sleeve.AnimatePose(ui.Pose{Rotate: -2 * b2f(fanned), Y: -3 * b2f(fanned)}, spring)
 		sleeve.Children(func() {
-			a.coverFill(c, songs[0].Album.PicURL, 400, 14)
+			a.coverFill(c, songs[0].Album.ImageURL, 400, 14)
 			// Light on its gloss, and its edge.
 			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(14).PassThrough().Border(1, white.Alpha(0.14)).
 				LinearGradient(ui.LinearGradient{Angle: 145, Stops: []ui.GradientStop{

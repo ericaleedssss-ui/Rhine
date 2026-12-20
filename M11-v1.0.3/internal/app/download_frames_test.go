@@ -13,7 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/download"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // With NM_FRAMES set, saves the downloads page in both appearances and at
@@ -57,15 +57,15 @@ func TestDownloadFrames(t *testing.T) {
 			a.art.add(coverPath, &artwork{bmp: ui.NewBitmap(cover), tint: ui.RGB(80, 140, 160), used: time.Now(), size: 1})
 			a.art.add(coverPath+"#backdrop", &artwork{bmp: ui.NewBitmap(cover), backdrop: ui.NewBitmap(cover), tint: ui.RGB(80, 140, 160), used: time.Now(), size: 1})
 			a.downloads = []download.Item{
-				{Track: netease.Track{ID: 1, Name: "晴天", Artists: []netease.Artist{{Name: "测试歌手"}}, Album: netease.Album{Name: "叶惠美", PicURL: coverPath}, Duration: 269000}, Path: filepath.Join("C:", "Music", "晴天.mp3"), Size: 8_400_000, At: time.Now()},
-				{Track: netease.Track{ID: 2, Name: "夜曲", Artists: []netease.Artist{{Name: "测试歌手"}}, Album: netease.Album{Name: "十一月的萧邦"}, Duration: 226000}, Path: filepath.Join("C:", "Music", "夜曲.flac"), Size: 24_600_000, At: time.Now().Add(-time.Hour)},
-				{Track: netease.Track{ID: 3, Name: "江南", Artists: []netease.Artist{{Name: "另一个歌手"}}, Duration: 258000}, Path: filepath.Join("C:", "Music", "江南.mp3"), Size: 7_900_000, At: time.Now().Add(-2 * time.Hour)},
+				{Track: music.Track{ID: 1, Name: "晴天", Artists: []music.Artist{{Name: "测试歌手"}}, Album: music.Album{Name: "叶惠美", ImageURL: coverPath}, Duration: 269000}, Path: filepath.Join("C:", "Music", "晴天.mp3"), Size: 8_400_000, At: time.Now()},
+				{Track: music.Track{ID: 2, Name: "夜曲", Artists: []music.Artist{{Name: "测试歌手"}}, Album: music.Album{Name: "十一月的萧邦"}, Duration: 226000}, Path: filepath.Join("C:", "Music", "夜曲.flac"), Size: 24_600_000, At: time.Now().Add(-time.Hour)},
+				{Track: music.Track{ID: 3, Name: "江南", Artists: []music.Artist{{Name: "另一个歌手"}}, Duration: 258000}, Path: filepath.Join("C:", "Music", "江南.mp3"), Size: 7_900_000, At: time.Now().Add(-2 * time.Hour)},
 			}
 			a.downloadJob = &downloadJob{
-				track: netease.Track{ID: 4, Name: "起风了", Artists: []netease.Artist{{Name: "第三位歌手"}}, Album: netease.Album{PicURL: coverPath}},
+				track: music.Track{ID: 4, Name: "起风了", Artists: []music.Artist{{Name: "第三位歌手"}}, Album: music.Album{ImageURL: coverPath}},
 				got:   3_100_000, total: 8_900_000,
 			}
-			a.downloadQueue = []netease.Track{{ID: 5, Name: "演员"}, {ID: 6, Name: "好久不见"}}
+			a.downloadQueue = []music.Track{{ID: 5, Name: "演员"}, {ID: 6, Name: "好久不见"}}
 			a.open(route{page: pageDownloads})
 			tt := ui.NewTester(a.view, width, 780)
 			tt.SetDark(dark)

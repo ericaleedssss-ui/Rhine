@@ -1,28 +1,52 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // These load a page of a thread's comments, and like a comment or unlike
-// it, with NetEase; tests replace them.
+// it, with the Threads of the thread's source; tests replace them.
 var (
-	threadComments = netease.ThreadComments
-	likeComment    = netease.LikeComment
+	threadComments = func(source, thread string, offset, limit int) (page *music.CommentPage, err error) {
+		err = sourceThreads(source, func(ctx context.Context, th music.Threads) (err error) {
+			page, err = th.Comments(ctx, thread, offset, limit)
+			if err == nil && page == nil {
+				err = music.ErrUnavailable
+			}
+			return err
+		})
+		return page, err
+	}
+	likeComment = func(source, thread, id string, like bool) error {
+		return sourceThreads(source, func(ctx context.Context, th music.Threads) error { return th.Like(ctx, thread, id, like) })
+	}
 )
 
-// commentState is the comments of the song or episode Now Playing shows:
-// the hot ones, and the latest, loaded a page at a time as they scroll.
+// sourceThreads gives f the Threads of source, and a while.
+func sourceThreads(source string, f func(context.Context, music.Threads) error) error {
+	th := sourceExtensions(music.Ref{Source: source}).Threads
+	if th == nil {
+		return music.ErrUnsupported
+	}
+	ctx, cancel := sourceContext()
+	defer cancel()
+	return f(ctx, th)
+}
+
+// commentState is the comments of a thread, the song's or episode's Now
+// Playing shows: the hot ones, and the latest, loaded a page at a time as they scroll.
 type commentState struct {
-	track     int64
-	thread    string // whose comments they are, as NetEase names it
-	hot       []netease.Comment
-	latest    []netease.Comment
+	track     music.TrackKey
+	source    string
+	thread    string // whose comments they are, as their source names it
+	hot       []music.Comment
+	latest    []music.Comment
 	total     int
 	more      bool
 	loaded    bool
@@ -48,13 +72,13 @@ func (a *app) openNpComments() {
 // commentsFor makes the comments those of tr, loading their first page
 // once it changed: Now Playing does it as it shows, for the count on the
 // pane's tab.
-func (a *app) commentsFor(tr *netease.Track) *commentState {
+func (a *app) commentsFor(tr *music.Track) *commentState {
 	cs := &a.comments
 	if browse := a.more.scoreComments; browse != nil && tr == &browse.song {
 		cs = &browse.comments
 	}
-	if cs.track != tr.ID {
-		*cs = commentState{track: tr.ID, thread: tr.Thread()}
+	if cs.track != tr.Key() {
+		*cs = commentState{track: tr.Key(), source: tr.Source, thread: tr.Thread}
 		a.loadComments(cs)
 	}
 	return cs
@@ -62,13 +86,13 @@ func (a *app) commentsFor(tr *netease.Track) *commentState {
 
 // loadComments loads the next page of comments.
 func (a *app) loadComments(cs *commentState) {
-	if cs.loading {
+	if cs.loading || !installedSource(cs.source) {
 		return
 	}
-	thread, offset := cs.thread, len(cs.latest)
+	source, thread, offset := cs.source, cs.thread, len(cs.latest)
 	cs.loading, cs.err = true, ""
 	go func() {
-		page, err := threadComments(thread, offset, commentPage)
+		page, err := threadComments(source, thread, offset, commentPage)
 		a.post(func() {
 			if cs.thread != thread {
 				return
@@ -83,16 +107,16 @@ func (a *app) loadComments(cs *commentState) {
 				cs.hot = page.Hot
 			}
 			// New comments shift the pages: those already shown come again.
-			seen := make(map[int64]bool, len(cs.latest))
+			seen := make(map[string]bool, len(cs.latest))
 			for _, cm := range cs.latest {
 				seen[cm.ID] = true
 			}
-			for _, cm := range page.Latest {
+			for _, cm := range page.Comments {
 				if !seen[cm.ID] {
 					cs.latest = append(cs.latest, cm)
 				}
 			}
-			cs.total, cs.more = page.Total, page.More && len(page.Latest) > 0
+			cs.total, cs.more = page.Total, page.More && len(page.Comments) > 0
 		})
 	}()
 }
@@ -179,14 +203,25 @@ func count(n int) string {
 
 type commentKey struct {
 	hot bool
-	id  int64
+	id  string
 }
 
 // commentsPane lists the comments of tr: the hot ones, then the latest,
 // which load on as they scroll into view.
-func (a *app) commentsPane(c *ui.Context, tr *netease.Track) {
+func (a *app) commentsPane(c *ui.Context, tr *music.Track) {
 	cs := a.commentsFor(tr)
 	d := a.commentDraftFor(tr)
+	if cs.source != "" && sourceExtensions(music.Ref{Source: cs.source}).Threads == nil {
+		msg := "还没有可用音源，装一个插件才能查看评论"
+		if !installedSource(cs.source) {
+			msg = music.MissingSongSource(cs.source)
+		}
+		ui.Column(c).Grow(1).Center().Gap(14).Children(func() {
+			ui.Text(c, msg).FontSize(13).TextColor(a.commentInk().Alpha(0.7))
+			a.addSourceButton(c)
+		})
+		return
+	}
 	a.commentComposer(c, tr)
 	if len(cs.hot) == 0 && len(cs.latest) == 0 {
 		if cs.loading || !cs.loaded && cs.err == "" {
@@ -286,10 +321,10 @@ func commentHeading(c *ui.Context, title string) {
 
 // commentRow is a comment: who wrote it, what, and what it replies to,
 // when, from where, and how many liked it, with a thumb to like it too.
-func (a *app) commentRow(c *ui.Context, cm *netease.Comment, now time.Time, cs *commentState, d *commentDraft) {
+func (a *app) commentRow(c *ui.Context, cm *music.Comment, now time.Time, cs *commentState, d *commentDraft) {
 	ui.Row(c).Padding(12).Gap(12).Radius(14).AlignItems(ui.Start).Children(func() {
-		a.avatar(c, cm.User.AvatarURL, 34, a.commentInk().Alpha(0.1))
-		content := cm.Content
+		a.avatar(c, cm.AvatarURL, 34, a.commentInk().Alpha(0.1))
+		content := cm.Text
 		words := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Selectable().SelectionColor(a.pal.accent.Alpha(0.32))
 		words.ContextMenu(func(m *ui.Menu) {
 			m.EditItems()
@@ -300,23 +335,26 @@ func (a *app) commentRow(c *ui.Context, cm *netease.Comment, now time.Time, cs *
 		})
 		words.Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, cm.User.Nickname).FontSize(13).FontWeight(600).TextColor(a.commentInk().Alpha(0.6)).SingleLine().Shrink(1).MinWidth(0)
+				ui.Text(c, cm.Author).FontSize(13).FontWeight(600).TextColor(a.commentInk().Alpha(0.6)).SingleLine().Shrink(1).MinWidth(0)
 				ui.Spacer(c)
 				a.commentDelete(c, cm, cs, d)
 				a.commentLike(c.Key("like"), cm, cs)
 			})
-			ui.Text(c, cm.Content).FontSize(15).LineHeight(1.55).TextColor(a.commentInk().Alpha(0.92))
-			if len(cm.BeReplied) > 0 {
-				r := cm.BeReplied[0]
+			ui.Text(c, cm.Text).FontSize(15).LineHeight(1.55).TextColor(a.commentInk().Alpha(0.92))
+			if len(cm.Replied) > 0 {
+				r := cm.Replied[0]
+				if r.Text == "" {
+					r.Text = "该评论已删除"
+				}
 				ui.Box(c).Padding(8, 12).Radius(14).Background(a.commentInk().Alpha(0.07)).Children(func() {
 					ui.RichText(c,
-						ui.Span{Text: "@" + r.User.Nickname + "：", Color: a.commentInk().Alpha(0.75), Weight: 600},
-						ui.Span{Text: r.Content, Color: a.commentInk().Alpha(0.6)},
+						ui.Span{Text: "@" + r.Author + "：", Color: a.commentInk().Alpha(0.75), Weight: 600},
+						ui.Span{Text: r.Text, Color: a.commentInk().Alpha(0.6)},
 					).FontSize(13).LineHeight(1.5).MaxLines(3)
 				})
 			}
 			meta := commentTime(time.UnixMilli(cm.Time), now)
-			if loc := cm.IPLocation.Location; loc != "" {
+			if loc := cm.Location; loc != "" {
 				meta += " · " + loc
 			}
 			ui.Text(c, meta).FontSize(11.5).TextColor(a.commentInk().Alpha(0.38))
@@ -326,7 +364,7 @@ func (a *app) commentRow(c *ui.Context, cm *netease.Comment, now time.Time, cs *
 
 // commentLike is a comment's thumb, with how many liked it, which likes it
 // or unlikes it: in red once liked.
-func (a *app) commentLike(c *ui.Context, cm *netease.Comment, cs *commentState) {
+func (a *app) commentLike(c *ui.Context, cm *music.Comment, cs *commentState) {
 	label, fg := "赞", a.commentInk().Alpha(0.42)
 	if cm.Liked {
 		label, fg = "取消赞", a.pal.accent
@@ -342,8 +380,8 @@ func (a *app) commentLike(c *ui.Context, cm *netease.Comment, cs *commentState) 
 			icon = iconThumbFill
 		}
 		ui.Icon(c, icon).Size(13, 13)
-		if cm.LikedCount > 0 {
-			ui.Text(c, count(cm.LikedCount)).FontSize(12).FontFeatures("tnum")
+		if cm.Likes > 0 {
+			ui.Text(c, count(cm.Likes)).FontSize(12).FontFeatures("tnum")
 		}
 	})
 	if b.Clicked() {
@@ -352,20 +390,20 @@ func (a *app) commentLike(c *ui.Context, cm *netease.Comment, cs *commentState) 
 }
 
 // toggleCommentLike likes a comment, or unlikes it, at once in the app and
-// then with NetEase, which may refuse: it goes back then. Signed out, it
-// asks the listener to sign in.
-func (a *app) toggleCommentLike(cs *commentState, id int64) {
+// then with its source, which may refuse: it goes back then. Signed out,
+// it asks the listener to sign in.
+func (a *app) toggleCommentLike(cs *commentState, id string) {
 	if a.profile == nil {
 		a.openLogin()
 		return
 	}
-	thread, like := cs.thread, true
+	source, thread, like := cs.source, cs.thread, true
 	if cm := cs.find(id); cm != nil {
 		like = !cm.Liked
 	}
 	cs.setLiked(id, like)
 	go func() {
-		err := likeComment(thread, id, like)
+		err := likeComment(source, thread, id, like)
 		a.post(func() {
 			if err != nil && cs.thread == thread {
 				cs.setLiked(id, !like)
@@ -376,8 +414,8 @@ func (a *app) toggleCommentLike(cs *commentState, id int64) {
 }
 
 // find returns the comment id, hot or latest, or nil.
-func (cs *commentState) find(id int64) *netease.Comment {
-	for _, list := range [][]netease.Comment{cs.hot, cs.latest} {
+func (cs *commentState) find(id string) *music.Comment {
+	for _, list := range [][]music.Comment{cs.hot, cs.latest} {
 		for i := range list {
 			if list[i].ID == id {
 				return &list[i]
@@ -389,15 +427,15 @@ func (cs *commentState) find(id int64) *netease.Comment {
 
 // setLiked marks the comment id liked, or not, counting the listener in or
 // out, both where it is hot and where it is latest.
-func (cs *commentState) setLiked(id int64, like bool) {
-	for _, list := range [][]netease.Comment{cs.hot, cs.latest} {
+func (cs *commentState) setLiked(id string, like bool) {
+	for _, list := range [][]music.Comment{cs.hot, cs.latest} {
 		for i := range list {
 			if cm := &list[i]; cm.ID == id && cm.Liked != like {
 				cm.Liked = like
 				if like {
-					cm.LikedCount++
+					cm.Likes++
 				} else {
-					cm.LikedCount = max(cm.LikedCount-1, 0)
+					cm.Likes = max(cm.Likes-1, 0)
 				}
 			}
 		}
@@ -406,7 +444,7 @@ func (cs *commentState) setLiked(id int64, like bool) {
 
 // avatar shows a listener's picture, round, over empty while it loads.
 func (a *app) avatar(c *ui.Context, url string, size float32, empty ui.Color) {
-	bmp := bitmap(a.art.get(netease.Sized(url, int(size*3)), false))
+	bmp := bitmap(a.art.get(sizedImage(url, int(size*3)), false))
 	box := ui.Box(c).Size(size, size).Radius(size / 2).Shrink(0)
 	in := artIn(box, bmp)
 	if in < 1 {

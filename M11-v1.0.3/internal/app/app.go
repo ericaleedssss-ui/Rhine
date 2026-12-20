@@ -12,12 +12,26 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/accountscope"
+	"netease-music-mygo/internal/diag"
 	"netease-music-mygo/internal/discord"
 	"netease-music-mygo/internal/download"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/lyrics"
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/player"
 	"netease-music-mygo/internal/playintent"
+	"netease-music-mygo/internal/plugin"
+	"netease-music-mygo/internal/store"
+	"netease-music-mygo/internal/wordlyrics"
 )
+
+var (
+	isolatedProfile = os.Getenv("RHINE_ISOLATED_PROFILE") != "" || os.Getenv("CLOUDY_ISOLATED_PROFILE") != ""
+	appVersion      = func() string { return mygo.App.Version() }
+	moreWordsOn     atomic.Bool
+	findMoreWords   = wordlyrics.Find
+)
+
+const personalRefreshGap = 5 * time.Second
 
 type pageKind int
 
@@ -46,11 +60,11 @@ const (
 
 type route struct {
 	page pageKind
-	// id is the entity the page shows, or the track in an exact link result.
-	id int64
+	// ref is the playlist, artist, album, user or podcast the page shows.
+	ref music.Ref
 	// query and kind are what a search page searched for.
 	query string
-	kind  netease.SearchType
+	kind  music.SearchKind
 }
 
 type pageVisit struct {
@@ -62,7 +76,9 @@ type pageVisit struct {
 // app is the state both windows show. Everything in it is read and changed
 // on the main thread: by the views, and by goroutines through post.
 type app struct {
-	scrobbleStart   netease.ScrobblePlay
+	plugins         pluginManager
+	pluginUI        pluginView
+	scrobbleStart   music.ScrobblePlay
 	scrobbleReceipt *scrobbleReceipt
 	scrobbleDone    <-chan struct{}
 
@@ -83,8 +99,8 @@ type app struct {
 	presence           *discord.Client
 	presenceID         string
 	settingsDrawn      bool
-	hearts             []madeHeart
-	orderEdits         map[int64]*orderEdit
+	hearts             []store.Heart
+	orderEdits         map[music.Ref]*orderEdit
 	orderRevision      uint64
 	automation         *automationServer
 	songRecognition    recognitionView
@@ -97,7 +113,7 @@ type app struct {
 	npFull             bool
 	fullHintAt         time.Time
 	queueAdding        bool
-	redCounts          map[int64]*redCountState
+	redCounts          map[music.Ref]*redCountState
 	searchOutsideFocus ui.Handle
 	searchHadFocus     bool
 	win                *mygo.Window
@@ -140,56 +156,66 @@ type app struct {
 	homeMemo         homeMemoState
 	homeRank         homeRankState
 	homeSections     homeSectionState
+	radar            radarState
 	style            styleState
-	profile          *netease.Profile
+	profile          *music.Account
 	accountScope     accountscope.Scope
-	mine, saved      []netease.Playlist // the listener's playlists: made, and saved
-	savingPl         map[int64]bool     // the playlists whose saving or its end is on its way
-	recPlaylists     []netease.Playlist // the day's playlists picked for the listener
-	myAlbums         []netease.AlbumProfile
+	privAsked        map[music.Ref]time.Time
+	privKnown        map[music.Ref]playbackHint
+	mine, saved      []music.Playlist   // the listener's playlists: made, and saved
+	savingPl         map[music.Ref]bool // the playlists whose saving or its end is on its way
+	recPlaylists     []music.Playlist   // the day's playlists picked for the listener
+	myAlbums         []music.Album
 	myAlbumsErr      string
 	myAlbumsBusy     bool
 	login            loginState
 	loginRestoring   bool
-	accountOpen      bool           // the dropdown of the account row shows
-	naming           nameDialog     // the name of a playlist asked for
-	deleting         deleteDialog   // whether to delete a playlist, asked
-	liked            map[int64]bool // the songs the listener likes
-	toast            string         // a message to show once
+	accountOpen      bool                  // the dropdown of the account row shows
+	naming           nameDialog            // the name of a playlist asked for
+	deleting         deleteDialog          // whether to delete a playlist, asked
+	signingOut       bool                  // whether to sign out, asked
+	liked            map[music.Ref]bool    // the songs the listener likes
+	likeEdits        map[music.Ref]*likeEdit
+	likeNext         time.Time
+	likeRevision     int
+	likeBatches      int
+	playlistAt       map[music.Ref]time.Time
+	playlistPlay     *playlistPlay
+	toast            string // a message to show once
 	musicLinks       linkDetection
 	toastAs          string   // a replacement key for a pending message
 	picked           pickedUp // the song a login picked up, waiting to play
 
 	// The episodes the listener likes, and doesn't, as far as NetEase has
 	// answered, and those asked about: see ui_like.go.
-	likedPrograms, askedPrograms    map[int64]bool
-	likePending, programLikePending map[int64]bool
+	likedPrograms, askedPrograms    map[music.Ref]bool
+	likePending, programLikePending map[music.Ref]bool
 
 	dailyHistory      dailyHistoryState
 	volumeSave        *time.Timer
 	viewMemory        viewMemoryState
-	daily             []netease.Track
+	daily             []music.Track
 	dailySpin         spinState // the record on the daily card
 	dailyBars         barState  // the bars on its play button
-	featured          []netease.Playlist
+	featured          []music.Playlist
 	playlistFilter    int
 	playlistPill      ui.Rect
 	filteredPlaylists [len(playlistFilters)]*playlistBrowseData
 	playlistSquare    playlistSquareState
-	charts            []netease.Playlist
+	charts            []music.Playlist
 	homeErr           string
 	homeLoading       bool
 	homeAt            time.Time // when what the home page shows was asked for
 
-	playlists map[int64]*netease.Playlist
-	loadingPl map[int64]bool
+	playlists map[music.Ref]*music.Playlist
+	loadingPl map[music.Ref]bool
 
-	plErr                         map[int64]string
-	artists                       map[int64]*artistData
+	plErr                         map[music.Ref]string
+	artists                       map[music.Ref]*artistData
 	artistTab                     int // what an artist's page lists: artistHot, artistLatest, artistAlbums or artistEvents
-	albums                        map[int64]*albumData
-	users                         map[int64]*userData
-	podcasts                      map[int64]*podcastData
+	albums                        map[music.Ref]*albumData
+	users                         map[music.Ref]*userData
+	podcasts                      map[music.Ref]*podcastData
 	podcastTab                    *podcastTab // the podcasts tab's lists
 	listScroll                    ui.ScrollState
 	listBox                       ui.Rect
@@ -234,12 +260,12 @@ type app struct {
 	npPaneTop         float32 // how far the cover beside the pane starts below its top
 	timedLyrics       timedLyricsState
 	queueList         ui.ListState
-	queueAt           int             // the row of the queue pane last scrolled to, -1 while it is hidden
-	loginKnown        *bool           // whether the app starts at login, once asked
-	sideDragging      bool            // the sidebar's edge is being dragged
-	shownTracks       []netease.Track // the songs the page lists now, for choosing among them
-	recent            recentState     // the songs played on this computer
-	outputList        outputList      // the audio outputs, as last listed
+	queueAt           int           // the row of the queue pane last scrolled to, -1 while it is hidden
+	loginKnown        *bool         // whether the app starts at login, once asked
+	sideDragging      bool          // the sidebar's edge is being dragged
+	shownTracks       []music.Track // the songs the page lists now, for choosing among them
+	recent            recentState   // the songs played on this computer
+	outputList        outputList    // the audio outputs, as last listed
 	comments          commentState
 	tabCount          rollState // the count on the comments' tab, as it rolls
 
@@ -350,7 +376,8 @@ type app struct {
 	settingsDirty        *float64    // slider value waiting to be saved
 	accentDraft          accentPick  // the color well open, and the color it shows
 	update               updateState // the update pane, and the update it found
-	cacheUsed            int64       // the bytes the song cache takes, -1 until measured
+	whatsNew             struct{ open, plugin bool }
+	cacheUsed            int64 // the bytes the song cache takes, -1 until measured
 	otherUsed            int64
 	openWith             bool
 	headerEdit           bool
@@ -360,7 +387,7 @@ type app struct {
 
 	queueRechecked time.Time
 	greyIntent     uint64
-	vip            []netease.Membership
+	vip            []music.MemberPlan
 	vipKnown       bool
 	updates        bool            // the update plugin is used (useUpdater)
 	fontList       []uiFont        // the fonts on offer here (fontChoices)
@@ -372,7 +399,7 @@ type app struct {
 	localFiles        atomic.Pointer[localIndex]
 	downloadsLoaded   bool
 	downloadsErr      string
-	downloadQueue     []netease.Track
+	downloadQueue     []music.Track
 	downloadConfirm   downloadConfirm
 	dlLayout          downloadLayoutView
 	downloadJob       *downloadJob
@@ -461,13 +488,13 @@ func Run() error {
 	}
 	importDir, downloadDir := legacyImportArgs(os.Args[1:])
 	a := &app{
-		playlists:   map[int64]*netease.Playlist{},
-		loadingPl:   map[int64]bool{},
-		plErr:       map[int64]string{},
-		artists:     map[int64]*artistData{},
-		albums:      map[int64]*albumData{},
-		users:       map[int64]*userData{},
-		podcasts:    map[int64]*podcastData{},
+		playlists:   map[music.Ref]*music.Playlist{},
+		loadingPl:   map[music.Ref]bool{},
+		plErr:       map[music.Ref]string{},
+		artists:     map[music.Ref]*artistData{},
+		albums:      map[music.Ref]*albumData{},
+		users:       map[music.Ref]*userData{},
+		podcasts:    map[music.Ref]*podcastData{},
 		podcastTab:  &podcastTab{},
 		searches:    map[route]*searchData{},
 		timedLyrics: timedLyricsState{at: -1},
@@ -482,9 +509,21 @@ func Run() error {
 		return nil
 	}
 	startCrashLog()
-	mygo.App.OnSecondInstance(func([]string, string) { a.showMain() })
+	mygo.App.OnSecondInstance(func(args []string, _ string) {
+		a.showMain()
+		for _, arg := range args {
+			a.pluginLink(arg)
+		}
+	})
+	mygo.App.OnOpenURL(a.pluginLink)
 	mygo.App.OnOpenFile(a.openWithAudio)
 	mygo.App.SetLanguages(appLanguage)
+	ready := make(chan struct{})
+	diag.Start(mygo.App.Version())
+	go func() {
+		migrateRecords()
+		close(ready)
+	}()
 	mygo.App.WhenReady(func() {
 		if importDir != "" {
 			if path, err := settingsPath(); err != nil {
@@ -498,7 +537,6 @@ func Run() error {
 		if canRegisterOpenWith {
 			a.openWith = openWithRegistered()
 		}
-		netease.StartDiagLog(mygo.App.Version())
 		ui.SetIgnoreReduceMotion(a.settings.IgnoreSystemMotion)
 		a.refreshGlassOpacity()
 		a.useUpdater()
@@ -514,24 +552,27 @@ func Run() error {
 		a.measureOtherCache(false)
 		a.pl = player.New(a.post)
 		a.loadLocalLibrary()
+		a.pl.Media = sources
+		a.pl.ForPlayback = plugin.ForPlayback
+		a.pl.PluginCover = pluginCover
 		a.pl.LocalFile = a.localFileFor
 		a.useOwnLyrics()
-		a.pl.SetMoreWords(a.settings.MoreWords)
+		a.useMoreWords()
 		a.pl.PodcastSpeed = a.settings.PodcastSpeed
 		a.pl.SetEffects(a.currentEffects(), false)
-		a.pl.Quality = func() string { return a.settings.Quality }
-		a.pl.SetMediaCoverSize(a.settings.MediaCover)
+		a.pl.Quality = a.qualityFor
+		a.useMediaCover(false)
 		a.pl.Normalize = func() bool { return a.settings.Normalize }
 		a.pl.Crossfade = a.togetherCrossfade
 		a.pl.Smart = a.togetherSmart
 		a.pl.BuildUp = func() bool { return a.settings.BuildUp }
 		a.useAutomix()
 		a.pl.Cache = newSongCache(a.settings.CacheFolder, a.settings.CacheMB)
-		a.pl.ListeningProgress = func(t netease.Track, session int, position, elapsed time.Duration, at time.Time) {
+		a.pl.ListeningProgress = func(t music.Track, session int, position, elapsed time.Duration, at time.Time) {
 			a.recordHomeProgress(t, session, position, elapsed, at)
 			a.captureWeekProgress(t, elapsed, at)
 		}
-		a.pl.Listened = func(t netease.Track, played time.Duration, ended bool) {
+		a.pl.Listened = func(t music.Track, played time.Duration, ended bool) {
 			a.listened(t, played, ended)
 			a.commitWeekProgress()
 			a.finishHomeListen(t, ended)
@@ -543,10 +584,6 @@ func Run() error {
 		a.pl.SongStopped = func() {
 			a.sleepMinutes = 0
 			a.toast = "定时结束，本首播完后已暂停"
-		}
-		a.pl.TrackArtwork = a.trackCover
-		a.pl.SkippedFormat = func(message string) {
-			a.toast = message + "，已跳过"
 		}
 		a.pl.Changed = func() {
 			a.syncPresence()
@@ -606,7 +643,7 @@ func Run() error {
 		}
 		a.setMenu()
 		a.installWindowMotion()
-		a.boot()
+		a.startPlugins()
 		a.applyGlobalKeys()
 		a.startAutomation()
 		a.initNotch()
@@ -749,6 +786,7 @@ func Run() error {
 	// Windows leaves an icon in the notification area after its app until
 	// the pointer passes over it.
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		a.plugins.close()
 		a.closeTrayPopup()
 		if a.notch != nil {
 			a.notch.closeIslandOutputs()
@@ -778,5 +816,59 @@ func Run() error {
 	})
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnActivate(func(bool) { a.showMain() })
+	// Finish selecting the record paths before starting the event loop.
+	<-ready
 	return mygo.App.Run()
+}
+
+func looksUnplayable(t *music.Track) bool {
+	return t != nil && t.Unavailable
+}
+
+func historyKey(t *music.Track) string {
+	if t == nil {
+		return ""
+	}
+	if k := t.Key().Key(); k != "" {
+		return k
+	}
+	return t.LocalPath
+}
+
+func (a *app) useMediaCover(again bool) {
+	n := a.settings.MediaCover
+	switch {
+	case n == 0:
+		n = 600
+	case n < 0:
+		n = 0
+	}
+	if int(player.CoverSize.Load()) == n {
+		return
+	}
+	player.CoverSize.Store(int32(n))
+	if again && a.pl != nil {
+		a.pl.RefreshCover()
+	}
+}
+
+func (a *app) useMoreWords() {
+	moreWordsOn.Store(a.settings.MoreWords)
+	player.MoreWords = func(played music.Track) []lyrics.Line {
+		if !moreWordsOn.Load() {
+			return nil
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		var artists []string
+		for _, ar := range played.Artists {
+			artists = append(artists, ar.Name)
+		}
+		song := wordlyrics.Song{Name: played.Name, Artists: artists, Length: time.Duration(played.Duration) * time.Millisecond}
+		if played.Source == music.NetEase {
+			song.ID = neteaseNum(played.ID)
+		}
+		lines, _ := findMoreWords(ctx, song)
+		return lines
+	}
 }

@@ -16,7 +16,8 @@ import (
 
 	"netease-music-mygo/internal/download"
 	"netease-music-mygo/internal/local"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
+	"netease-music-mygo/internal/store/legacy"
 )
 
 func legacyImportArgs(args []string) (source, downloads string) {
@@ -334,24 +335,21 @@ func legacyHistory(raw string) ([]playedSong, error) {
 		return nil, err
 	}
 	songs := make([]playedSong, 0, min(len(entries), historyLimit))
-	seen := map[int64]bool{}
+	seen := map[string]bool{}
 	for _, e := range entries {
-		id, _ := strconv.ParseInt(e.ID, 10, 64)
-		if e.Kind != "song" || e.Provider != "netease" || id <= 0 || seen[id] {
+		if e.Kind != "song" || e.Provider != "netease" || e.ID == "" || seen[e.ID] {
 			continue
 		}
-		seen[id] = true
-		album, _ := strconv.ParseInt(e.AlbumID, 10, 64)
-		track := netease.Track{ID: id, Name: e.Title, Duration: e.Duration,
-			Album: netease.Album{ID: album, Name: e.Album, PicURL: e.Cover}}
+		seen[e.ID] = true
+		track := music.Track{ID: e.ID, Source: music.NetEase, Name: e.Title, Duration: e.Duration,
+			Album: music.Album{ID: e.AlbumID, Name: e.Album, ImageURL: e.Cover}}
 		for _, a := range e.Artists {
-			id, _ := strconv.ParseInt(a.ID, 10, 64)
-			track.Artists = append(track.Artists, netease.Artist{ID: id, Name: a.Name})
+			track.Artists = append(track.Artists, music.Artist{ID: a.ID, Name: a.Name})
 		}
 		if len(track.Artists) == 0 && e.Artist != "" {
-			track.Artists = []netease.Artist{{Name: e.Artist}}
+			track.Artists = []music.Artist{{Name: e.Artist}}
 		}
-		songs = append(songs, playedSong{Track: track})
+		songs = append(songs, playedSong{Track: legacy.Saved{Track: track}})
 		if len(songs) == historyLimit {
 			break
 		}

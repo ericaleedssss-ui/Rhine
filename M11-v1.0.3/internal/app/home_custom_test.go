@@ -10,7 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The home page's sections keep the order chosen, unknown ids dropped and
@@ -54,15 +54,14 @@ func TestHomeSectionsSettings(t *testing.T) {
 // hidden.
 func TestHomePageOrdersSections(t *testing.T) {
 	a := newTestApp()
-	a.settings = defaultSettings()
-	a.profile = &netease.Profile{UserID: 1}
-	a.featured = []netease.Playlist{{ID: 50, Name: "精选一"}}
+	accentHome(a)
+	a.featured = []music.Playlist{{ID: "50", Name: "精选一"}}
 	a.settings.HomeOrder = []string{"playlists", "charts", "daily", "radar"}
 	a.settings.HomeHidden = []string{"daily"}
 	tt := ui.NewTester(a.view, 1280, 1600)
 	tt.Advance(time.Second)
 	tt.Frame()
-	charts, ok1 := tt.Find("全部榜单")
+	charts, ok1 := tt.Find("官方榜单")
 	lists, ok2 := tt.Find("推荐歌单")
 	if !ok1 || !ok2 {
 		t.Fatalf("sections missing: %q", tt.Texts())
@@ -88,7 +87,7 @@ func TestHomeSectionsFrames(t *testing.T) {
 			theme = "dark"
 		}
 		a := newTestApp()
-		a.settings = defaultSettings()
+		accentHome(a)
 		a.settings.HomeOrder = []string{"charts", "daily", "radar", "playlists"}
 		a.settings.HomeHidden = []string{"radar"}
 		a.homeDrawer = true

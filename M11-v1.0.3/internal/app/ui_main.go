@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"runtime"
 	"time"
 
@@ -8,7 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/accountscope"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/player"
 )
 
@@ -136,6 +137,8 @@ func (a *app) view(c *ui.Context) {
 	a.downloadConfirmDialog(c)
 	a.cloudDeleteDialog(c)
 	a.settingsPanel(c)
+	a.pluginDialogs(c)
+	a.signOutDialog(c)
 	a.automixDownloadDialog(c)
 	a.fontPickerDialog(c)
 	a.accentDialog(c)
@@ -203,7 +206,7 @@ func (a *app) shortcuts(c *ui.Context) {
 	})
 	c.OnShortcut(0, ui.KeyF11, func() { a.setNpFull(!a.npFull) })
 	if !a.nowPlaying && !a.menu.open {
-		if a.ordering(a.route.id) {
+		if a.ordering(a.route.ref) {
 			c.OnShortcut(0, ui.KeyEscape, a.cancelBatch)
 		} else if a.npFull {
 			c.OnShortcut(0, ui.KeyEscape, func() { a.setNpFull(false) })
@@ -273,7 +276,7 @@ func (a *app) show(r route) {
 		case a.batch.downloads:
 			keep = r.page == pageDownloads
 		default:
-			keep = r.page == pagePlaylist && r.id == a.batch.playlist
+			keep = r.page == pagePlaylist && r.ref == a.batch.playlist
 		}
 		if !keep {
 			a.batch = batchSelection{}
@@ -303,6 +306,11 @@ func (a *app) show(r route) {
 
 // load loads what the page of r shows, unless it has.
 func (a *app) load(r route) {
+	// Ref-based pages accept opaque IDs from their source.
+	byRef := r.page == pageAlbum || r.page == pageArtist || r.page == pagePlaylist || r.page == pagePodcast || r.page == pageSearch
+	if !byRef && !r.ref.IsZero() && r.neteaseID() == 0 {
+		return
+	}
 	switch r.page {
 	case pageHome:
 		a.freshenHome()
@@ -310,17 +318,18 @@ func (a *app) load(r route) {
 	case pageDailyHistory:
 		a.loadDailyHistory()
 	case pagePlaylist:
-		a.loadPlaylist(r.id, false)
+		a.loadPlaylist(r.ref, false)
 	case pageSearch:
 		a.loadSearch(r, false)
 	case pageArtist:
-		a.loadArtist(r.id)
+		a.loadArtist(r.ref)
 	case pageAlbum:
-		a.loadAlbum(r.id)
+		a.loadAlbum(r.ref)
+		a.loadAlbumCounts(r.ref)
 	case pageUser:
-		a.loadUser(r.id)
+		a.loadUser(r.ref)
 	case pagePodcast:
-		a.loadPodcast(r.id)
+		a.loadPodcast(r.ref)
 	case pagePodcasts:
 		a.loadPodcastTab()
 	case pageDownloads:
@@ -492,7 +501,7 @@ func (a *app) homeNavigationSurface() ui.Color {
 	if tr == nil || a.art == nil {
 		return surface
 	}
-	if art := a.art.peek(netease.Sized(tr.Album.PicURL, 96) + "#backdrop"); art != nil && !art.failed {
+	if art := a.art.peek(sizedImage(tr.Album.ImageURL, 96) + "#backdrop"); art != nil && !art.failed {
 		return surface.Mix(art.tint, .1)
 	}
 	return surface
@@ -520,6 +529,14 @@ func (a *app) content(c *ui.Context) {
 	page := ui.Box(c.Key(a.route)).Absolute().Top(0).Left(a.sideBodyInset(w)).Right(0).Bottom(0)
 	a.pageMotion(page)
 	page.Children(func() {
+		if msg := a.missingPage(a.route); msg != "" {
+			top, bottom := a.insets(c)
+			ui.Column(c).Grow(1).Padding(top, 0, bottom, 0).Center().Gap(12).Children(func() {
+				ui.Text(c, msg).TextColor(a.pal.muted).FontSize(13)
+				a.addSourceButton(c)
+			})
+			return
+		}
 		switch a.route.page {
 		case pageHome:
 			a.homePage(c)
@@ -580,31 +597,64 @@ func (a *app) centered(c *ui.Context, err string, retry func()) {
 
 // Loading what the pages show.
 
-func (a *app) loadPlaylist(id int64, thenPlay bool) {
+// loadPlaylist loads playlist ref, and plays it once it has if thenPlay.
+func (a *app) loadPlaylist(ref music.Ref, thenPlay bool) {
 	if thenPlay {
-		a.playIntent.StartPlaylist(id, a.pl.Choice(), a.accountScope.Current())
-	}
-	if a.playlists[id] != nil {
-		if thenPlay {
-			a.playWanted(id)
+		a.playlistPlay = &playlistPlay{ref, a.requestPlay()}
+		if a.playlists[ref] != nil {
+			a.playWanted(ref)
+			return
 		}
+	}
+	a.askPlaylist(ref)
+}
+
+// askPlaylist asks for playlist ref, unless it is on its way or came a
+// moment ago.
+func (a *app) askPlaylist(ref music.Ref) {
+	if ref.IsZero() {
 		return
 	}
-	if a.loadingPl[id] {
+	if a.isLikedPlaylist(ref) && (len(a.likeEdits) != 0 || a.likeBatches != 0) && !a.wantsPlaylist(ref) {
 		return
 	}
-	a.loadingPl[id] = true
-	delete(a.plErr, id)
+	if a.playlists[ref] != nil && time.Since(a.playlistAt[ref]) < personalRefreshGap {
+		return
+	}
+	if a.loadingPl[ref] {
+		return
+	}
+	a.loadingPl[ref] = true
+	delete(a.plErr, ref)
 	gen := a.accountScope.Current()
+	revision, order := a.likeRevision, a.orderRevision
 	go func() {
-		pl, err := netease.PlaylistDetail(id)
-		a.post(func() { a.playlistAnswered(gen, id, pl, err) })
+		pl, err := fetchPlaylist(ref)
+		a.post(func() {
+			if gen == a.accountScope.Current() && a.playlists[ref] != nil && (order != a.orderRevision || a.orderEdits[ref] != nil) {
+				// Songs moved meanwhile: what came may be from before.
+				delete(a.loadingPl, ref)
+				a.playWanted(ref)
+				return
+			}
+			if gen == a.accountScope.Current() && revision != a.likeRevision && a.isLikedPlaylist(ref) {
+				delete(a.loadingPl, ref)
+				// Keep a local edit on screen; an initial load can ask again.
+				if a.playlists[ref] == nil {
+					a.askPlaylist(ref)
+				} else {
+					a.playWanted(ref)
+				}
+				return
+			}
+			a.playlistAnswered(gen, ref, pl, err)
+		})
 	}()
 }
 
-func firstPlayable(tracks []netease.Track) int {
+func firstPlayable(tracks []music.Track) int {
 	for i := range tracks {
-		if tracks[i].Playable() {
+		if !tracks[i].Unavailable {
 			return i
 		}
 	}
@@ -612,16 +662,27 @@ func firstPlayable(tracks []netease.Track) int {
 }
 
 // playlistAnswered applies a reply only to the login that requested it.
-func (a *app) playlistAnswered(gen accountscope.Token, id int64, pl *netease.Playlist, err error) {
+func (a *app) playlistAnswered(gen accountscope.Token, ref music.Ref, pl *music.Playlist, err error) {
 	if gen != a.accountScope.Current() {
 		return
 	}
-	delete(a.loadingPl, id)
+	delete(a.loadingPl, ref)
 	if err != nil || pl == nil {
-		a.playIntent.DiscardPlaylist(id)
-		a.plErr[id] = "歌单加载失败"
+		if a.wantsPlaylist(ref) {
+			a.playlistPlay = nil
+		}
+		a.plErr[ref] = "歌单加载失败"
+		if errors.Is(err, music.ErrNoSource) {
+			a.plErr[ref] = "音源未安装"
+		}
 		return
 	}
-	a.playlists[id] = pl
-	a.playWanted(id)
+	// What the listener may play of its songs, as asked since.
+	pl.Tracks = withPrivileges(pl.Tracks, a.privKnown)
+	a.playlists[ref] = pl
+	if a.playlistAt == nil {
+		a.playlistAt = map[music.Ref]time.Time{}
+	}
+	a.playlistAt[ref] = time.Now()
+	a.playWanted(ref)
 }

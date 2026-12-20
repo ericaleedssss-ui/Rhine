@@ -9,14 +9,17 @@ import (
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/player"
 )
 
 // scrubState is a progress bar's own: the value dragged, while it is, and
 // the levels of the music its smoke follows.
 type scrubState struct {
-	chorusNamed   netease.Chorus
+	// chorusNamed is the chorus the pointer was last over, named as it
+	// goes (#94).
+	chorusNamed songChorus
+	// flownChoruses is how many choruses the progress flying between the
+	// player bar and Now Playing drew last, for the tests.
 	flownChoruses int
 	drops         togetherDrops
 	v             float64
@@ -621,7 +624,7 @@ func (a *app) playerBar(c *ui.Context) {
 	pl := a.pl
 	tr := pl.Current()
 	a.tickTimes(c)
-	if a.picked.id != 0 && (tr == nil || tr.ID != a.picked.id || pl.Playing()) {
+	if !a.picked.song.IsZero() && (tr == nil || tr.Ref() != a.picked.song || pl.Playing()) {
 		// Played, or gone: it says what it is again.
 		a.picked = pickedUp{}
 	}
@@ -722,7 +725,7 @@ func (a *app) playerBar(c *ui.Context) {
 					if spinning {
 						shown = a.barDisc(c, tr, discSize, discFrame)
 					} else {
-						shown = a.cover(c.Key(tr.ID), tr.Album.PicURL, 120, discSize, cover)
+						shown = a.cover(c.Key(tr.ID), tr.Album.ImageURL, 120, discSize, cover)
 					}
 					shown.Shadow(0, 2, 8, 0, p.cardShade).
 						Transition(ui.ElementTransition{Animation: &motionPane, Enter: &ui.Motion{Scale: 0.9}, Exit: &ui.Motion{Scale: 0.9}})
@@ -749,7 +752,7 @@ func (a *app) playerBar(c *ui.Context) {
 					var sub string
 					color := muted
 					switch {
-					case a.picked.id == tr.ID:
+					case !a.picked.song.IsZero() && a.picked.song == tr.Ref():
 						sub = a.picked.heard
 					case pl.Loading():
 						sub = "正在缓冲…"
@@ -767,7 +770,9 @@ func (a *app) playerBar(c *ui.Context) {
 				a.more.scoreComments = nil
 				a.nowPlaying = true
 			}
-			a.countedHeartStyle(c.Key("like"), tr, 16, muted, true, true, p.accent).Width(slot).Shrink(0)
+			if installedSource(tr.Source) {
+				a.countedHeartStyle(c.Key("like"), tr, 16, muted, true, true, p.accent).Width(slot).Shrink(0)
+			}
 			a.barCommentButton(c.Key("bar-comments"), tr, 16, muted, true, p.accent).Width(slot).Shrink(0)
 		})
 
@@ -808,13 +813,13 @@ func (a *app) playerBar(c *ui.Context) {
 				a.toggleLyricTrans()
 			}
 			add := iconButton(c.Key("add-to-playlist"), crisp(iconBarAdd), 16, muted, "添加当前歌曲到歌单", p.accent).
-				Disabled(tr == nil || tr.ProgramID != 0 || tr.ID <= 0)
+				Disabled(tr == nil || tr.IsEpisode() || tr.Source != accountSource || tr.ID == "")
 			if tr != nil && add.Clicked() {
 				a.addToPlaylistMenu(add, tr)
 			}
 			a.volumeButton(c, muted)
 			if tr != nil {
-				a.songMenuLabeled(c.Key("details"), tr, 16, muted, "歌曲详情")
+				a.songMenuLabeled(c.Key("details"), tr, false, 16, muted, "歌曲详情")
 			} else {
 				iconButton(c.Key("details"), iconMore, 16, faint, "歌曲更多选项", p.accent).Disabled(true)
 			}
@@ -841,7 +846,7 @@ func (a *app) islandTransport(c *ui.Context, hasTrack bool, ink ui.Color) {
 				a.exitRadio()
 			case pl.Shuffle():
 				pl.ToggleShuffle()
-				if a.likedPlaylist() != 0 {
+				if !a.likedPlaylist().IsZero() {
 					a.startHeartMode()
 				}
 			case pl.Repeat() == player.RepeatOne:

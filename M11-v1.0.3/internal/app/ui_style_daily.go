@@ -10,7 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The day's songs in the styles the listener picked, the official client's
@@ -21,7 +21,7 @@ import (
 // styles.
 type styleState struct {
 	request int
-	songs   netease.StyleSongs
+	songs   music.StyleSongs
 	loaded  bool
 	loading bool
 	err     string
@@ -29,20 +29,50 @@ type styleState struct {
 	// The dialog: the categories of styles, the one shown, and the tags
 	// picked, all of one category.
 	open        bool
-	cats        []netease.StyleCategory
+	cats        []music.StyleCategory
 	catsLoading bool
 	catsErr     string
-	tab         int64
-	cat         int64
-	picked      []int64
+	tab         string
+	cat         string
+	picked      []string
 	saving      bool
 	saveErr     string
 }
 
+// The account's source's, through variables so tests answer without it.
 var (
-	dailyStyleSongs = netease.DailyStyleSongs
-	styleCategories = netease.StyleCategories
-	saveStyleTags   = netease.SaveStyleTags
+	dailyStyleSongs = func() (music.StyleSongs, error) {
+		d := accountExtensions().Discover
+		if d == nil {
+			return music.StyleSongs{}, music.ErrUnsupported
+		}
+		ctx, cancel := sourceContext()
+		defer cancel()
+		songs, err := d.StyleDaily(ctx)
+		if err != nil || songs == nil {
+			return music.StyleSongs{}, err
+		}
+		music.FromSource(accountSource, songs.Tracks)
+		return *songs, nil
+	}
+	styleCategories = func() ([]music.StyleCategory, error) {
+		d := accountExtensions().Discover
+		if d == nil {
+			return nil, music.ErrUnsupported
+		}
+		ctx, cancel := sourceContext()
+		defer cancel()
+		return d.Styles(ctx)
+	}
+	saveStyleTags = func(category string, tags []string) error {
+		d := accountExtensions().Discover
+		if d == nil {
+			return music.ErrUnsupported
+		}
+		ctx, cancel := sourceContext()
+		defer cancel()
+		return d.SaveStyleTags(ctx, category, tags)
+	}
 )
 
 // loadStyle loads the day's style songs for whoever is signed in.
@@ -69,13 +99,14 @@ func (a *app) loadStyle() {
 				s.err = "风格推荐加载失败"
 				return
 			}
+			songs.Tracks = withPrivileges(songs.Tracks, a.privKnown)
 			s.songs, s.loaded = songs, true
 		})
 	}()
 }
 
 // styleNames names the styles picked, as "R&B · 欧美流行".
-func styleNames(picked netease.StyleCategory) string {
+func styleNames(picked music.StyleCategory) string {
 	names := make([]string, 0, len(picked.Tags))
 	for _, t := range picked.Tags {
 		names = append(names, t.Name)
@@ -84,10 +115,10 @@ func styleNames(picked netease.StyleCategory) string {
 }
 
 // styleCover is the cover of the style songs: their first song's.
-func styleCover(songs []netease.Track) string {
+func styleCover(songs []music.Track) string {
 	for _, tr := range songs {
-		if tr.Album.PicURL != "" {
-			return tr.Album.PicURL
+		if tr.Album.ImageURL != "" {
+			return tr.Album.ImageURL
 		}
 	}
 	return ""
@@ -95,7 +126,7 @@ func styleCover(songs []netease.Track) string {
 
 // styleCardShown reports whether the home page has the style songs' card.
 func (a *app) styleCardShown() bool {
-	return a.profile != nil && a.style.loaded && len(a.style.songs.Songs) > 0
+	return a.profile != nil && a.style.loaded && len(a.style.songs.Tracks) > 0
 }
 
 // recommendedGrid is the day's playlists picked for the listener, with the
@@ -108,7 +139,8 @@ func (a *app) recommendedGrid(c *ui.Context, cols int, scale float32) {
 		n -= 2 // its card is two wide
 	}
 	// 私人雷达 shows in the radars' section, under this one.
-	recs := a.recPlaylists[:min(len(a.recPlaylists), n)]
+	recs := slices.DeleteFunc(slices.Clone(a.recPlaylists), func(pl music.Playlist) bool { return isRadar(pl.ID) })
+	recs = recs[:min(len(recs), n)]
 	ui.Grid(c).Columns(cols).GapX(20 * scale).GapY(28 * scale).Children(func() {
 		if style {
 			a.styleCard(c.Key("style-songs"), cell)
@@ -141,9 +173,9 @@ const (
 // The rest of it opens their page.
 func (a *app) styleCard(c *ui.Context, cell float32) {
 	s := &a.style
-	songs := s.songs.Songs
+	songs := s.songs.Tracks
 	cover := styleCover(songs)
-	art := a.art.get(netease.Sized(cover, 400), true)
+	art := a.art.get(sizedImage(cover, 400), true)
 	// As tall as a row of cards whose names take a line: a grid stretches
 	// it to the row's tallest, never the row to it.
 	tall := cell + 28
@@ -182,7 +214,7 @@ func (a *app) styleCard(c *ui.Context, cell float32) {
 		card.Jump("sweep", 0)
 	}
 	blurred := backdrop(art)
-	ours := slices.EqualFunc(a.pl.Queue(), songs, func(a, b netease.Track) bool { return historyKey(&a) == historyKey(&b) })
+	ours := slices.EqualFunc(a.pl.Queue(), songs, func(a, b music.Track) bool { return a.Key() == b.Key() })
 	cur := a.pl.Current()
 	playing := a.pl.Playing()
 
@@ -241,12 +273,12 @@ func (a *app) styleCard(c *ui.Context, cell float32) {
 		ui.Column(c.Key("songs")).Children(func() {
 			for i := range songs[:shown] {
 				tr := &songs[i]
-				current := ours && cur != nil && cur.ID == tr.ID
+				current := ours && cur != nil && cur.Ref() == tr.Ref()
 				label := "播放 " + tr.Name
 				if current && playing {
 					label = "暂停 " + tr.Name
 				}
-				row := ui.ButtonBase(c.Key(tr.ID)).Height(styleSongRow).Gap(8).PaddingX(6).Margin(0, -6).Radius(8).AlignItems(ui.Center).Justify(ui.Start).
+				row := ui.ButtonBase(c.Key(tr.Key())).Height(styleSongRow).Gap(8).PaddingX(6).Margin(0, -6).Radius(8).AlignItems(ui.Center).Justify(ui.Start).
 					FocusRing(false).Label(label)
 				bg := white.Alpha(0)
 				if row.Hovered() {
@@ -341,7 +373,7 @@ func (a *app) stylePage(c *ui.Context) {
 		a.centered(c, err, a.loadStyle)
 		return
 	}
-	songs := s.songs.Songs
+	songs := s.songs.Tracks
 	sh := a.pageShimmer(c)
 	header := func(c *ui.Context) {
 		p := a.pal
@@ -419,17 +451,17 @@ func (a *app) openStylePicker() {
 // one there is.
 func (a *app) styleTabFallback() {
 	s := &a.style
-	if len(s.cats) > 0 && !slices.ContainsFunc(s.cats, func(cat netease.StyleCategory) bool { return cat.ID == s.tab }) {
+	if len(s.cats) > 0 && !slices.ContainsFunc(s.cats, func(cat music.StyleCategory) bool { return cat.ID == s.tab }) {
 		s.tab = s.cats[0].ID
 	}
 }
 
 // pickStyle picks tag of category cat, or unpicks it. Tags are picked in
 // one category: one of another starts the picking again.
-func (a *app) pickStyle(cat, tag int64) {
+func (a *app) pickStyle(cat, tag string) {
 	s := &a.style
 	if s.cat != cat {
-		s.cat, s.picked = cat, []int64{tag}
+		s.cat, s.picked = cat, []string{tag}
 		return
 	}
 	if i := slices.Index(s.picked, tag); i >= 0 {
@@ -453,6 +485,10 @@ func (a *app) saveStyles() {
 	gen := a.accountScope.Current()
 	go func() {
 		err := saveStyleTags(cat, tags)
+		var songs music.StyleSongs
+		if err == nil {
+			songs, err = dailyStyleSongs()
+		}
 		a.post(func() {
 			if gen != a.accountScope.Current() {
 				return
@@ -462,8 +498,8 @@ func (a *app) saveStyles() {
 				s.saveErr = "保存失败，请稍后再试"
 				return
 			}
-			s.open = false
-			a.loadStyle()
+			songs.Tracks = withPrivileges(songs.Tracks, a.privKnown)
+			s.songs, s.loaded, s.open = songs, true, false
 		})
 	}()
 }
@@ -486,7 +522,7 @@ func (a *app) stylePickerDialog(c *ui.Context) {
 		a.pane(panel, 26, false)
 		ink := a.inkOn(false)
 		panel.Width(panelWidth).TextColor(ink.text)
-		dialogHeader(c, ink, "选择风格", "同一类里可以多选，和网易云官方客户端同步", func() {
+		dialogHeader(c, ink, "选择风格", "同一类里可以多选，和"+accountSourceName()+"官方客户端同步", func() {
 			if !s.saving {
 				s.open = false
 			}
@@ -583,7 +619,7 @@ func (a *app) stylePickerDialog(c *ui.Context) {
 }
 
 // pickedIn says how many tags of category cat are picked.
-func (a *app) pickedIn(cat int64) int {
+func (a *app) pickedIn(cat string) int {
 	if a.style.cat != cat {
 		return 0
 	}

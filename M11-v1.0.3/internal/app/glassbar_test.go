@@ -11,7 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The bar of glass is on by default, for settings kept before it was there,
@@ -41,7 +41,7 @@ func TestLiquidGlassOffIsKept(t *testing.T) {
 func TestGlassBarOpensNowPlaying(t *testing.T) {
 	a := newTestApp()
 	a.settings.LiquidGlass = true
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "Echo of You"}})
+	a.pl.Cue([]music.Track{{ID: 1, Name: "Echo of You"}})
 	tt := ui.NewTester(a.view, 1100, 700)
 	tt.Frame()
 	if err := tt.Click("打开正在播放"); err != nil {
@@ -57,7 +57,7 @@ func TestGlassBarOpensNowPlaying(t *testing.T) {
 func TestGlassBarIdle(t *testing.T) {
 	a := newTestApp()
 	a.settings.LiquidGlass = true
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "Echo of You", Duration: 125000}})
+	a.pl.Cue([]music.Track{{ID: 1, Name: "Echo of You", Duration: 125000}})
 	tt := ui.NewTester(a.view, 1100, 700)
 	tt.Frame()
 	tt.Advance(2 * time.Second)
@@ -77,8 +77,8 @@ func TestGlassBarFrames(t *testing.T) {
 		a := newTestApp()
 		a.settings.LiquidGlass = true
 		a.settings.Smoke = true
-		tr := netease.Track{ID: 1, Name: "Echo of You", Duration: 125000}
-		a.pl.Cue([]netease.Track{tr})
+		tr := music.Track{ID: 1, Name: "Echo of You", Duration: 125000}
+		a.pl.Cue([]music.Track{tr})
 		a.pl.Seek(25 * time.Second)
 		tt := ui.NewTester(a.view, 1180, 700)
 		tt.SetDark(dark)

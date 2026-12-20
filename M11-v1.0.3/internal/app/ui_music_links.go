@@ -6,8 +6,8 @@ import (
 
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/musiclink"
-	"netease-music-mygo/internal/netease"
 )
 
 const (
@@ -155,7 +155,7 @@ var linkPlayIcon = strokeIcon(`<path d="M8 5l11 7-11 7z"/>`)
 
 func (a *app) musicLinkActions(c *ui.Context, bounds ui.Rect, result musiclink.Result, ink paneInk, closeCapsule func()) {
 	tr := result.Exact
-	playable := tr.ID != 0 && tr.Playable()
+	playable := tr.ID != "" && !tr.Unavailable
 	playInk := ink.text
 	if !playable {
 		playInk = ink.faint
@@ -173,7 +173,7 @@ func (a *app) musicLinkActions(c *ui.Context, bounds ui.Rect, result musiclink.R
 			Size(28, 28).Disabled(!playable).Tooltip("下一首播放")
 		if next.Clicked() {
 			a.musicLinks.clear()
-			a.playNext([]netease.Track{tr})
+			a.playNext([]music.Track{tr})
 			return
 		}
 		view := iconButton(c.Key("share-find"), iconSearch, 15, ink.text, "前往查看").
@@ -193,7 +193,7 @@ func (a *app) foldMusicLink(c *ui.Context, player bool, bounds ui.Rect) {
 	if s.preview == nil {
 		return
 	}
-	cover := bitmap(a.art.peek(netease.Sized(s.preview.Song.Cover, 96)))
+	cover := bitmap(a.art.peek(music.SizedImage(s.preview.Song.Cover, 96)))
 	s.capsule = linkCapsule{}
 	if player {
 		s.clear()

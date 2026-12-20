@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
 	"rsc.io/qr"
 )
 
@@ -86,13 +85,13 @@ func TestHomeAdmissionFrames(t *testing.T) {
 		a := homeFixture(t)
 		a.motion = motionFull
 		prof := a.profile
-		a.homeSections.recommendations.items = []netease.HomeRecommendation{{ID: 11, Title: "出走颂", Creator: "普阿山 / MoonJellies", Category: "新歌新碟"}}
+		a.homeSections.recommendations.items = []homeRecommendation{{ID: "11", Title: "出走颂", Creator: "普阿山 / MoonJellies", Category: "新歌新碟"}}
 		a.profile = nil
 		code, err := qr.Encode("https://music.163.com/login?code=rhine-fixture-not-a-session", qr.M)
 		if err != nil {
 			t.Fatal(err)
 		}
-		a.login = loginState{inline: true, finished: true, status: netease.QRConfirmed, code: code}
+		a.login = loginState{inline: true, finished: true, status: qrConfirmed, code: code}
 		tt := ui.NewTester(func(c *ui.Context) {
 			a.pal = paletteFor(c.Theme())
 			ui.Column(c).Fill().Background(a.homeSurface()).Children(func() { a.homePage(c) })

@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/lyrics"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The capsule has its own clock and retained layouts. Moving the singing edge
@@ -27,7 +27,7 @@ type islandLyricLine struct {
 	translation *ui.TextLayout
 }
 
-func (n *notch) islandLyricView(c *ui.Context, tr *netease.Track, singleLine bool) {
+func (n *notch) islandLyricView(c *ui.Context, tr *music.Track, singleLine bool) {
 	a, pl := n.a, n.a.pl
 	state := &n.island.lyrics
 	pos := a.lyricNowOn(&state.clock, c.Now(), pl)

@@ -1,26 +1,38 @@
 package app
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/audio"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
+
+func isolateSessionPath(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "session.json")
+	old := sessionPath
+	sessionPath = func() (string, error) { return path, nil }
+	t.Cleanup(func() { sessionPath = old })
+	return path
+}
 
 // The session is kept a while after playback changes and every while as
 // it plays, and paused nothing more is due. It was kept by a ticker that
 // woke the app, and redrew its window, every half minute even at rest.
 func TestSessionRestsWhilePaused(t *testing.T) {
+	isolateSessionPath(t)
 	var due []func()
 	defer func(after func(time.Duration, func())) { sessionAfter = after }(sessionAfter)
 	sessionAfter = func(_ time.Duration, fn func()) { due = append(due, fn) }
 
 	a := newTestApp()
 	a.pl.Changed = a.keepSession
-	a.pl.Cue([]netease.Track{{ID: 7, Name: "宝船", Duration: 200000}})
+	a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "宝船", Duration: 200000})})
 	out := audio.NewPlayer(&silence{})
 	out.SetVolume(0)
 	out.Play()
@@ -44,21 +56,178 @@ func TestSessionRestsWhilePaused(t *testing.T) {
 	}
 }
 
-// The saved queue carries its original playlist even if the separate resume write never finished.
-func TestSessionPlaylistSource(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "session.json")
-	previous, previousResume := sessionPath, resumePath
-	t.Cleanup(func() { sessionPath, resumePath = previous, previousResume })
-	sessionPath = func() (string, error) { return path, nil }
-	resumePath = func() (string, error) { return filepath.Join(filepath.Dir(path), "resume.json"), nil }
-	// Restore a local track fixture without contacting a service.
+// Clearing the queue immediately removes the saved session on disk so a
+// restart stays empty, while normal save/restore and re-queueing still work.
+// Previously saveSession returned early when the player had no current song,
+// leaving the old session.json behind to be restored on the next launch (#45).
+func TestSessionClearInvalidatesSavedSession(t *testing.T) {
+	path := isolateSessionPath(t)
+	var due []func()
+	oldAfter := sessionAfter
+	sessionAfter = func(_ time.Duration, fn func()) { due = append(due, fn) }
+	t.Cleanup(func() { sessionAfter = oldAfter })
+
+	dir := t.TempDir()
+	tracks := []music.Track{
+		fixtureTrack(-1, music.Track{Name: "第一首", Duration: 200000, LocalPath: filepath.Join(dir, "a.mp3")}),
+		fixtureTrack(-2, music.Track{Name: "第二首", Duration: 180000, LocalPath: filepath.Join(dir, "b.mp3")}),
+	}
+
+	// Normal save and restore keep the queued tracks across launches.
 	a := newTestApp()
-	a.pl.Cue([]netease.Track{{ID: -7, Name: "test", LocalPath: filepath.Join(filepath.Dir(path), "fixture.mp3"), Duration: 200000}})
-	a.resume.from, a.resume.songs, a.resume.gen = 55, map[int64]bool{-7: true}, a.pl.RadioGeneration()
+	a.pl.Changed = a.keepSession
+	a.pl.Cue(tracks)
 	a.saveSession()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("session file not written: %v", err)
+	}
+
 	b := newTestApp()
+	b.pl.Changed = b.keepSession
 	b.restoreSession()
-	if b.resume.from != 55 || !b.resume.songs[-7] {
-		t.Fatalf("restored source: %d (%v)", b.resume.from, b.resume.songs)
+	if len(b.pl.Queue()) != 2 || b.pl.Current() == nil || trackNum(b.pl.Current()) != neteaseNum(tracks[0].ID) {
+		t.Fatalf("restored queue len=%d cur=%v, want 2 tracks starting at %s", len(b.pl.Queue()), b.pl.Current(), tracks[0].ID)
+	}
+
+	// Clearing only upcoming tracks keeps the current song and its session file.
+	b.pl.ClearUpcoming()
+	if !b.sessionDue || len(due) != 1 {
+		t.Fatalf("ClearUpcoming did not schedule save: due=%v len=%d", b.sessionDue, len(due))
+	}
+	b.saveSession()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("ClearUpcoming removed session file: %v", err)
+	}
+
+	// Clearing the whole queue invalidates session.json immediately even while
+	// a periodic save is already pending, without scheduling another timer.
+	dueBefore := len(due)
+	b.pl.Clear()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("session file still exists after Clear: err=%v", err)
+	}
+	if b.savedSession != "" {
+		t.Fatalf("savedSession not cleared after remove: %q", b.savedSession)
+	}
+	if len(due) != dueBefore {
+		t.Fatalf("Clear scheduled %d extra timer(s)", len(due)-dueBefore)
+	}
+	// Pending timer firing and quitting afterwards keep the session removed.
+	for _, fn := range due {
+		fn()
+	}
+	b.saveSession()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("session file reappeared after pending save/quit: err=%v", err)
+	}
+
+	// Simulated restart sees an empty queue.
+	c := newTestApp()
+	c.pl.Changed = c.keepSession
+	c.restoreSession()
+	if len(c.pl.Queue()) != 0 || c.pl.Current() != nil {
+		t.Fatalf("restart restored tracks after Clear: len=%d cur=%v", len(c.pl.Queue()), c.pl.Current())
+	}
+
+	// Queueing again after Clear saves and restores normally, even for the same track.
+	c.pl.Cue(tracks[:1])
+	c.saveSession()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("session file not written after re-queue: %v", err)
+	}
+	// Clear again while no save timer is pending: removes immediately and stays idle.
+	dueBefore = len(due)
+	c.pl.Clear()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("session file not removed on idle Clear: err=%v", err)
+	}
+	if len(due) != dueBefore {
+		t.Fatalf("idle Clear scheduled %d timer(s)", len(due)-dueBefore)
+	}
+
+	c.pl.Cue(tracks[:1])
+	c.saveSession()
+	d := newTestApp()
+	t.Cleanup(func() { d.pl.Clear() })
+	d.restoreSession()
+	if len(d.pl.Queue()) != 1 || d.pl.Current() == nil || trackNum(d.pl.Current()) != neteaseNum(tracks[0].ID) {
+		t.Fatalf("re-queued session did not restore: len=%d cur=%v", len(d.pl.Queue()), d.pl.Current())
+	}
+}
+
+// Unrestored startup state and failed removals must not drop or mask a kept
+// session: early saves before restoreSession keep disk state intact, and path
+// or remove errors preserve savedSession so a later save retries.
+func TestSessionClearGuardsAndFailureRetry(t *testing.T) {
+	path := isolateSessionPath(t)
+	oldAfter := sessionAfter
+	sessionAfter = func(_ time.Duration, fn func()) {}
+	t.Cleanup(func() { sessionAfter = oldAfter })
+
+	tr := fixtureTrack(-3, music.Track{Name: "旧歌", Duration: 150000, LocalPath: filepath.Join(t.TempDir(), "old.mp3")})
+	seed := newTestApp()
+	seed.pl.Cue([]music.Track{tr})
+	seed.saveSession()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("seed session missing: %v", err)
+	}
+
+	// Before restoreSession runs on boot, an empty queue must not delete disk state.
+	booting := newTestApp()
+	booting.keepSession()
+	booting.saveSession()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("startup before restoreSession deleted session file: %v", err)
+	}
+
+	booting.restoreSession()
+	if booting.pl.Current() == nil || trackNum(booting.pl.Current()) != neteaseNum(tr.ID) || booting.savedSession == "" {
+		t.Fatalf("restoreSession failed after early save: cur=%v saved=%q", booting.pl.Current(), booting.savedSession)
+	}
+
+	// Path lookup failure during Clear must not clear savedSession or delete the file.
+	booting.pl.Changed = booting.keepSession
+	sessionPath = func() (string, error) { return "", errors.New("user data unavailable") }
+	booting.pl.Clear()
+	if booting.savedSession == "" {
+		t.Fatal("savedSession cleared despite sessionPath error")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("session file vanished despite sessionPath error: %v", err)
+	}
+
+	// os.Remove failure (non-empty directory at path) must keep savedSession for retry.
+	sessionPath = func() (string, error) { return path, nil }
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove seed file: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(path, "keep"), 0o700); err != nil {
+		t.Fatalf("create blocking dir: %v", err)
+	}
+	booting.saveSession()
+	if booting.savedSession == "" {
+		t.Fatal("savedSession cleared despite os.Remove failure")
+	}
+
+	// Once the failure clears, a subsequent saveSession removes the file and resets savedSession.
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatalf("remove blocking dir: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("stale"), 0o600); err != nil {
+		t.Fatalf("write stale session: %v", err)
+	}
+	booting.saveSession()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("retry did not remove session file: err=%v", err)
+	}
+	if booting.savedSession != "" {
+		t.Fatalf("savedSession still set after successful retry: %q", booting.savedSession)
+	}
+
+	// An already-missing file (os.IsNotExist) also clears savedSession.
+	booting.savedSession = "already-gone"
+	booting.saveSession()
+	if booting.savedSession != "" {
+		t.Fatalf("savedSession not cleared for missing file: %q", booting.savedSession)
 	}
 }

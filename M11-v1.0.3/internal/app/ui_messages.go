@@ -7,11 +7,29 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
+type inboxMessage struct {
+	ID           string
+	Peer         string
+	Author       music.User
+	Text         string
+	Time         int64
+	Unread       int
+	Kind         string
+	ResourceID   string
+	ResourceName string
+}
+
+type inboxData struct {
+	Rows   []inboxMessage
+	More   bool
+	Cursor int64
+}
+
 type messagePage struct {
-	rows               []netease.Message
+	rows               []inboxMessage
 	loaded, busy, more bool
 	offset             int
 	cursor             int64
@@ -28,8 +46,10 @@ type messageState struct {
 }
 
 var messageTabs = []string{"评论", "@我", "通知"}
-var inboxCounts = netease.InboxCounts
-var inboxPage = netease.Inbox
+var inboxCounts = func() ([4]int, error) { return [4]int{}, music.ErrUnsupported }
+var inboxPage = func(tab int, uid string, offset int, before int64) (inboxData, error) {
+	return inboxData{}, music.ErrUnsupported
+}
 
 func (a *app) resetMessagesForAccount() {
 	a.messages = messageState{}
@@ -90,7 +110,7 @@ func (a *app) loadMessages(reset bool) {
 		return
 	}
 	m := &a.messages
-	tab, uid, gen := m.tab+1, a.profile.UserID, a.accountScope.Current()
+	tab, uid, gen := m.tab+1, a.profile.ID, a.accountScope.Current()
 	page := &m.pages[m.tab]
 	if page.busy || !reset && !page.more {
 		return
@@ -116,8 +136,8 @@ func (a *app) loadMessages(reset bool) {
 				page.rows = nil
 			}
 			for _, msg := range data.Rows {
-				i := slices.IndexFunc(page.rows, func(row netease.Message) bool {
-					if msg.ID > 0 {
+				i := slices.IndexFunc(page.rows, func(row inboxMessage) bool {
+					if msg.ID != "" {
 						return row.ID == msg.ID
 					}
 					return row.Peer == msg.Peer && row.Time == msg.Time && row.Text == msg.Text && row.ResourceID == msg.ResourceID
@@ -196,19 +216,19 @@ func (a *app) messageDrawer(c *ui.Context) {
 	})
 }
 
-func (a *app) messageRow(c *ui.Context, msg netease.Message) {
+func (a *app) messageRow(c *ui.Context, msg inboxMessage) {
 	m, p := &a.messages, a.pal
-	name := msg.Author.Nickname
+	name := msg.Author.Name
 	if name == "" {
 		name = "平台通知"
 	}
-	openable := msg.ResourceID > 0
+	openable := msg.ResourceID != ""
 	row := ui.ButtonBase(c).Padding(10).Gap(10).Radius(14).AlignItems(ui.Start).Justify(ui.Start).Label(name).Disabled(!openable)
 	if row.Hovered() {
 		row.Background(p.hover)
 	}
 	row.Children(func() {
-		a.cover(c, msg.Author.AvatarURL, 120, 32, 16)
+		a.cover(c, msg.Author.ImageURL, 120, 32, 16)
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(4).Children(func() {
 			if msg.Unread > 0 {
 				name += fmt.Sprintf(" · %d 条未读", msg.Unread)
@@ -229,11 +249,11 @@ func (a *app) messageRow(c *ui.Context, msg netease.Message) {
 		m.open = false
 		switch msg.Kind {
 		case "playlist":
-			a.open(route{page: pagePlaylist, id: msg.ResourceID})
+			a.open(route{page: pagePlaylist, ref: accountRef(msg.ResourceID)})
 		case "album":
-			a.open(route{page: pageAlbum, id: msg.ResourceID})
+			a.open(route{page: pageAlbum, ref: accountRef(msg.ResourceID)})
 		case "song":
-			a.openCollectionSocial(fmt.Sprintf("R_SO_4_%d", msg.ResourceID), msg.ResourceName, 0)
+			a.openCollectionSocial("R_SO_4_"+msg.ResourceID, msg.ResourceName, music.Ref{})
 		}
 	}
 }

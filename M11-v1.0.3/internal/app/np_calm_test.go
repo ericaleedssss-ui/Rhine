@@ -5,14 +5,14 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Repeated redraws after a pause preserve calm until the pointer enters or clicks.
 func TestNowPlayingCalmSurvivesRedraw(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "Test", Duration: 200000}})
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "Test", Duration: 200000})})
 	tt := ui.NewTester(func(c *ui.Context) {
 		root := ui.Box(c).Size(200, 160)
 		a.npCalmness(c, root, root.Hovered())

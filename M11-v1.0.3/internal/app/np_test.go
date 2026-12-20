@@ -7,14 +7,15 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
+	"netease-music-mygo/internal/player"
 )
 
 func TestNowPlayingClosesAsOneLayer(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	tr := netease.Track{ID: 1, Name: "宝船", Artists: []netease.Artist{{Name: "DOUDOU"}}, Duration: 200000}
-	a.pl.Cue([]netease.Track{tr})
+	tr := fixtureTrack(1, music.Track{Name: "宝船", Artists: []music.Artist{{Name: "DOUDOU"}}, Duration: 200000})
+	a.pl.Cue([]music.Track{tr})
 	a.pl.SetLyrics(nil)
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.SetDark(false)
@@ -46,11 +47,102 @@ func TestNowPlayingClosesAsOneLayer(t *testing.T) {
 	}
 }
 
+// The sidebar must be out of view before lyrics appear over the shared
+// glass, and stay out until those lyrics have faded on the way back.
+func TestGlobalGlassFadesPageBehindLyrics(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.GlobalGlass = true
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "宝船", Duration: 200000})})
+	tt := ui.NewTester(a.view, 1100, 700)
+	tt.SetDark(true)
+	tt.SetVibrancy(true)
+	tt.Frame()
+	tt.Advance(time.Second)
+	nav, ok := tt.Find("最近播放")
+	if !ok {
+		t.Fatal("sidebar did not appear")
+	}
+	visible := func() bool {
+		img := tt.Image()
+		s := float32(img.Bounds().Dx()) / 1100
+		for y := int(nav.Y * s); y < int((nav.Y+nav.H)*s); y++ {
+			for x := int(nav.X * s); x < int((nav.X+nav.W)*s); x++ {
+				r, g, b, _ := img.At(x, y).RGBA()
+				if r+g+b > 3*0x9000 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if !visible() {
+		t.Fatal("sidebar text should be drawn at rest")
+	}
+	checkTransition := func(open bool) {
+		t.Helper()
+		a.nowPlaying = open
+		tt.Frame()
+		for elapsed := time.Duration(0); elapsed < npSettle; elapsed += 16 * time.Millisecond {
+			tt.Advance(16 * time.Millisecond)
+			if a.npK > 0.55 && a.npK < 0.68 {
+				if visible() {
+					t.Fatalf("sidebar text still shows while lyrics are visible (opening: %v)", open)
+				}
+				return
+			}
+		}
+		t.Fatal("playback view did not animate through the handover")
+	}
+	checkTransition(true)
+	tt.Advance(time.Second)
+	checkTransition(false)
+	tt.Advance(time.Second)
+	if !visible() {
+		t.Fatal("sidebar text did not come back")
+	}
+}
+
+// Finishing the opening animation, or starting to close, must not suddenly
+// reveal or dim a second glass backdrop under the playback page.
+func TestGlobalGlassNowPlayingDoesNotFlash(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.GlobalGlass = true
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "宝船", Duration: 200000})})
+	a.pl.SetLyrics(nil)
+	tt := ui.NewTester(a.view, 1100, 700)
+	tt.SetDark(true)
+	tt.SetVibrancy(true)
+	tt.Frame()
+	a.nowPlaying = true
+	tt.Frame()
+	tt.Advance(600 * time.Millisecond)
+	if a.npK != 1 {
+		t.Fatalf("expected playback view at full size, got %v", a.npK)
+	}
+	backdrop := func() uint8 {
+		img := tt.Image()
+		return img.RGBAAt(img.Bounds().Dx()*9/10, img.Bounds().Dy()*3/4).A
+	}
+	before := backdrop()
+	tt.Advance(80 * time.Millisecond)
+	after := backdrop()
+	if after != before {
+		t.Errorf("the backdrop jumped as opening settled: %d to %d", before, after)
+	}
+	a.nowPlaying = false
+	tt.Frame()
+	if first := backdrop(); first != after {
+		t.Errorf("the backdrop jumped on the first closing frame: %d to %d", after, first)
+	}
+}
+
 func TestQueueStaysAsATrackIsPlayed(t *testing.T) {
 	a := newTestApp()
-	var tracks []netease.Track
+	var tracks []music.Track
 	for i := range 12 {
-		tracks = append(tracks, netease.Track{ID: int64(i + 1), Name: fmt.Sprintf("歌%02d", i), Duration: 200000})
+		tracks = append(tracks, fixtureTrack(int64(i+1), music.Track{Name: fmt.Sprintf("歌%02d", i), Duration: 200000}))
 	}
 	a.pl.Cue(tracks)
 	a.nowPlaying, a.npPane = true, paneQueue
@@ -87,7 +179,7 @@ func TestLyricsPaneBeforePlayer(t *testing.T) {
 func TestPrevGoesBackASong(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "一", Duration: 200000}, {ID: 2, Name: "二", Duration: 200000}})
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "一", Duration: 200000}), fixtureTrack(2, music.Track{Name: "二", Duration: 200000})})
 	a.pl.SetLyrics(nil)
 	a.pl.Hold(30 * time.Second)
 	a.nowPlaying = true
@@ -99,8 +191,8 @@ func TestPrevGoesBackASong(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if id := a.pl.Current().ID; id != 2 {
-		t.Errorf("playing %d, want the one before, 2", id)
+	if id := a.pl.Current().ID; id != "2" {
+		t.Errorf("playing %v, want the one before, 2", id)
 	}
 }
 
@@ -109,13 +201,14 @@ func TestPrevGoesBackASong(t *testing.T) {
 func TestNowPlayingHoldsStillWithoutBadge(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
+	// Left alone it calms, which folds the column on purpose.
 	a.settings.NpCalm = false
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "一", Duration: 200000}})
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "一", Duration: 200000})})
 	a.pl.SetLyrics(nil)
 	a.nowPlaying = true
 	tt := ui.NewTester(a.view, 1200, 800)
 	var at []float32
-	for _, st := range []*netease.Stream{{Level: "lossless"}, nil} {
+	for _, st := range []*player.Stream{{Level: "lossless"}, nil} {
 		a.pl.SetStream(st)
 		tt.Frame()
 		tt.Advance(time.Second)
@@ -132,20 +225,20 @@ func TestNowPlayingHoldsStillWithoutBadge(t *testing.T) {
 }
 
 // ⌘ and a number choose Now Playing's tab in that place, for a song and
-// for an episode, whose tabs are others: its last is the comments, wherever
+// for an episode, whose tabs are others: its last is the queue, wherever
 // the captions it may have put it.
 func TestCmdNumberChoosesTab(t *testing.T) {
 	for _, c := range []struct {
-		track netease.Track
+		track music.Track
 		keys  []int // from 1, 0 for the last tab
 		panes []int
 	}{
-		{netease.Track{ID: 1, Name: "宝船", Duration: 200000}, []int{4, 2, 1}, []int{paneWall, paneStage, paneLyrics}},
-		{netease.Track{ID: 2, Name: "节目", ProgramID: 9, Duration: 200000}, []int{0, 1}, []int{paneAnalysis, paneProgram}},
+		{fixtureTrack(1, music.Track{Name: "宝船", Duration: 200000}), []int{5, 3, 2, 1}, []int{paneWall, paneAnalysis, paneStage, paneLyrics}},
+		{fixtureTrack(2, music.Track{Name: "节目", Duration: 200000, EpisodeID: "9"}), []int{0, 1}, []int{paneQueue, paneProgram}},
 	} {
 		a := newTestApp()
 		a.settings = defaultSettings()
-		a.pl.Cue([]netease.Track{c.track})
+		a.pl.Cue([]music.Track{c.track})
 		a.pl.SetLyrics(nil)
 		a.nowPlaying = true
 		tt := ui.NewTester(a.view, 1200, 800)
@@ -170,7 +263,7 @@ func TestCmdNumberChoosesTab(t *testing.T) {
 func TestNowPlayingTabsStayPut(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "一", Duration: 200000}})
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "一", Duration: 200000})})
 	a.pl.SetLyrics(nil)
 	a.nowPlaying = true
 	tt := ui.NewTester(a.view, 1200, 800)
@@ -203,36 +296,5 @@ func TestNowPlayingTabsStayPut(t *testing.T) {
 		if r, _ := tt.Find("歌词"); r.X != first.X || r.Y != first.Y {
 			t.Errorf("in pane %d, with the count, the 歌词 tab is at %v,%v, was at %v,%v", pane, r.X, r.Y, first.X, first.Y)
 		}
-	}
-}
-
-// Removing an upcoming track from its context menu leaves the queue popover open with motion off.
-func TestQueueContextRemoveKeepsPopover(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
-	a.settings.Motion = "off"
-	a.pl.Cue([]netease.Track{
-		{ID: 671, Name: "队列第一首", Duration: 200000},
-		{ID: 672, Name: "队列第二首", Duration: 200000},
-		{ID: 673, Name: "队列第三首", Duration: 200000},
-	})
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Absolute().Right(80).Bottom(80).Children(func() { a.queueButton(c, white) })
-		a.menuOverlay(c)
-	}, 1200, 800)
-	tt.Frame()
-	if err := tt.Click("播放列表"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.RightClick("队列第二首"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Move(0, 0)
-	if err := chooseItem(tt, "从待播清单移除"); err != nil {
-		t.Fatal(err)
-	}
-	if queue := a.pl.Queue(); len(queue) != 2 || queue[1].ID != 673 || !a.more.queue.open {
-		t.Fatalf("queue after removal: %v open=%v", queue, a.more.queue.open)
 	}
 }

@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The memberships of who is signed in, as NetEase tells them, and the
@@ -45,7 +45,7 @@ func levelNeeds(level string) string {
 
 // memberTag marks a membership by the listener's name: its name and level,
 // in full, or short where room is short ("SVIP 7").
-func memberTag(c *ui.Context, m netease.Membership, short bool) ui.Element {
+func memberTag(c *ui.Context, m music.MemberPlan, short bool) ui.Element {
 	name := m.Name
 	if short {
 		name = strings.TrimPrefix(name, "黑胶")
@@ -57,24 +57,26 @@ func memberTag(c *ui.Context, m netease.Membership, short bool) ui.Element {
 		}
 	}
 	if short {
-		return vipTagSized(c, name, m.SVIP(), 8.5)
+		return vipTagSized(c, name, svip(m), 8.5)
 	}
-	return vipTag(c, name, m.SVIP())
+	return vipTag(c, name, svip(m))
 }
 
-// loadMemberships asks NetEase what memberships the listener signed in
-// holds, for the account row and the settings: kept for that sign-in only.
-var readMemberships = netease.Memberships
-
-func (a *app) loadMemberships(prof *netease.Profile) {
+// loadMemberships asks the account's source what memberships the listener
+// signed in holds, for the account row and the settings: kept for that
+// sign-in only.
+func (a *app) loadMemberships(prof *music.Account) {
 	a.vip = nil
 	a.vipKnown = false
-	if prof == nil || a.win == nil {
+	m := accountExtensions().Membership
+	if prof == nil || m == nil {
 		return
 	}
-	gen, id := a.accountScope.Current(), prof.UserID
+	gen := a.accountScope.Current()
 	go func() {
-		ms, err := readMemberships(id)
+		ctx, cancel := sourceContext()
+		defer cancel()
+		ms, err := m.Memberships(ctx)
 		if err != nil {
 			log.Printf("vip info: %v", err)
 			return
@@ -83,15 +85,22 @@ func (a *app) loadMemberships(prof *netease.Profile) {
 			if gen == a.accountScope.Current() {
 				a.vip = ms
 				a.vipKnown = true
-				a.accountPanel.member = netease.AccountMembership{Label: "普通账户"}
+				a.accountPanel.member.Label = "普通账户"
+				a.accountPanel.member.Expires = time.Time{}
 				if len(ms) > 0 {
-					a.accountPanel.member = netease.AccountMembership{Label: ms[0].Name, Expires: ms[0].Expires}
+					a.accountPanel.member.Label = ms[0].Name
+					if ms[0].Expires > 0 {
+						a.accountPanel.member.Expires = time.UnixMilli(ms[0].Expires)
+					}
 				}
 				a.redraw()
 			}
 		})
 	}()
 }
+
+// svip reports whether m is 黑胶SVIP, the one that plays 超清母带.
+func svip(m music.MemberPlan) bool { return m.Name == "黑胶SVIP" }
 
 // levelLocked reports why level is of no use to who listens, or "": a
 // lossless level needs 黑胶VIP or SVIP and 超清母带 SVIP, so none of them
@@ -111,15 +120,15 @@ func (a *app) levelLocked(level string) string {
 	if !a.vipKnown {
 		return ""
 	}
-	vip, svip := false, false
+	vip, top := false, false
 	for _, m := range a.vip {
-		if !m.Expires.IsZero() && !m.Expires.After(time.Now()) {
+		if m.Expires > 0 && m.Expires <= time.Now().UnixMilli() {
 			continue
 		}
-		svip = svip || m.SVIP()
-		vip = vip || m.SVIP() || m.Name == "黑胶VIP"
+		top = top || svip(m)
+		vip = vip || svip(m) || m.Name == "黑胶VIP"
 	}
-	if need == "SVIP" && !svip || need == "VIP" && !vip {
+	if need == "SVIP" && !top || need == "VIP" && !vip {
 		return "开通" + name + "后才能使用"
 	}
 	return ""

@@ -3,12 +3,16 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
+	"netease-music-mygo/internal/store"
 )
 
 // uploadTestApp is a signed-in app whose uploads wait until cancelled.
@@ -17,19 +21,16 @@ func uploadTestApp(t *testing.T) *app {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
-	a.profile = &netease.Profile{UserID: 1, Nickname: "小明"}
+	a.profile = &music.Account{ID: "1", Name: "小明"}
 	a.up.user = 1
 	old := uploadToCloud
-	uploadToCloud = func(ctx context.Context, _ string, _ netease.CloudUploadMeta, _ func(int64, int64)) (int64, error) {
+	uploadToCloud = func(ctx context.Context, path string, meta music.UploadMeta, progress func(sent, total int64)) (string, error) {
 		<-ctx.Done()
-		return 0, ctx.Err()
+		return "", ctx.Err()
 	}
 	oldFetch := fetchCloud
-	fetchCloud = func(context.Context) (*netease.CloudDrive, error) { return &netease.CloudDrive{}, nil }
-	t.Cleanup(func() {
-		a.up.queue.stop()
-		uploadToCloud, fetchCloud = old, oldFetch
-	})
+	fetchCloud = func() (*music.CloudDrive, error) { return &music.CloudDrive{}, nil }
+	t.Cleanup(func() { uploadToCloud, fetchCloud = old, oldFetch })
 	return a
 }
 
@@ -45,13 +46,12 @@ func TestUploadQueue(t *testing.T) {
 	if a.up.queue.running == nil || a.up.queue.running.Title != "甲" || len(a.up.queue.waiting) != 1 {
 		t.Fatalf("job %+v queue %+v", a.up.queue.running, a.up.queue.waiting)
 	}
-	a.queueUploads([]cloudUpload{{Path: songs[1].Path}}, 0)
+	a.queueUploads([]cloudUpload{{Path: `c:\music\B.FLAC`}}, 0)
 	if len(a.up.queue.waiting) != 1 || a.toast != "这些歌曲已经在上传列表里" {
 		t.Fatalf("queued twice: %+v, toast %q", a.up.queue.waiting, a.toast)
 	}
 
 	// The one going up fails: it is kept to try again, and the next starts.
-	a.up.queue.cancel()
 	a.finishUpload(errors.New("netease: 上传文件失败"))
 	if len(a.up.queue.failed) != 1 || a.up.queue.failed[0].reason != "上传文件失败" {
 		t.Fatalf("failed %+v", a.up.queue.failed)
@@ -76,7 +76,6 @@ func TestUploadQueue(t *testing.T) {
 	}
 
 	// Done, the drive is read again.
-	a.up.queue.cancel()
 	a.finishUpload(nil)
 	if a.toast != "已上传到云盘：乙" || a.up.queue.running == nil {
 		t.Fatalf("toast %q job %+v", a.toast, a.up.queue.running)
@@ -103,7 +102,7 @@ func TestUploadSkipsOtherFiles(t *testing.T) {
 // what goes up and cancels what is chosen.
 func TestUploadList(t *testing.T) {
 	a := uploadTestApp(t)
-	a.cloud.drive = &netease.CloudDrive{}
+	a.cloud.drive = &music.CloudDrive{}
 	a.route = route{page: pageCloud}
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Frame()
@@ -161,13 +160,195 @@ func TestUploadsStayWithTheirAccount(t *testing.T) {
 		t.Fatalf("toast %q", a.toast)
 	}
 
-	a.uploadsFor(&netease.Profile{UserID: 2})
+	a.uploadsFor(&music.Account{ID: "2"})
 	if a.up.queue.running != nil || len(a.up.queue.waiting) != 0 {
 		t.Fatalf("another account took the queue: job %+v queue %+v", a.up.queue.running, a.up.queue.waiting)
 	}
 
-	a.uploadsFor(&netease.Profile{UserID: 1})
+	a.uploadsFor(&music.Account{ID: "1"})
 	if a.up.queue.running == nil || a.up.queue.running.Title != "甲" || len(a.up.queue.waiting) != 1 {
 		t.Fatalf("not restored for its account: job %+v queue %+v", a.up.queue.running, a.up.queue.waiting)
+	}
+}
+
+// A queue kept by an earlier version, in one file for any account, is taken
+// up by the first account that signs in, and not while nobody is signed in.
+func TestUploadsOldQueueFile(t *testing.T) {
+	a := uploadTestApp(t)
+	a.up.user = 0
+	old := a.oldUploadQueuePath()
+	if err := os.WriteFile(old, []byte(`{"queue":[{"path":"C:\\Music\\a.mp3","title":"甲","size":1048576}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.uploadsFor(nil)
+	if a.up.queue.running != nil {
+		t.Fatal("restored with nobody signed in")
+	}
+	a.uploadsFor(&music.Account{ID: "5"})
+	if a.up.queue.running == nil || a.up.queue.running.Title != "甲" {
+		t.Fatalf("not restored: %+v", a.up.queue.running)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatal("the old file is still there, for the next account to take")
+	}
+	if _, err := os.Stat(a.uploadQueuePath()); err != nil {
+		t.Fatal("not kept for the account:", err)
+	}
+	t.Cleanup(func() { a.up.queue.stop() })
+}
+
+// A failed commit keeps both kinds of legacy jobs; recovery starts them only
+// once the destination is committed and the old file is retired.
+func TestUploadsLegacyMigrationRetriesFailedCommit(t *testing.T) {
+	a, legacy, unblock := blockedLegacyUploadMigration(t)
+	defer a.up.queue.stop()
+
+	a.restoreUploadQueue()
+	if a.up.queue.restored || a.up.queue.count() != 0 || len(a.up.queue.failed) != 0 {
+		t.Fatal("jobs were restored even though the account queue could not be written")
+	}
+	if contents, err := os.ReadFile(a.oldUploadQueuePath()); err != nil || !slices.Equal(contents, legacy) {
+		t.Fatalf("old jobs after failed commit: %s (%v)", contents, err)
+	}
+	a.queueUploads([]cloudUpload{{Path: "new-job.mp3"}}, 0)
+	if a.up.queue.count() != 0 {
+		t.Fatal("uploads started while migration was incomplete")
+	}
+
+	unblock()
+	a.restoreUploadQueue()
+	a.restoreUploadQueue()
+	kept, ok := readQueueFile[cloudUpload, cloudUpload](a.uploadQueuePath())
+	if !ok || len(kept.Queue) != 2 || len(kept.Failed) != 1 || kept.Failed[0].Reason != "waiting for retry" {
+		t.Fatalf("saved queue %+v, readable %v", kept, ok)
+	}
+	if a.up.queue.count() != 2 || upFailed(a)["failed"] != "waiting for retry" {
+		t.Fatalf("restored waiting %v, failed %v", upWaiting(a), upFailed(a))
+	}
+	if _, err := os.Stat(a.oldUploadQueuePath()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("legacy queue remains after commit: %v", err)
+	}
+}
+
+// If the app exits between committing and cleaning up, neither a repeat sign-in
+// nor another account can start a second copy of the legacy queue.
+func TestUploadsLegacyMigrationResumesAfterCommit(t *testing.T) {
+	a, legacy, unblock := blockedLegacyUploadMigration(t)
+	a.restoreUploadQueue()
+	unblock()
+	// Represent the last write of the interrupted process, with both files present.
+	if err := writeFileAtomic(a.uploadQueuePath(), legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	b := uploadTestApp(t)
+	b.settings.path = a.settings.path
+	b.up.user = 0
+	b.uploadsFor(&music.Account{ID: "2"})
+	if b.up.queue.count() != 0 || len(b.up.queue.failed) != 0 {
+		t.Fatal("another account took the committed legacy jobs")
+	}
+	b.uploadsFor(&music.Account{ID: strconv.FormatInt(a.up.user, 10)})
+	defer b.up.queue.stop()
+	b.restoreUploadQueue()
+	if u, ok := upRunning(b); !ok || u.Title != "first" || len(upWaiting(b)) != 1 ||
+		upFailed(b)["failed"] != "waiting for retry" {
+		t.Fatalf("restored running %+v, waiting %v, failed %v", u, upWaiting(b), upFailed(b))
+	}
+	if _, err := os.Stat(a.oldUploadQueuePath()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("recovery left the old queue: %v", err)
+	}
+}
+
+// Malformed legacy data stays on disk while the modern account queue restores normally.
+func TestUploadsLegacyMigrationPreservesMalformedFile(t *testing.T) {
+	a := uploadTestApp(t)
+	defer a.up.queue.stop()
+	legacy := []byte(`{"queue":[`)
+	if err := os.WriteFile(a.oldUploadQueuePath(), legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saveQueueFile(a.uploadQueuePath(), []cloudUpload{{Path: "account.mp3"}}, []cloudUpload(nil))
+
+	a.restoreUploadQueue()
+	if u, ok := upRunning(a); !ok || u.Path != "account.mp3" {
+		t.Fatalf("did not resume the account's queue: %+v", u)
+	}
+	if contents, err := os.ReadFile(a.oldUploadQueuePath()); err != nil || !slices.Equal(contents, legacy) {
+		t.Fatalf("malformed file was changed: %s (%v)", contents, err)
+	}
+}
+
+func blockedLegacyUploadMigration(t *testing.T) (*app, []byte, func()) {
+	t.Helper()
+	a := uploadTestApp(t)
+	legacy := []byte(`{"queue":[{"path":"first.mp3","title":"first"},{"path":"second.flac","title":"second"}],"failed":[{"path":"failed.mp3","title":"failed","reason":"waiting for retry"}]}`)
+	if err := os.WriteFile(a.oldUploadQueuePath(), legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	part := a.uploadQueuePath() + ".part"
+	if err := os.Mkdir(part, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	blocker := filepath.Join(part, "block")
+	if err := os.WriteFile(blocker, []byte("blocked"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return a, legacy, func() {
+		t.Helper()
+		if err := os.Remove(blocker); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(part); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// An unconfirmed publish stays out of the automatic upload queue.
+func TestUploadPublishPending(t *testing.T) {
+	a := uploadTestApp(t)
+	a.queueUploads([]cloudUpload{{Path: "song.mp3", Title: "song", Size: 123}}, 0)
+	a.finishUpload(music.ErrPublishPending)
+	q := &a.up.queue
+	if q.running != nil || len(q.waiting) != 0 || len(q.failed) != 1 || a.up.sentSome {
+		t.Fatal("unconfirmed song was lost, restarted or counted as uploaded")
+	}
+}
+
+// A queue brought over from 1.5 waits paused whenever its account first
+// signs in, not only when that is the launch that imported it; once the app
+// has kept it again, an ordinary restart leaves it as it was.
+func TestImportedUploadQueuePausedLater(t *testing.T) {
+	a := uploadTestApp(t)
+	dir := filepath.Dir(a.settings.path)
+	if err := os.WriteFile(filepath.Join(dir, "upload-queue-1.json"), []byte(`{"queue":[{"path":"C:\\Music\\a.mp3","title":"甲","size":1048576}],"failed":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	useRecords(t, dir) // the upgrade's launch, signed out: nothing restored
+	useRecords(t, dir) // the next launch
+	later := uploadTestApp(t)
+	later.settings.path = a.settings.path
+	defer later.up.queue.stop()
+	later.restoreUploadQueue()
+	if later.up.queue.running != nil || later.up.queue.count() != 0 || len(later.up.queue.failed) != 1 || later.up.queue.failed[0].reason != "已暂停" {
+		t.Fatalf("imported job not paused: running %v, failed %+v", later.up.queue.running, later.up.queue.failed)
+	}
+	later.saveUploadQueue()
+	var kept store.UploadQueue
+	if err := store.ReadJSON(store.Path(later.uploadQueuePath()), &kept); err != nil || kept.Imported || len(kept.Failed) != 1 {
+		t.Fatalf("kept %+v, %v", kept, err)
+	}
+}
+
+// The picker and dropped files accept the same audio types regardless of case.
+func TestCloudUploadExtensions(t *testing.T) {
+	for _, ext := range []string{"MP3", "flac", "m4a", "ogg", "wav", "ape", "aac", "wma"} {
+		if !uploadable("song." + ext) {
+			t.Error(ext)
+		}
+	}
+	if uploadable("song.mp3.txt") || uploadable("mp3") {
+		t.Fatal("accepted a non-audio file")
 	}
 }

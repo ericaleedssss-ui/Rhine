@@ -5,17 +5,15 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-
-	"netease-music-mygo/internal/netease"
 )
 
 // A guest can refresh expired QR codes and switch methods without keeping a stale login or Cookie.
 func TestGuestLoginRefreshAndSwitch(t *testing.T) {
 	a := newTestApp()
 	a.resetLogin(true)
-	a.login.status = netease.QRWaiting
+	a.login.status = qrWaiting
 	tt := ui.NewTester(func(c *ui.Context) {
-		if a.login.status == netease.QRWaiting && a.login.deadline.IsZero() {
+		if a.login.status == qrWaiting && a.login.deadline.IsZero() {
 			a.login.deadline = c.Now().Add(2 * time.Second)
 		}
 		a.rhineGuestLogin(c, 546, 348)
@@ -30,7 +28,7 @@ func TestGuestLoginRefreshAndSwitch(t *testing.T) {
 
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if a.login.status != netease.QRExpired {
+	if a.login.status != qrExpired {
 		t.Fatal("the countdown did not expire the code")
 	}
 	gen := a.login.gen

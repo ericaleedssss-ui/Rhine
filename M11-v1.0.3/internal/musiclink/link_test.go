@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Share text and common direct/short links resolve only on supported hosts.
@@ -61,40 +61,40 @@ func TestMusicLinkRedirect(t *testing.T) {
 // A cover, live version or tied recordings must never turn into a play action.
 func TestMusicLinkMatch(t *testing.T) {
 	song := Song{Name: "标题 (Live)", Artists: []string{"歌手"}, Album: "现场专辑", Duration: 180 * time.Second}
-	track := func(id int64, title, artist, album string, duration int64) netease.Track {
-		return netease.Track{ID: id, Name: title, Artists: []netease.Artist{{Name: artist}}, Album: netease.Album{Name: album}, Duration: duration}
+	track := func(id string, title, artist, album string, duration int64) music.Track {
+		return music.Track{Source: music.NetEase, ID: id, Name: title, Artists: []music.Artist{{Name: artist}}, Album: music.Album{Name: album}, Duration: duration}
 	}
-	exact := track(1, "标题（Live）", "歌手", "现场专辑", 181000)
-	cover := track(2, "标题 (Live)", "其他歌手", "现场专辑", 180000)
-	studio := track(3, "标题", "歌手", "原版", 180000)
-	long := track(4, "标题 (Live)", "歌手", "现场专辑", 210000)
-	other := track(5, "标题 (Live)", "歌手", "合辑", 180000)
-	if got := match(song, []netease.Track{cover, studio, long, other, exact}); got.ID != exact.ID {
-		t.Fatalf("got %d, want %d", got.ID, exact.ID)
+	exact := track("1", "标题（Live）", "歌手", "现场专辑", 181000)
+	cover := track("2", "标题 (Live)", "其他歌手", "现场专辑", 180000)
+	studio := track("3", "标题", "歌手", "原版", 180000)
+	long := track("4", "标题 (Live)", "歌手", "现场专辑", 210000)
+	other := track("5", "标题 (Live)", "歌手", "合辑", 180000)
+	if got := match(song, []music.Track{cover, studio, long, other, exact}); got.ID != exact.ID {
+		t.Fatalf("got %q, want %q", got.ID, exact.ID)
 	}
 	tied := exact
-	tied.ID = 6
-	if got := match(song, []netease.Track{tied, exact}); got.ID != 0 {
-		t.Fatalf("picked an ambiguous recording: %d", got.ID)
+	tied.ID = "6"
+	if got := match(song, []music.Track{tied, exact}); got.ID != "" {
+		t.Fatalf("picked an ambiguous recording: %q", got.ID)
 	}
-	if got := match(song, []netease.Track{cover, studio, long}); got.ID != 0 {
-		t.Fatalf("picked a different recording: %d", got.ID)
+	if got := match(song, []music.Track{cover, studio, long}); got.ID != "" {
+		t.Fatalf("picked a different recording: %q", got.ID)
 	}
 }
 
 // The QQ credit and NetEase credit identify the same artist, not every version.
 func TestMusicLinkMatchCrossPlatformArtistCredit(t *testing.T) {
 	song := Song{Name: "銀の龍の背に乗って", Artists: []string{"中岛美雪"}, Duration: 376093 * time.Millisecond}
-	studio := netease.Track{ID: 624751, Name: song.Name, Artists: []netease.Artist{{Name: "中島みゆき"}}, Duration: 376093}
+	studio := music.Track{Source: music.NetEase, ID: "624751", Name: song.Name, Artists: []music.Artist{{Name: "中島みゆき"}}, Duration: 376093}
 	mix := studio
-	mix.ID, mix.Name = 624759, studio.Name+"(TV MIX)"
+	mix.ID, mix.Name = "624759", studio.Name+"(TV MIX)"
 	live := studio
-	live.ID, live.Duration = 2731365783, 382360
-	if got := match(song, []netease.Track{mix, live}); got.ID != 0 {
-		t.Fatalf("matched a different recording: %d", got.ID)
+	live.ID, live.Duration = "2731365783", 382360
+	if got := match(song, []music.Track{mix, live}); got.ID != "" {
+		t.Fatalf("matched a different recording: %q", got.ID)
 	}
-	if got := match(song, []netease.Track{mix, live, studio}); got.ID != studio.ID {
-		t.Fatalf("matched %d, want %d", got.ID, studio.ID)
+	if got := match(song, []music.Track{mix, live, studio}); got.ID != studio.ID {
+		t.Fatalf("matched %q, want %q", got.ID, studio.ID)
 	}
 }
 
@@ -133,6 +133,6 @@ func TestMusicLinkLive(t *testing.T) {
 			t.Errorf("%s: %+v, %v", text, result, err)
 			continue
 		}
-		t.Logf("%s · %s · catalog ID %d", link.Platform, result.Song.Name, result.Exact.ID)
+		t.Logf("%s · %s · catalog ID %s", link.Platform, result.Song.Name, result.Exact.ID)
 	}
 }

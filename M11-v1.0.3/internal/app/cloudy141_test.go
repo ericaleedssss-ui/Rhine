@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/player"
 )
 
 // The badge uses the decoded resolution without treating lossy audio as Hi-Res.
@@ -21,7 +21,7 @@ func TestQualityTier(t *testing.T) {
 		{"lossless", 2822400, 1, "Hi-Res"},
 		{"jymaster", 96000, 24, "超清母带"},
 	} {
-		if got := qualityTier(&netease.Stream{Level: tc.level}, tc.rate, tc.bits); got != tc.want {
+		if got, _ := qualityTier(&player.Stream{Level: tc.level}, tc.rate, tc.bits); got != tc.want {
 			t.Errorf("%s %d Hz %d bits: got %q, want %q", tc.level, tc.rate, tc.bits, got, tc.want)
 		}
 	}

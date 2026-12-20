@@ -160,7 +160,7 @@ func (s *wavStream) format() (rate, bits int) { return s.rate, s.valid }
 func (s *wavStream) seek(frame int64) {
 	s.pos = frame
 	at := s.start + frame*int64(s.align)
-	s.r = bufio.NewReaderSize(&downloadReader{d: s.dl, pos: at}, 64<<10)
+	s.r = bufio.NewReaderSize(&downloadReader{d: s.dl, pos: at, rebuffer: s.dl.parent == nil}, 64<<10)
 }
 
 func (s *wavStream) Read(dst []float32) (int, error) {

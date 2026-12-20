@@ -6,7 +6,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"image"
 	"image/png"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
+	"netease-music-mygo/internal/picture"
 	"netease-music-mygo/internal/player"
 	"os"
 	"path/filepath"
@@ -19,13 +20,13 @@ func TestHomeWeeklyRetryInput(t *testing.T) {
 	old, oldRank := recentPlaysFor, homeWeekRankingFor
 	defer func() { recentPlaysFor, homeWeekRankingFor = old, oldRank }()
 	called := make(chan struct{}, 4)
-	recentPlaysFor = func() ([]netease.Play, error) {
+	recentPlaysFor = func() ([]music.Play, error) {
 		called <- struct{}{}
 		return nil, errors.New("offline")
 	}
-	homeWeekRankingFor = func(int64) ([]netease.Ranked, error) { return nil, errors.New("offline") }
+	homeWeekRankingFor = func(string) ([]music.Ranked, error) { return nil, errors.New("offline") }
 	a := homeFixture(t)
-	a.listen = listenState{uid: a.profile.UserID, loaded: true}
+	a.listen = listenState{uid: neteaseNum(a.profile.ID), loaded: true}
 	a.homeSections.weekly.err = "网易云最近播放同步失败"
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.pal = paletteFor(c.Theme())
@@ -129,8 +130,8 @@ func TestHomeCurrentCoverFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	url := "https://example.com/current-cover"
-	a.daily[0].Album.PicURL = url
-	a.art.add(netease.Sized(url, 96)+"#backdrop", &artwork{bmp: ui.NewBitmap(img), backdrop: ui.NewBitmap(blurImage(img))})
+	a.daily[0].Album.ImageURL = url
+	a.art.add(picture.Sized(url, 96)+"#backdrop", &artwork{bmp: ui.NewBitmap(img), backdrop: ui.NewBitmap(blurImage(img))})
 	a.pl.Restore(player.Session{Queue: a.daily[:1], Order: []int{0}})
 	var glass image.Image
 	tt := ui.NewTester(a.view, 1280, 800)

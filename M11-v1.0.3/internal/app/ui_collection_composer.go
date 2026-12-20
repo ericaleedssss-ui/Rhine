@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 var magazineEmoji = [...]string{"😊", "😂", "🥲", "🥰", "😍", "😎", "😭", "🤔", "😴", "🙌", "👏", "👍", "❤️", "💔", "🎶", "🎧", "✨", "🌙", "🌧️", "☀️", "🌸", "🔥", "🎉"}
@@ -87,16 +87,16 @@ func (a *app) magazinePicker(c *ui.Context) {
 		default:
 			ui.Scroll(c.Key("results")).Height(float32(min(4, len(m.mentionRows))) * 32).Children(func() {
 				for _, u := range m.mentionRows {
-					b := ui.ButtonBase(c.Key(u.UserID)).Height(32).PaddingX(4).Gap(8).Radius(8).AlignItems(ui.Center).Label(u.Nickname)
+					b := ui.ButtonBase(c.Key(u.ID)).Height(32).PaddingX(4).Gap(8).Radius(8).AlignItems(ui.Center).Label(u.Name)
 					if b.Hovered() {
 						b.Background(magazineOrange.Alpha(.07))
 					}
 					b.Children(func() {
-						a.cover(c, u.AvatarURL, 54, 24, 12)
-						ui.Text(c, u.Nickname).FontSize(12).SingleLine().Shrink(1).MinWidth(0)
+						a.cover(c, u.ImageURL, 54, 24, 12)
+						ui.Text(c, u.Name).FontSize(12).SingleLine().Shrink(1).MinWidth(0)
 					})
 					if b.Clicked() {
-						a.insertMagazineText("@" + u.Nickname + " ")
+						a.insertMagazineText("@" + u.Name + " ")
 						c.Invalidate()
 					}
 				}
@@ -114,16 +114,22 @@ func (a *app) searchMagazineMentions() {
 	query := strings.TrimSpace(m.mentionQuery)
 	m.mentionToken++
 	m.mentionAsked, m.mentionBusy, m.mentionErr = query, true, ""
-	id, gen, rev, token := a.profile.UserID, a.accountScope.Current(), s.revision, m.mentionToken
+	gen, rev, token := a.accountScope.Current(), s.revision, m.mentionToken
 	go func() {
-		var rows []netease.User
+		var rows []music.User
 		var err error
-		if query == "" {
-			rows, _, err = netease.UserConnections(id, false, 0)
-		} else {
-			var result netease.SearchResult
-			result, err = netease.SearchPage(query, netease.SearchUsers, 24, 0)
-			rows = result.Users
+		if query != "" {
+			var src music.Source
+			src, err = sources.Of(accountRef(""))
+			if err == nil {
+				ctx, cancel := sourceContext()
+				defer cancel()
+				var result *music.SearchResult
+				result, err = src.Search(ctx, query, music.SearchUsers, 24, 0)
+				if err == nil && result != nil {
+					rows = result.Users
+				}
+			}
 		}
 		a.post(func() {
 			if gen != a.accountScope.Current() || rev != s.revision || token != m.mentionToken {

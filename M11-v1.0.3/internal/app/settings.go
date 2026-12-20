@@ -2,13 +2,17 @@ package app
 
 import (
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
 
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/player"
+	"netease-music-mygo/internal/store"
 )
 
 // settings are the listener's choices, kept in settings.json in the user
@@ -96,6 +100,9 @@ type settings struct {
 	// Quality is the level of the streams: standard, higher, exhigh,
 	// lossless or hires.
 	Quality string `json:"quality"`
+	// SourceQuality is the level of each other source's songs, by the
+	// source's own name for it: Quality is the account source's.
+	SourceQuality map[string]string `json:"sourceQuality,omitempty"`
 	// Appearance is light, dark, or system to follow the system.
 	Appearance string `json:"appearance"`
 	// Font is the font of the app's text (uiFonts): empty for the default.
@@ -167,9 +174,15 @@ type settings struct {
 	Shortcuts map[string]string `json:"shortcuts,omitempty"`
 	// LyricScale is the size of lyrics, of their size as designed: 0 for 1.
 	LyricScale float64 `json:"lyricScale,omitempty"`
-	// LyricShift is how many milliseconds a song's lyrics run early, by its
-	// ID, where they don't keep time with it.
-	LyricShift map[int64]int `json:"lyricShift,omitempty"`
+	// LyricShift is how many milliseconds a song's lyrics run early, where
+	// they don't keep time with it.
+	LyricShift savedMap[int] `json:"lyricShift,omitempty"`
+	// SceneSong and SceneArtist are the group of sets 换景 sets a song in,
+	// as the listener chose it for the song or for its first artist (by the
+	// song's source and the artist's ID): 0 安静, 1 复古纸感, 2 几何科技,
+	// 3 流行高能. A song's own comes first.
+	SceneSong   savedMap[int] `json:"sceneSong,omitempty"`
+	SceneArtist savedMap[int] `json:"sceneArtist,omitempty"`
 	// DeskLyrics shows the lyrics in a window of their own, over the others,
 	// at DeskX and DeskY, or at the foot of the screen, DeskScale of their
 	// size as designed. DeskLock lets the pointer through them.
@@ -197,9 +210,6 @@ type settings struct {
 	StageHiRes  bool `json:"stageHiRes,omitempty"`
 	// Chisu is how 尺素 writes (stage_chisu.go), as its menu sets it.
 	Chisu chisuTune `json:"chisu,omitzero"`
-	// SceneSong and SceneArtist are the group of sets 换景 sets a song in.
-	SceneSong   map[int64]int `json:"sceneSong,omitempty"`
-	SceneArtist map[int64]int `json:"sceneArtist,omitempty"`
 	// Volume is where the volume was left, from 0 to 1.
 	Volume float64 `json:"volume"`
 	// Normalize evens out the loudness of tracks, by what NetEase
@@ -286,6 +296,8 @@ type settings struct {
 	SidebarWeather       bool   `json:"sidebarWeather"`
 	SidebarWeatherAutoIP bool   `json:"sidebarWeatherAutoIP"`
 	SidebarWeatherCity   string `json:"sidebarWeatherCity,omitempty"`
+	// Keep orders belonging to other sources when editing this account.
+	otherOrders map[music.Ref][]music.Ref
 	// PlaylistSort is how the listener's page lists playlists: empty for
 	// NetEase's own order, name or songs.
 	PlaylistSort string `json:"playlistSort,omitempty"`
@@ -297,12 +309,16 @@ type settings struct {
 	// "custom" once a band moved.
 	Effects       player.Effects `json:"effects"`
 	EffectsPreset string         `json:"effectsPreset,omitempty"`
+	// NetEaseOffered is that the listener of 1.x was offered the official
+	// NetEase plugin, once; the home page offers it after.
+	NetEaseOffered bool `json:"netEaseOffered,omitempty"`
 	// PowerSaver has the effects that cost power turned off, SaverBefore
 	// keeping how they were, to put back as it is turned off again.
 	PowerSaver  bool          `json:"powerSaver,omitempty"`
 	SaverBefore *savedEffects `json:"saverBefore,omitempty"`
 
-	path string // where they were loaded from, and are saved to
+	path   string // where they were loaded from, and are saved to
+	loaded bool   // read from an existing settings file
 }
 
 // The island is opt-in. A saved Notch preference is loaded over this default.
@@ -320,16 +336,53 @@ func settingsPath() (string, error) {
 
 // loadSettings reads the settings, or returns the defaults.
 func loadSettings() settings {
-	s := defaultSettings()
-	if path, err := settingsPath(); err == nil {
-		if b, err := os.ReadFile(path); err == nil {
-			json.Unmarshal(b, &s)
-			s.migrate(b)
-		}
-		s.path = path
-	} else {
+	path, err := settingsPath()
+	if err != nil {
+		s := defaultSettings()
 		s.pathErr = err
+		return s
 	}
+	return loadSettingsFrom(path)
+}
+
+// loadSettingsFrom reads the settings at path, or returns the defaults. A
+// file that does not parse is moved aside to settings.json.bad first, so
+// the next save, of the defaults, does not lose what it held for good.
+func loadSettingsFrom(path string) settings {
+	s := defaultSettings()
+	dest := store.Path(path)
+	if b, err := os.ReadFile(dest); err == nil {
+		var loadErr error
+		if dest == path {
+			loadErr = json.Unmarshal(b, &s)
+		} else {
+			v := settingsRecord{settings: &s}
+			loadErr = json.Unmarshal(b, &v)
+			s.LyricShift, s.SceneSong, s.SceneArtist = v.LyricShift, v.SceneSong, v.SceneArtist
+			s.SidebarManualOrder = make(map[int64][]int64)
+			s.otherOrders = v.SidebarManualOrder
+			for user, lists := range v.SidebarManualOrder {
+				if user.Source == music.NetEase {
+					uid := neteaseNum(user.ID)
+					s.SidebarManualOrder[uid] = nil
+					for _, list := range lists {
+						if list.Source == music.NetEase {
+							s.SidebarManualOrder[uid] = append(s.SidebarManualOrder[uid], neteaseNum(list.ID))
+						}
+					}
+				}
+			}
+		}
+		if err := loadErr; err != nil {
+			log.Println("settings:", err)
+			os.Rename(dest, dest+".bad")
+			s = defaultSettings()
+		} else {
+			s.migrate(b)
+			s.loaded = true
+		}
+	}
+	s.path = path
 	return s
 }
 
@@ -339,6 +392,26 @@ func (s settings) save() error {
 	path := s.path
 	if path == "" {
 		return s.pathErr
+	}
+	if store.Path(path) != path {
+		orders := make(map[music.Ref][]music.Ref)
+		for user, lists := range s.otherOrders {
+			if user.Source != music.NetEase {
+				orders[user] = lists
+			}
+		}
+		for uid, lists := range s.SidebarManualOrder {
+			user := neteaseRef(uid)
+			for _, id := range lists {
+				orders[user] = append(orders[user], neteaseRef(id))
+			}
+			for _, list := range s.otherOrders[user] {
+				if list.Source != music.NetEase {
+					orders[user] = append(orders[user], list)
+				}
+			}
+		}
+		return store.Save(path, settingsRecord{&s, s.LyricShift, s.SceneSong, s.SceneArtist, orders}, s)
 	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
@@ -484,4 +557,53 @@ func (s *settings) setGlassChoice(place glassLocation, value int) {
 	case glassAnalysis:
 		s.AnalysisFrost = !liquid
 	}
+}
+
+// savedMap is what the app keeps of songs or artists in its files. The
+// files keep it by NetEase's number, or a file's negative one, as 1.5 did,
+// so they keep only those of NetEase and of files.
+type savedMap[V any] map[music.Ref]V
+
+// keepsSetting reports whether ref is one the files can keep.
+func keepsSetting(ref music.Ref) bool {
+	return (ref.Source == music.NetEase || ref.Source == music.Local) && ref.ID != ""
+}
+
+func (m savedMap[V]) MarshalJSON() ([]byte, error) {
+	out := make(map[string]V, len(m))
+	for ref, v := range m {
+		if keepsSetting(ref) {
+			out[ref.ID] = v
+		}
+	}
+	return json.Marshal(out)
+}
+
+func (m *savedMap[V]) UnmarshalJSON(b []byte) error {
+	var in map[int64]V
+	if err := json.Unmarshal(b, &in); err != nil {
+		return err
+	}
+	*m = make(savedMap[V], len(in))
+	for id, v := range in {
+		ref := music.Ref{Source: music.NetEase, ID: strconv.FormatInt(id, 10)}
+		if id < 0 {
+			ref.Source = music.Local
+		}
+		(*m)[ref] = v
+	}
+	return nil
+}
+
+// The four reference fields shadow their numeric counterparts in settings.
+type settingsRecord struct {
+	*settings
+	LyricShift         map[music.Ref]int         `json:"lyricShift,omitempty"`
+	SceneSong          map[music.Ref]int         `json:"sceneSong,omitempty"`
+	SceneArtist        map[music.Ref]int         `json:"sceneArtist,omitempty"`
+	SidebarManualOrder map[music.Ref][]music.Ref `json:"sidebarManualOrder,omitempty"`
+}
+
+func (s *settings) keeps(ref music.Ref) bool {
+	return keepsSetting(ref) || !ref.IsZero() && store.Path(s.path) != s.path
 }

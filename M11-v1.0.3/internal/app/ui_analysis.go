@@ -12,7 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/lyrics"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/player"
 )
 
@@ -107,7 +107,7 @@ type anView struct {
 	songOK             bool
 	key                string
 	keySure            float32
-	of                 int64
+	of                 music.TrackKey
 	// paused is 0 playing to 1 paused, eased: paused, all holds as it was,
 	// greyed.
 	paused float32
@@ -148,7 +148,7 @@ type anView struct {
 	// is in the play order, and where it goes as another comes, as the
 	// cover in the lyrics' view does; outAt is when the new song's record
 	// began to come out of its sleeve, zero when out.
-	sleeveTrack int64
+	sleeveTrack music.TrackKey
 	sleeveAt    int
 	sleeveExit  *ui.Motion
 	outAt       time.Time
@@ -156,7 +156,7 @@ type anView struct {
 	// The lyrics, as the wallpaper has them: the line sung leaves, down and
 	// fading, and comes back as the next; the line under it changes on its
 	// own, fading over.
-	lineTrack int64
+	lineTrack music.TrackKey
 	line      int
 	main      string    // the line sung, as shown
 	mainNext  string    // what takes its place as it comes back
@@ -196,8 +196,8 @@ const (
 // anSleeveKey and anWhatKey are the keys of the sleeve and of what plays,
 // each a song's own, for another song's to come in as it goes.
 type (
-	anSleeveKey struct{ track int64 }
-	anWhatKey   struct{ track int64 }
+	anSleeveKey struct{ track music.TrackKey }
+	anWhatKey   struct{ track music.TrackKey }
 )
 
 // anTextSwap is how what plays fades over to another song's.
@@ -239,9 +239,9 @@ func (v *anView) step(now time.Time, pl *player.Player) {
 		v.paused += (1 - v.paused) * pk
 	}
 	v.beat = max(0, v.beat-dt*4)
-	if cur := pl.Current(); cur != nil && cur.ID != v.of {
+	if cur := pl.Current(); cur != nil && cur.Key() != v.of {
 		// Another song: what was of the last one goes.
-		v.of = cur.ID
+		v.of = cur.Key()
 		v.peakSong, v.clips, v.key, v.keySure, v.songOK = 0, 0, "", 0, false
 		v.readAt = time.Time{}
 	}
@@ -553,7 +553,7 @@ func anFloor(s float32) float32 { return min(.85, 1.4*s) }
 
 // analysisPane fills Now Playing with the analysis of tr playing; calm,
 // its buttons fade.
-func (a *app) analysisPane(c *ui.Context, tr *netease.Track, art *artwork, accent ui.Color, w, h float32, pointerIn bool, calm float32) {
+func (a *app) analysisPane(c *ui.Context, tr *music.Track, art *artwork, accent ui.Color, w, h float32, pointerIn bool, calm float32) {
 	pl := a.pl
 	top := topBar(c) + npTabsHeight + 16
 	s, tall := analysisScale(w, h, top)
@@ -596,8 +596,8 @@ func (a *app) analysisPane(c *ui.Context, tr *netease.Track, art *artwork, accen
 		// the lyrics' view, and its record comes out of it; what plays
 		// fades over.
 		var enter, textIn *ui.Motion
-		if order, at := pl.PlayOrder(); st.sleeveTrack != tr.ID {
-			if st.sleeveExit != nil && st.sleeveTrack != 0 {
+		if order, at := pl.PlayOrder(); st.sleeveTrack != tr.Key() {
+			if st.sleeveExit != nil && st.sleeveTrack != (music.TrackKey{}) {
 				dir := float32(stepDir(st.sleeveAt, at, len(order)))
 				// Its copy leaves from this frame on, which first knows the way.
 				st.sleeveExit.X = -dir * S(anCover) * 0.5
@@ -607,9 +607,9 @@ func (a *app) analysisPane(c *ui.Context, tr *netease.Track, art *artwork, accen
 					st.outAt = c.Now()
 				}
 			}
-			st.sleeveTrack, st.sleeveAt, st.sleeveExit = tr.ID, at, &ui.Motion{Scale: 0.92}
+			st.sleeveTrack, st.sleeveAt, st.sleeveExit = tr.Key(), at, &ui.Motion{Scale: 0.92}
 		}
-		id := tr.ID
+		id := tr.Key()
 		// The sleeves have a parent of their own, and what plays too: the
 		// copy of one going goes under its siblings, which would be the
 		// card's glass, blurring it as it went.
@@ -1260,7 +1260,7 @@ func (a *app) anGram(p *ui.Painter, now time.Time, accent ui.Color) {
 // the wallpaper has them: the line sung, giving way, goes down a little
 // and fades, and the next comes back up into its place; the line under it
 // fades over to its next on its own.
-func (a *app) anLyrics(p *ui.Painter, r ui.Rect, s float32, tr *netease.Track) {
+func (a *app) anLyrics(p *ui.Painter, r ui.Rect, s float32, tr *music.Track) {
 	v := &a.an
 	lines, loaded := a.shownLyrics()
 	pos := a.pl.Position()
@@ -1290,9 +1290,9 @@ func (a *app) anLyrics(p *ui.Painter, r ui.Rect, s float32, tr *netease.Track) {
 		}
 	}
 	t := p.Now()
-	if v.lineTrack != tr.ID {
+	if v.lineTrack != tr.Key() {
 		// A song's first lines come in as they are.
-		v.lineTrack, v.line, v.main, v.mainNext, v.mainAt, v.sub, v.subWas, v.subAt = tr.ID, cur, now, now, time.Time{}, next, "", time.Time{}
+		v.lineTrack, v.line, v.main, v.mainNext, v.mainAt, v.sub, v.subWas, v.subAt = tr.Key(), cur, now, now, time.Time{}, next, "", time.Time{}
 	}
 	if cur != v.line || now != v.mainNext {
 		v.line, v.mainNext = cur, now
@@ -1392,11 +1392,12 @@ func (a *app) anSourceChips() (chips []string, more bool) {
 		chips = append(chips, kind)
 	}
 	rate, bits := pl.SourceFormat()
-	if level := qualityTier(st, rate, bits); level != "" {
-		chips = append(chips, level)
-	} else if level := anLevels[st.Level]; level != "" {
-		chips = append(chips, level)
-	} else if path != "" {
+	// What the badge under the progress says, where it says anything.
+	if l, _ := qualityTier(st, rate, bits); l != "" {
+		chips = append(chips, l)
+	} else if l := anLevels[st.Level]; l != "" && (!music.Lossless(st.Level) || st.Path == "") {
+		chips = append(chips, l)
+	} else if st.Path != "" {
 		chips = append(chips, "本地文件")
 	}
 	switch {

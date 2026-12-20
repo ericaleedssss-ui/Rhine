@@ -2,7 +2,7 @@ package app
 
 import (
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"os"
 	"testing"
 	"time"
@@ -11,7 +11,7 @@ import (
 // Dragging the home FM waveform seeks only on release, including outside its bounds.
 func TestHomeFMWaveSeek(t *testing.T) {
 	a := newTestApp()
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "FM", Duration: 200000}})
+	a.pl.Cue([]music.Track{{ID: 1, Name: "FM", Duration: 200000}})
 	a.pl.AttachRadio("fm:DEFAULT", nil)
 	a.pl.Hold(10 * time.Second)
 	tt := ui.NewTester(func(c *ui.Context) { a.pal = paletteFor(c.Theme()); a.rhineFM(c, 0, 400, 1) }, 400, 240)
@@ -64,7 +64,7 @@ func TestHomeFMWaveFrames(t *testing.T) {
 		a := newTestApp()
 		name := "fm-idle"
 		if has {
-			a.pl.Cue([]netease.Track{{ID: 1, Name: "午前の光", Duration: 200000}})
+			a.pl.Cue([]music.Track{{ID: 1, Name: "午前の光", Duration: 200000}})
 			a.pl.AttachRadio("fm:DEFAULT", nil)
 			a.pl.Hold(70 * time.Second)
 			name = "fm-hover"

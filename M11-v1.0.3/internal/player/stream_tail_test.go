@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"netease-music-mygo/internal/netease"
 )
 
 // A reader that jumped near the end of a song still coming in ends there,
@@ -46,14 +44,14 @@ func TestJumpToTailEndsWithoutHead(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := NewCache(t.TempDir(), 1<<30)
-	dl := c.download(14, &netease.Stream{URL: srv.URL, Size: int64(len(body)), Level: "exhigh", Type: "mp3"})
+	dl := c.download("14", &Stream{URL: srv.URL, Size: int64(len(body)), Level: "exhigh", Type: "mp3"})
 	defer dl.Close()
 	if !dl.waitAt(0, 4096) {
 		t.Fatal("head brought nothing in")
 	}
 
 	from := int64(len(body) - 3000)
-	r := &downloadReader{d: dl, pos: from}
+	r := &downloadReader{d: dl, pos: from, rebuffer: true}
 	done := make(chan []byte, 1)
 	go func() {
 		got, _ := io.ReadAll(r)

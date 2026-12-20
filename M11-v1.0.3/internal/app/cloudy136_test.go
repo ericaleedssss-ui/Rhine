@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Browsing more than the page budget evicts old pages, without discarding a
@@ -16,17 +16,18 @@ func TestCloudy136PageCache(t *testing.T) {
 	a := newTestApp()
 	a.pageSeen = map[route]time.Time{}
 	for id := int64(1); id <= maxCachedPlaylists+2; id++ {
-		a.playlists[id] = &netease.Playlist{ID: id}
-		a.pageSeen[pageKey(pagePlaylist, id)] = time.Unix(id, 0)
+		ref := neteaseRef(id)
+		a.playlists[ref] = &music.Playlist{ID: ref.ID}
+		a.pageSeen[pageKey(pagePlaylist, ref)] = time.Unix(id, 0)
 	}
-	a.route = pageKey(pagePlaylist, 1)
-	a.loadingPl[2] = true
+	a.route = pageKey(pagePlaylist, neteaseRef(1))
+	a.loadingPl[neteaseRef(2)] = true
 	a.trimPageCaches()
-	if len(a.playlists) != maxCachedPlaylists || a.playlists[1] == nil || a.playlists[2] == nil ||
-		a.playlists[3] != nil || a.playlists[4] != nil || a.playlists[5] == nil {
+	if len(a.playlists) != maxCachedPlaylists || a.playlists[neteaseRef(1)] == nil || a.playlists[neteaseRef(2)] == nil ||
+		a.playlists[neteaseRef(3)] != nil || a.playlists[neteaseRef(4)] != nil || a.playlists[neteaseRef(5)] == nil {
 		t.Fatal("eviction did not preserve the visible and in-flight pages or the latest entries")
 	}
-	if _, ok := a.pageSeen[pageKey(pagePlaylist, 3)]; ok {
+	if _, ok := a.pageSeen[pageKey(pagePlaylist, neteaseRef(3))]; ok {
 		t.Fatal("evicted page left an access timestamp")
 	}
 }

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Clearing playback immediately invalidates the file a subsequent app would restore.
@@ -23,7 +23,7 @@ func TestCloudy138ClearQueueRemovesSession(t *testing.T) {
 	sessionAfter = func(_ time.Duration, fn func()) { pending = fn }
 	a := newTestApp()
 	a.pl.Changed = a.keepSession
-	a.pl.Cue([]netease.Track{{ID: 77, Name: "旧队列"}})
+	a.pl.Cue([]music.Track{fixtureTrack(77, music.Track{Name: "旧队列"})})
 	a.keepSession()
 	if pending == nil {
 		t.Fatal("missing scheduled save")
@@ -97,7 +97,7 @@ func TestCloudy138TrackCoverHold(t *testing.T) {
 	id := int64(10)
 	var shown *ui.Bitmap
 	tt := ui.NewTester(func(c *ui.Context) {
-		tr := netease.Track{ID: id}
+		tr := fixtureSong(id)
 		box := ui.Box(c.Key(a.trackCoverIdentity(&tr))).Size(24, 24)
 		shown = a.coverBitmap(box, true, url, 0, 0)
 	}, 100, 80)
@@ -137,12 +137,15 @@ func TestAboutPageKeepsSimpleCloudyThanks(t *testing.T) {
 func TestCloudy138SearchClickKeepsQueue(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.pl.Cue([]netease.Track{{ID: 77, Name: "原先播放"}, {ID: 78, Name: "原先待播"}})
-	r := route{page: pageSearch, query: "fixture", kind: netease.SearchSongs}
+	a.pl.Cue([]music.Track{
+		fixtureTrack(77, music.Track{Name: "原先播放"}),
+		fixtureTrack(78, music.Track{Name: "原先待播"}),
+	})
+	r := route{page: pageSearch, query: "fixture", kind: music.SearchTracks}
 	a.route = r
-	a.searches[r] = &searchData{res: netease.SearchResult{Songs: []netease.Track{
-		{ID: 79, Name: "点中的搜索结果", LocalPath: filepath.Join(t.TempDir(), "fixture.flac")},
-		{ID: 80, Name: "另一个搜索结果"},
+	a.searches[r] = &searchData{res: music.SearchResult{Tracks: []music.Track{
+		fixtureTrack(79, music.Track{Name: "点中的搜索结果", LocalPath: filepath.Join(t.TempDir(), "fixture.flac")}),
+		fixtureTrack(80, music.Track{Name: "另一个搜索结果"}),
 	}}}
 	a.searches[r].page.loaded = true
 	tt := ui.NewTester(a.view, 1100, 760)
@@ -151,15 +154,15 @@ func TestCloudy138SearchClickKeepsQueue(t *testing.T) {
 	if err := tt.Click("点中的搜索结果"); err != nil {
 		t.Fatal(err)
 	}
-	if now := a.pl.Current(); now == nil || now.ID != 79 {
+	if now := a.pl.Current(); now == nil || now.ID != "79" {
 		t.Fatalf("playing %v", now)
 	}
-	tracks, order := a.pl.Queue(), []int64{}
+	tracks, order := a.pl.Queue(), []string{}
 	positions, _ := a.pl.PlayOrder()
 	for _, i := range positions {
 		order = append(order, tracks[i].ID)
 	}
-	if !slices.Equal(order, []int64{77, 79, 78}) {
+	if !slices.Equal(order, []string{"77", "79", "78"}) {
 		t.Fatalf("order %v", order)
 	}
 }

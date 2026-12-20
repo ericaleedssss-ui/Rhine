@@ -2,41 +2,42 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
-// albumDetail loads an album from NetEase; tests replace it.
-var albumDetail = netease.AlbumDetail
-var readAlbumCounts = netease.AlbumCounts
+// albumDetail loads an album from its source; tests replace it.
+var albumDetail = sourceAlbum
 
 // albumData is what the app has of an album.
 type albumData struct {
-	album   *netease.AlbumProfile
+	album   *music.AlbumPage
 	loading bool
 	err     string
-	// An in-flight count refresh applies the delta of local saves made since it started.
-	counts      netease.Counts
-	counting    bool
-	countsDelta int
+	// counts are how many saved it and the like; countsRev counts the
+	// listener saving it or not since, for numbers from before to go.
+	counts    music.Counts
+	counting  bool
+	countsRev int
 }
 
-func (a *app) loadAlbum(id int64) {
-	d := a.albums[id]
+func (a *app) loadAlbum(ref music.Ref) {
+	d := a.albums[ref]
 	if d == nil {
 		d = &albumData{}
-		a.albums[id] = d
+		a.albums[ref] = d
 	}
 	if d.album != nil || d.loading {
 		return
 	}
 	d.loading, d.err = true, ""
 	go func() {
-		al, err := albumDetail(id)
+		al, err := albumDetail(ref)
 		a.post(func() {
 			d.loading = false
 			if err != nil {
@@ -44,64 +45,40 @@ func (a *app) loadAlbum(id int64) {
 				return
 			}
 			d.album = al
-			a.loadAlbumCounts(id, d)
+			a.loadAlbumCounts(ref)
 		})
 	}()
-}
-
-func (a *app) loadAlbumCounts(id int64, d *albumData) {
-	if d.counting {
-		return
-	}
-	d.counting = true
-	delta := d.countsDelta
-	go func() {
-		got, err := readAlbumCounts(id)
-		a.post(func() {
-			d.counting = false
-			if a.albums[id] != d || err != nil {
-				return
-			}
-			got.Saved = max(0, got.Saved+d.countsDelta-delta)
-			d.counts = got
-		})
-	}()
-}
-
-func (d *albumData) savedCounted(saved bool) {
-	if saved {
-		d.countsDelta++
-		d.counts.Saved++
-	} else {
-		d.countsDelta--
-		d.counts.Saved = max(0, d.counts.Saved-1)
-	}
 }
 
 func (a *app) albumPage(c *ui.Context) {
-	id := a.route.id
-	d := a.albums[id]
+	r := a.route
+	d := a.albums[r.ref]
+	if d == nil {
+		return
+	}
 	if d.album == nil {
 		if !d.loading {
-			a.centered(c, d.err, func() { a.loadAlbum(id) })
+			a.centered(c, d.err, func() { a.load(r) })
 			return
 		}
 		s := a.pageShimmer(c)
 		a.trackSkeleton(c, s, false, func(c *ui.Context) { a.playlistHeaderSkeleton(c, s) })
 		return
 	}
-	a.toolRows(c, d.album.Songs, false, func(c *ui.Context) { a.albumHeader(c, d.album) })
+	a.toolRows(c, d.album.Tracks, false, func(c *ui.Context) { a.albumHeader(c, d) })
 }
 
-func (a *app) albumHeader(c *ui.Context, al *netease.AlbumProfile) {
-	p := a.pal
+func (a *app) albumHeader(c *ui.Context, d *albumData) {
+	p, al := a.pal, &d.album.Album
+	ref := a.route.ref
 	ui.Row(c).Gap(28).AlignItems(ui.End).Padding(0, 0, 26, 0).Children(func() {
-		a.headCover(c, al.PicURL)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		a.headCover(c, al.ImageURL)
+		info := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8)
+		info.Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "专辑").FontSize(12).FontWeight(600).TextColor(p.accent)
-				if al.Explicit() {
-					explicitBadge(c, p.muted, p.bg, 13)
+				if al.Explicit {
+					explicitBadge(c, p.muted, p.bg, 15)
 				}
 			})
 			ui.Text(c, al.Name).FontSize(30).FontWeight(800).LetterSpacing(-0.6).MaxLines(2).LineHeight(1.2)
@@ -110,83 +87,76 @@ func (a *app) albumHeader(c *ui.Context, al *netease.AlbumProfile) {
 					if i > 0 {
 						ui.Text(c, ", ")
 					}
-					a.link(c.Key(i), ar.Name, p.muted, p.text, route{page: pageArtist, id: ar.ID})
+					a.link(c.Key(i), ar.Name, p.muted, p.text, route{page: pageArtist, ref: music.Ref{Source: ref.Source, ID: ar.ID}})
 				}
-				meta := fmt.Sprintf(" · %d 首", len(al.Songs))
-				if al.PublishTime > 0 {
-					meta = " · " + time.UnixMilli(al.PublishTime).Format("2006-01-02") + meta
+				meta := fmt.Sprintf(" · %d 首", len(d.album.Tracks))
+				if al.ReleasedAt > 0 {
+					meta = " · " + time.UnixMilli(al.ReleasedAt).Format("2006-01-02") + meta
 				}
 				ui.Text(c, meta)
 			})
-			a.introLine(c, "专辑简介", al.Description)
-			ui.Row(c).Gap(10).Margin(10, 0, 0, 0).Children(func() {
+			a.introLine(c, "专辑介绍", al.Description, music.Ref{})
+			buttons, fit := a.headRow(c, a.pageWidth(c), a.pageWidth(c) < socialWide)
+			buttons.Children(func() {
 				if pillButton(c.Key("play"), iconPlay, "播放", p.accent, p.onAccent).Clicked() {
-					if a.pl.Shuffle() {
-						a.pl.ToggleShuffle()
-					}
-					a.pl.PlayQueue(al.Songs, firstPlayable(al.Songs))
+					a.playList(d.album.Tracks, false)
 				}
-				saved := a.albumSaved(al.ID)
-				label, icon := "收藏", iconHeart
-				if saved {
-					label, icon = "已收藏", iconHeartFill
+				if ref.Source != music.NetEase {
+					return
 				}
-				var counts netease.Counts
-				if d := a.albums[al.ID]; d != nil {
-					counts = d.counts
-				}
-				if a.collectionAction(c.Key("save"), icon, label, saved, counts.Saved).Clicked() {
+				if a.savePill(c, a.albumSaved(ref), d.counts.Saved, fit).Clicked() {
 					a.toggleAlbum(*al)
 				}
-				if a.collectionAction(c.Key("download"), iconDownload, "下载", false).Clicked() {
-					a.downloadAlbum(al)
+				a.commentPill(c, d.counts.Comments, fit)
+				a.sharePill(c, "专辑", al.Name, al.URL, d.counts.Shares, fit)
+				if sourceExtensions(ref).Download == nil {
+					return
 				}
-				a.collectionCommentButton(c, "专辑评论", counts.Comments, netease.AlbumThread(al.ID), al.Name, 0)
-				a.collectionShareButton(c, al.Album.URL(), counts.Shares)
+				// The whole album at once (#86). It says 已下载 once every
+				// song it may download is on the disk, and still downloads
+				// again one deleted by hand since.
+				label, icon, color := "下载", iconDownload, p.text
+				switch a.albumDownloadState(d.album.Tracks) {
+				case albumDownloaded:
+					label, icon, color = "已下载", iconCheck, p.muted
+				case albumDownloading:
+					label = "下载中"
+				}
+				if b := pillIcon(c.Key("download"), icon, label, p.hover.Over(p.bg), color); b.Clicked() {
+					a.rememberDialogTrigger(b)
+					a.confirmAlbumDownload(d.album)
+				}
 			})
 		})
 	})
 }
 
-// downloadAlbum supplies the album metadata that the song listing can omit.
-func (a *app) downloadAlbum(al *netease.AlbumProfile) {
-	tracks := make([]netease.Track, len(al.Songs))
-	copy(tracks, al.Songs)
-	for i := range tracks {
-		album := &tracks[i].Album
-		if album.ID == 0 {
-			album.ID = al.ID
-		}
-		if album.Name == "" {
-			album.Name = al.Name
-		}
-		if album.PicURL == "" {
-			album.PicURL = al.PicURL
-		}
-	}
-	a.confirmBatchDownload(tracks, false)
-}
-
-// albumGrid shows albums as cards, each opening its page.
-func (a *app) albumGrid(c *ui.Context, albums []netease.AlbumProfile) {
+// albumGrid shows albums of source as cards, each opening its page.
+func (a *app) albumGrid(c *ui.Context, source string, albums []music.Album) {
 	ui.Grid(c).Columns(a.columns(c, 156)).GapX(20).GapY(28).Children(func() {
 		for i := range albums {
-			a.albumCard(c.Key(albums[i].ID), &albums[i])
+			al := &albums[i]
+			a.albumTile(c.Key(al.ID), music.Ref{Source: source, ID: al.ID}, al.Name, al.ImageURL, music.Track{Artists: al.Artists}.ArtistNames(), al.ReleasedAt, al.Explicit)
 		}
 	})
 }
 
 // albumCard is an album's cover, lifting under the pointer, over its name
 // and the year it came out. It returns the card, for a menu of its own.
-func (a *app) albumCard(c *ui.Context, al *netease.AlbumProfile) ui.Element {
+// al is of the account's source, as the listener's saved albums are.
+func (a *app) albumCard(c *ui.Context, al *music.Album) ui.Element {
+	return a.albumTile(c, accountRef(al.ID), al.Name, al.ImageURL, albumArtists(al), al.ReleasedAt, al.Explicit)
+}
+
+func (a *app) albumTile(c *ui.Context, ref music.Ref, name, image, artists string, released int64, explicit bool) ui.Element {
 	p := a.pal
-	card := ui.ButtonBase(c).Column().Gap(10).AlignItems(ui.Stretch).FocusRing(false).Label(al.Name)
+	card := ui.ButtonBase(c).Column().Gap(10).AlignItems(ui.Stretch).FocusRing(false).Label(name)
 	hovered := card.Hovered()
 	var artAt ui.Rect
 	card.Children(func() {
 		art := ui.Box(c).AspectRatio(1).Radius(14)
 		artAt = art.Bounds()
-		a.landBack(c, art, al.PicURL)
+		a.landBack(c, art, image)
 		lift := ui.Pose{}
 		if hovered {
 			lift = ui.Pose{Y: -3}
@@ -194,28 +164,88 @@ func (a *app) albumCard(c *ui.Context, al *netease.AlbumProfile) ui.Element {
 		} else {
 			art.Shadow(0, 2, 8, -2, p.cardShade)
 		}
-		art.AnimatePose(lift, ui.Snappy)
-		art.Children(func() { a.coverFill(c, al.PicURL, 400, 14) })
-		ui.Row(c).Gap(4).AlignItems(ui.Start).Children(func() {
-			if al.Album.Explicit() {
-				explicitBadge(c, p.muted, p.bg, 12)
-			}
-			ui.Text(c, al.Name).FontSize(13).FontWeight(500).MaxLines(2).LineHeight(1.35).Shrink(1).MinWidth(0)
-		})
+		if card.Pressed() {
+			lift.Scale = 0.97
+		}
+		art.AnimatePose(lift, motionPress)
+		art.Children(func() { a.coverFill(c, image, 400, 14) })
+		ui.Text(c, name).FontSize(13).FontWeight(500).MaxLines(2).LineHeight(1.35)
 		var meta []string
 		if a.route.page != pageArtist {
-			meta = append(meta, al.ArtistNames())
+			meta = append(meta, artists)
 		}
-		if al.PublishTime > 0 {
-			meta = append(meta, time.UnixMilli(al.PublishTime).Format("2006"))
+		if released > 0 {
+			meta = append(meta, time.UnixMilli(released).Format("2006"))
 		}
-		ui.Text(c, strings.Join(meta, " · ")).FontSize(12).TextColor(p.muted).SingleLine().Margin(-6, 0, 0, 0)
+		ui.Row(c).Gap(5).AlignItems(ui.Center).Margin(-6, 0, 0, 0).Children(func() {
+			if explicit {
+				explicitBadge(c, p.muted, p.bg, 12)
+			}
+			ui.Text(c, strings.Join(meta, " · ")).FontSize(12).TextColor(p.muted).SingleLine().Shrink(1).MinWidth(0)
+		})
 	})
 	if card.Clicked() {
-		a.flyFrom(c, al.PicURL, artAt, 14)
-		a.open(route{page: pageAlbum, id: al.ID})
+		a.flyFrom(c, image, artAt, 14)
+		a.open(route{page: pageAlbum, ref: ref})
 	}
 	return card
+}
+
+// How far an album's songs are downloaded, for its 下载 button.
+const (
+	albumNotDownloaded = iota
+	albumDownloading   // the rest wait in the download queue
+	albumDownloaded    // every song that may download is on the disk
+)
+
+// albumDownloadState says how far the album's songs are downloaded, by the
+// index the player keeps (no disk read each frame).
+func (a *app) albumDownloadState(tracks []music.Track) int {
+	haveMap := make(map[music.Ref]bool, len(a.downloads))
+	for _, it := range a.downloads {
+		haveMap[it.Track.Ref()] = true
+	}
+	may, have, pending := 0, 0, 0
+	for i := range tracks {
+		tr := &tracks[i]
+		if tr.IsEpisode() || tr.Unavailable {
+			continue
+		}
+		may++
+		switch {
+		case haveMap[tr.Ref()]:
+			have++
+		case a.downloadPending(tr.Ref()):
+			pending++
+		}
+	}
+	switch {
+	case may == 0 || have+pending < may:
+		return albumNotDownloaded
+	case pending > 0:
+		return albumDownloading
+	}
+	return albumDownloaded
+}
+
+// confirmAlbumDownload asks before queueing the album's songs not
+// downloaded yet. The album's own cover and name go with songs the album's
+// answer left without them, for their tags.
+func (a *app) confirmAlbumDownload(page *music.AlbumPage) {
+	al := page.Album
+	tracks := slices.Clone(page.Tracks)
+	for i := range tracks {
+		if tracks[i].Album.ImageURL == "" {
+			tracks[i].Album.ImageURL = al.ImageURL
+		}
+		if tracks[i].Album.Name == "" {
+			tracks[i].Album.Name = al.Name
+		}
+		if tracks[i].Album.ID == "" {
+			tracks[i].Album.ID = al.ID
+		}
+	}
+	a.confirmBatchDownload(tracks)
 }
 
 // albumHeatBar uses the song's server score, including a known zero.

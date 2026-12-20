@@ -1,7 +1,7 @@
 package app
 
 import (
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"slices"
 )
 
@@ -13,14 +13,14 @@ func (a *app) configureSidePlaylistDrag(rows []sideRowSpec) {
 	if a.profile == nil || a.settings.SidebarPlaylistOrder != "manual" {
 		return
 	}
-	user := a.profile.UserID
+	user := neteaseNum(a.profile.ID)
 	canMove := func(i int) bool {
 		return i >= 0 && i < len(rows) && rows[i].route.page == pagePlaylist &&
-			!a.isLikedPlaylist(rows[i].route.id)
+			!a.isLikedPlaylist(rows[i].route.ref)
 	}
 	list.Fixed = func(i int) bool { return !canMove(i) }
 	list.Reorder = func(from []int, to int) {
-		if len(from) != 1 || !canMove(from[0]) || a.profile == nil || a.profile.UserID != user {
+		if len(from) != 1 || !canMove(from[0]) || a.profile == nil || neteaseNum(a.profile.ID) != user {
 			return
 		}
 		section := func(i int) string {
@@ -37,17 +37,17 @@ func (a *app) configureSidePlaylistDrag(rows []sideRowSpec) {
 		}
 		mine, saved, _ := a.sideRecentCovers()
 		pool := mine
-		if !slices.ContainsFunc(mine, func(p netease.Playlist) bool { return p.ID == rows[i].route.id }) {
+		if !slices.ContainsFunc(mine, func(p music.Playlist) bool { return p.ID == rows[i].route.ref.ID }) {
 			pool = saved
 		}
 		var order []int64
 		for _, pl := range pool {
-			order = append(order, pl.ID)
+			order = append(order, neteaseNum(pl.ID))
 		}
-		id := rows[i].route.id
+		id := neteaseNum(rows[i].route.ref.ID)
 		var before int64
 		if to < len(rows) && canMove(to) && section(to) == section(i) {
-			before = rows[to].route.id
+			before = neteaseNum(rows[to].route.ref.ID)
 		}
 		order = slices.DeleteFunc(order, func(x int64) bool { return x == id })
 		destination := slices.Index(order, before)

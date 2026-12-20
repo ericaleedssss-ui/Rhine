@@ -10,8 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
+
+const shareUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 // The share client has no cookie jar. Only known hosts on the same platform
 // can be visited, and a short URL is never allowed to redirect to plaintext.
@@ -44,7 +46,7 @@ func expand(ctx context.Context, link Link) (Link, error) {
 	if err != nil {
 		return Link{}, err
 	}
-	req.Header.Set("User-Agent", netease.UserAgent)
+	req.Header.Set("User-Agent", shareUserAgent)
 	res, err := shareClient.Do(req)
 	if err != nil {
 		return Link{}, err
@@ -61,19 +63,34 @@ func expand(ctx context.Context, link Link) (Link, error) {
 	return Link{}, ErrUnavailable
 }
 
-type neteaseAdapter struct{}
+type neteaseAdapter struct {
+	source func() music.Source
+}
 
-func (neteaseAdapter) fetch(ctx context.Context, link Link) (Song, netease.Track, error) {
-	id, _ := strconv.ParseInt(link.id, 10, 64)
-	tracks, err := netease.SongDetailsContext(ctx, []int64{id})
-	if err != nil {
-		return Song{}, netease.Track{}, err
+func (a neteaseAdapter) fetch(ctx context.Context, link Link) (Song, music.Track, error) {
+	if a.source == nil {
+		return Song{}, music.Track{}, ErrUnavailable
 	}
-	if len(tracks) == 0 || tracks[0].ID != id || tracks[0].Name == "" {
-		return Song{}, netease.Track{}, ErrUnavailable
+	src := a.source()
+	if src == nil {
+		return Song{}, music.Track{}, ErrUnavailable
+	}
+	ext := src.Ext()
+	if ext == nil || ext.Library == nil {
+		return Song{}, music.Track{}, ErrUnavailable
+	}
+	tracks, err := ext.Library.Details(ctx, []string{link.id})
+	if err != nil {
+		return Song{}, music.Track{}, err
+	}
+	if len(tracks) == 0 || tracks[0].ID != link.id || tracks[0].Name == "" {
+		return Song{}, music.Track{}, ErrUnavailable
 	}
 	t := tracks[0]
-	song := Song{ID: link.id, Name: t.Name, Album: t.Album.Name, Cover: t.Album.PicURL, Duration: time.Duration(t.Duration) * time.Millisecond}
+	if t.Source == "" {
+		t.Source = src.Info().ID
+	}
+	song := Song{ID: link.id, Name: t.Name, Album: t.Album.Name, Cover: t.Album.ImageURL, Duration: time.Duration(t.Duration) * time.Millisecond}
 	for _, artist := range t.Artists {
 		song.Artists = append(song.Artists, artist.Name)
 	}
@@ -82,7 +99,7 @@ func (neteaseAdapter) fetch(ctx context.Context, link Link) (Song, netease.Track
 
 type qqAdapter struct{}
 
-func (qqAdapter) fetch(ctx context.Context, link Link) (Song, netease.Track, error) {
+func (qqAdapter) fetch(ctx context.Context, link Link) (Song, music.Track, error) {
 	param := map[string]any{"song_mid": link.id}
 	if id, err := strconv.ParseInt(link.id, 10, 64); err == nil && id > 0 {
 		param = map[string]any{"song_id": id}
@@ -91,28 +108,28 @@ func (qqAdapter) fetch(ctx context.Context, link Link) (Song, netease.Track, err
 		"module": "music.pf_song_detail_svr", "method": "get_song_detail_yqq", "param": param,
 	}})
 	if err != nil {
-		return Song{}, netease.Track{}, err
+		return Song{}, music.Track{}, err
 	}
 	query := url.Values{"data": {string(data)}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://u.y.qq.com/cgi-bin/musicu.fcg?"+query.Encode(), nil)
 	if err != nil {
-		return Song{}, netease.Track{}, err
+		return Song{}, music.Track{}, err
 	}
 	// QQ's public song-detail endpoint uses no listener credentials.
 	req.Header.Set("Referer", "https://y.qq.com/")
-	req.Header.Set("User-Agent", netease.UserAgent)
+	req.Header.Set("User-Agent", shareUserAgent)
 	res, err := shareClient.Do(req)
 	if err != nil {
-		return Song{}, netease.Track{}, err
+		return Song{}, music.Track{}, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return Song{}, netease.Track{}, ErrUnavailable
+		return Song{}, music.Track{}, ErrUnavailable
 	}
 	return decodeQQ(io.LimitReader(res.Body, 512<<10), link.id)
 }
 
-func decodeQQ(body io.Reader, id string) (Song, netease.Track, error) {
+func decodeQQ(body io.Reader, id string) (Song, music.Track, error) {
 	var response struct {
 		Code int
 		Req  struct {
@@ -131,11 +148,11 @@ func decodeQQ(body io.Reader, id string) (Song, netease.Track, error) {
 		}
 	}
 	if err := json.NewDecoder(body).Decode(&response); err != nil {
-		return Song{}, netease.Track{}, err
+		return Song{}, music.Track{}, err
 	}
 	t := response.Req.Data.Track
 	if response.Code != 0 || response.Req.Code != 0 || strings.TrimSpace(t.Name) == "" || (t.MID != id && strconv.FormatInt(t.ID, 10) != id) {
-		return Song{}, netease.Track{}, ErrUnavailable
+		return Song{}, music.Track{}, ErrUnavailable
 	}
 	song := Song{ID: id, Name: t.Name, Album: t.Album.Name, Duration: time.Duration(t.Interval) * time.Second, ISRC: t.ISRC}
 	for _, artist := range t.Singer {
@@ -146,5 +163,5 @@ func decodeQQ(body io.Reader, id string) (Song, netease.Track, error) {
 	if qqToken.MatchString(t.Album.MID) {
 		song.Cover = "https://y.gtimg.cn/music/photo_new/T002R150x150M000" + t.Album.MID + ".jpg"
 	}
-	return song, netease.Track{}, nil
+	return song, music.Track{}, nil
 }

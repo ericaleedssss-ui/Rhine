@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"golang.org/x/sync/singleflight"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 type Platform string
@@ -49,8 +49,8 @@ func (s Song) Query() string {
 
 type Result struct {
 	Song  Song
-	Exact netease.Track // confirmed catalog track, or zero
-	Found bool          // search had candidates, including ambiguous matches
+	Exact music.Track // confirmed catalog track, or zero
+	Found bool        // search had candidates, including ambiguous matches
 }
 
 var urlInText = regexp.MustCompile(`(?i)https?://[^\s<>"'，。；、！？（）【】《》「」\x00-\x1f]+`)
@@ -152,7 +152,7 @@ func numericID(raw string) string {
 }
 
 type adapter interface {
-	fetch(context.Context, Link) (Song, netease.Track, error)
+	fetch(context.Context, Link) (Song, music.Track, error)
 }
 
 type Resolver struct {
@@ -160,18 +160,43 @@ type Resolver struct {
 	songs   singleflight.Group
 	resolve func(context.Context, Link) (Link, error)
 	sources map[Platform]adapter
-	search  func(context.Context, string) ([]netease.Track, error)
+	search  func(context.Context, string) ([]music.Track, error)
+	lookupSource func() music.Source
 }
 
 func NewResolver() *Resolver {
-	return &Resolver{
+	r := &Resolver{
 		resolve: expand,
-		sources: map[Platform]adapter{NetEase: neteaseAdapter{}, QQ: qqAdapter{}},
-		search: func(ctx context.Context, query string) ([]netease.Track, error) {
-			res, err := netease.SearchPageContext(ctx, query, netease.SearchSongs, 20, 0)
-			return res.Songs, err
-		},
 	}
+	r.sources = map[Platform]adapter{
+		NetEase: neteaseAdapter{source: func() music.Source {
+			if r.lookupSource == nil {
+				return nil
+			}
+			return r.lookupSource()
+		}},
+		QQ: qqAdapter{},
+	}
+	r.search = func(ctx context.Context, query string) ([]music.Track, error) {
+		if r.lookupSource == nil {
+			return nil, ErrUnavailable
+		}
+		src := r.lookupSource()
+		if src == nil {
+			return nil, ErrUnavailable
+		}
+		res, err := src.Search(ctx, query, music.SearchTracks, 20, 0)
+		if err != nil || res == nil {
+			return nil, err
+		}
+		return res.Tracks, nil
+	}
+	return r
+}
+
+// SetSource registers the active music source used for catalog lookups and matching.
+func (r *Resolver) SetSource(fn func() music.Source) {
+	r.lookupSource = fn
 }
 
 // Resolve coalesces short-link lookups and then metadata/matching by song ID.
@@ -226,7 +251,7 @@ func (r *Resolver) lookup(ctx context.Context, link Link) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if exact.ID != 0 {
+	if exact.ID != "" {
 		return Result{Song: song, Exact: exact, Found: true}, nil
 	}
 	tracks, err := r.search(ctx, song.Query())

@@ -8,7 +8,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
+	"netease-music-mygo/internal/picture"
 	"netease-music-mygo/internal/player"
 )
 
@@ -17,10 +18,10 @@ func TestDailyCoverSettingPersists(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
-	tr := netease.Track{ID: 7, Album: netease.Album{PicURL: "https://example.com/setting-cover"}}
-	a.pl.Restore(player.Session{Queue: []netease.Track{tr}, Order: []int{0}})
+	tr := fixtureTrack(7, music.Track{Album: music.Album{ImageURL: "https://example.com/setting-cover"}})
+	a.pl.Restore(player.Session{Queue: []music.Track{tr}, Order: []int{0}})
 	tint := ui.Hex("#4263ad")
-	a.art.add(netease.Sized(tr.Album.PicURL, 96), &artwork{tint: tint})
+	a.art.add(picture.Sized(tr.Album.ImageURL, 96), &artwork{tint: tint})
 	if a.homeRadarAccent() != homeOrange {
 		t.Fatal("home glass bypassed the disabled cover color switch")
 	}

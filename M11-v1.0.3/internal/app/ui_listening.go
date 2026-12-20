@@ -9,7 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 var listeningGreen = ui.Hex("#7fd49a")
@@ -20,13 +20,13 @@ func (a *app) listeningEntryAvailable() bool {
 }
 
 // Fit the label without changing the dot's padding or its animation anchors.
-func (a *app) listeningAction(c *ui.Context, tr *netease.Track, size float32) ui.Element {
+func (a *app) listeningAction(c *ui.Context, tr *music.Track, size float32) ui.Element {
 	s := &a.more.listening
 	label := a.listeningActionLabel()
 	textWidth, _ := c.MeasureText(0, ui.Span{Text: label, Size: 12})
 	width := textWidth + 12
 	wrap := ui.Box(c).Width(width).Height(size + 16).AlignItems(ui.Start).Shrink(0)
-	if tr.ProgramID != 0 || !a.listeningEntryAvailable() {
+	if tr.IsEpisode() || !a.listeningEntryAvailable() {
 		return wrap
 	}
 	wrap.Children(func() {
@@ -160,7 +160,7 @@ func (a *app) listeningEntry(c *ui.Context, quiet bool) {
 // without changing which ordinary inputs wake the accepted lyrics view.
 func (a *app) listeningQuietEntry(c *ui.Context) {
 	s := &a.more.listening
-	if a.pl.Current().ProgramID != 0 {
+	if a.pl.Current().IsEpisode() {
 		return
 	}
 	r := s.quietSlot
@@ -193,7 +193,7 @@ func listeningEntryStages(k float32) (travel, expand float32) {
 	return
 }
 
-func listeningReasonSpans(r netease.ListeningReason) []ui.Span {
+func listeningReasonSpans(r listeningReason) []ui.Span {
 	if r.Highlight != "" {
 		if i := strings.Index(r.Reason, r.Highlight); i >= 0 {
 			return []ui.Span{{Text: r.Reason[:i]}, {Text: r.Highlight, Color: ui.Hex("#ffb066"), Weight: 700}, {Text: r.Reason[i+len(r.Highlight):]}}
@@ -202,11 +202,11 @@ func listeningReasonSpans(r netease.ListeningReason) []ui.Span {
 	return []ui.Span{{Text: r.Reason}}
 }
 
-func (a *app) listeningAvatar(c *ui.Context, u *netease.ListeningUser, size float32) {
-	if u != nil && u.User.AvatarURL != "" {
-		art := a.art.get(netease.Sized(u.User.AvatarURL, int(size*3)), false)
+func (a *app) listeningAvatar(c *ui.Context, u *listeningUser, size float32) {
+	if u != nil && u.User.ImageURL != "" {
+		art := a.art.get(music.SizedImage(u.User.ImageURL, int(size*3)), false)
 		if art == nil || !art.failed {
-			a.avatar(c, u.User.AvatarURL, size, white.Alpha(.12))
+			a.avatar(c, u.User.ImageURL, size, white.Alpha(.12))
 			return
 		}
 	}
@@ -222,7 +222,7 @@ func listeningEllipse(c *ui.Context, key any, cx, cy, rx, ry, k, opacity float32
 	})
 }
 
-func (a *app) listeningPane(c *ui.Context, tr *netease.Track) {
+func (a *app) listeningPane(c *ui.Context, tr *music.Track) {
 	s := &a.more.listening
 	now := s.clock
 	elapsed := now.Sub(s.start)
@@ -334,7 +334,7 @@ func (a *app) listeningPane(c *ui.Context, tr *netease.Track) {
 					frozenOrbit := s.hovered
 					s.hovered = -1
 					if s.nodePositions == nil {
-						s.nodePositions = make(map[int64]ui.Point)
+						s.nodePositions = make(map[string]ui.Point)
 					}
 					var hints []func()
 					// Far orbits paint first, then nearby listeners, then the current user.
@@ -364,7 +364,7 @@ func (a *app) listeningPane(c *ui.Context, tr *netease.Track) {
 								e = p * p
 							}
 							angle := float64(j)/float64(capacity)*6.283 + float64(oi)*.6 + s.spin[oi]*[3]float64{.05, -.035, .025}[oi]
-							seed := float64(uint64(u.User.ID)*2654435761%10000) / 10000
+							seed := float64(uint64(neteaseNum(u.User.ID))*2654435761%10000) / 10000
 							angle += (seed - .5) * .38
 							radial := float32(.88 + .24*seed)
 							drift := float32(0)
@@ -383,7 +383,7 @@ func (a *app) listeningPane(c *ui.Context, tr *netease.Track) {
 							}
 							s.nodePositions[u.User.ID] = ui.Point{X: x, Y: y}
 							size := [3]float32{76, 62, 50}[oi] * float32(.82+.33*seed)
-							node.Absolute().Left(x-size/2).Top(y-size/2).Size(size, size).Scale(max(0, .3+.7*e), max(0, .3+.7*e)).Label(fmt.Sprintf("在听听友-%d", u.User.ID))
+							node.Absolute().Left(x-size/2).Top(y-size/2).Size(size, size).Scale(max(0, .3+.7*e), max(0, .3+.7*e)).Label(fmt.Sprintf("在听听友-%s", u.User.ID))
 							if hover {
 								s.hovered = oi
 							}
@@ -400,8 +400,8 @@ func (a *app) listeningPane(c *ui.Context, tr *netease.Track) {
 										if top+90 > h-pan.Y {
 											top = y - size/2 - 94
 										}
-										ui.Column(c.Key(fmt.Sprintf("listening-hint-%d", u.User.ID))).Absolute().Left(left).Top(top).Width(208).Padding(10, 12).Gap(5).Radius(12).Background(ui.RGB(18, 22, 20).Alpha(.86)).Border(1, white.Alpha(.18)).Shadow(0, 4, 16, 0, ui.RGB(0, 0, 0).Alpha(.18)).Opacity(hint).PassThrough().Children(func() {
-											ui.Text(c, u.User.Nickname).FontSize(12).FontWeight(600).TextColor(white.Alpha(.94)).SingleLine()
+										ui.Column(c.Key(fmt.Sprintf("listening-hint-%s", u.User.ID))).Absolute().Left(left).Top(top).Width(208).Padding(10, 12).Gap(5).Radius(12).Background(ui.RGB(18, 22, 20).Alpha(.86)).Border(1, white.Alpha(.18)).Shadow(0, 4, 16, 0, ui.RGB(0, 0, 0).Alpha(.18)).Opacity(hint).PassThrough().Children(func() {
+											ui.Text(c, u.User.Name).FontSize(12).FontWeight(600).TextColor(white.Alpha(.94)).SingleLine()
 											if len(u.Reasons) > 0 {
 												ui.RichText(c, listeningReasonSpans(u.Reasons[0])...).FontSize(12).TextColor(white.Alpha(.72)).MaxHeight(36)
 											}

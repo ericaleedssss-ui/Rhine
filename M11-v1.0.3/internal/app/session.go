@@ -8,7 +8,10 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/player"
+	"netease-music-mygo/internal/store"
+	"netease-music-mygo/internal/store/legacy"
 )
 
 // Where playback was left is kept in session.json in the user data
@@ -23,46 +26,89 @@ var sessionPath = func() (string, error) {
 	return filepath.Join(dir, "session.json"), nil
 }
 
-// playbackSession keeps the queue and its account-scoped playlist source in one write.
+// playbackSession keeps the queue and its playlist source in the same file.
+// This is the rollback copy.
 type playbackSession struct {
 	player.Session
-	Source *sessionPlaylist `json:"rhinePlaylist,omitempty"`
+	Queue    []legacy.Saved `json:"queue"`
+	Playlist *resumeSource  `json:"playlist,omitempty"`
 }
 
-type sessionPlaylist struct {
-	Account int64          `json:"account"`
-	ID      int64          `json:"id"`
-	Songs   map[int64]bool `json:"songs"`
-}
-
-// saveSession keeps where playback is, if it moved on since last kept.
+// saveSession keeps where playback is, if it moved on since last kept,
+// and clears both copies once the queue is emptied.
 func (a *app) saveSession() {
 	s, ok := a.pl.Session()
 	if !ok {
 		if len(a.pl.Queue()) == 0 && a.savedSession != "" {
-			if path, err := sessionPath(); err == nil {
-				if err := os.Remove(path); err == nil || os.IsNotExist(err) {
+			path, err := sessionPath()
+			if err != nil {
+				return
+			}
+			if store.Path(path) != path {
+				if store.Save(path, store.Session{}, playbackSession{}) == nil {
 					a.savedSession = ""
 				}
+			} else if err := os.Remove(path); err == nil || os.IsNotExist(err) {
+				a.savedSession = ""
 			}
 		}
-		return
-	}
-	saved := playbackSession{Session: s}
-	r := &a.resume
-	saved.Source = &sessionPlaylist{Account: a.listenAccount()}
-	if r.from != 0 && r.gen == a.pl.RadioGeneration() && s.Radio == "" {
-		saved.Source.ID, saved.Source.Songs = r.from, r.songs
-	}
-	b, err := json.Marshal(saved)
-	if err != nil || string(b) == a.savedSession {
 		return
 	}
 	path, err := sessionPath()
 	if err != nil {
 		return
 	}
-	if writeFileAtomic(path, b, 0o600) == nil {
+	v2 := store.Path(path) != path
+	current := store.Session{Order: s.Order, At: s.At, Shuffle: s.Shuffle, Repeat: int(s.Repeat), Position: s.Position}
+	old := playbackSession{Session: s}
+	old.Order = nil
+	index := make([]int, len(s.Queue))
+	for i, t := range s.Queue {
+		current.Queue = append(current.Queue, store.StoredTrack{Track: t})
+		if !legacy.Storable(t) {
+			if !v2 {
+				return
+			}
+			index[i] = -1
+			continue
+		}
+		index[i] = len(old.Queue)
+		old.Queue = append(old.Queue, legacy.Saved{Track: t})
+	}
+	// Order indexes Queue, and At indexes Order. If the current song
+	// drops out, start the next one from the beginning.
+	old.At = 0
+	for at, i := range s.Order {
+		if index[i] >= 0 {
+			if at < s.At {
+				old.At++
+			}
+			old.Order = append(old.Order, index[i])
+		}
+	}
+	if index[s.Order[s.At]] < 0 {
+		old.Position = 0
+		if old.At == len(old.Order) {
+			old.At = 0
+		}
+	}
+	if s.Radio != "" {
+		current.Radio = &music.Ref{Source: music.NetEase, ID: s.Radio}
+	} else if r := &a.resume; !r.from.IsZero() && r.gen == a.pl.RadioGeneration() {
+		current.Playlist = &store.PlaylistSource{ID: r.from, Songs: r.songs}
+		if r.from.Source == music.NetEase {
+			old.Playlist = &resumeSource{ID: neteaseNum(r.from.ID), Songs: r.songs}
+		}
+	}
+	var data any = old
+	if v2 {
+		data = current
+	}
+	b, err := json.Marshal(data)
+	if err != nil || string(b) == a.savedSession {
+		return
+	}
+	if store.Save(path, json.RawMessage(b), old) == nil {
 		a.savedSession = string(b)
 	}
 }
@@ -110,22 +156,47 @@ func (a *app) restoreSession() {
 	if err != nil {
 		return
 	}
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(store.Path(path))
 	if err != nil {
 		return
 	}
-	var s playbackSession
-	if json.Unmarshal(b, &s) != nil {
-		return
+	var s player.Session
+	var playlist *store.PlaylistSource
+	if store.Path(path) != path {
+		var v store.Session
+		if json.Unmarshal(b, &v) != nil {
+			return
+		}
+		s = player.Session{Order: v.Order, At: v.At, Shuffle: v.Shuffle, Repeat: player.RepeatMode(v.Repeat), Position: v.Position}
+		if v.Radio != nil {
+			s.Radio = v.Radio.ID
+		}
+		for _, t := range v.Queue {
+			s.Queue = append(s.Queue, t.Track)
+		}
+		playlist = v.Playlist
+	} else {
+		var old playbackSession
+		if json.Unmarshal(b, &old) != nil {
+			return
+		}
+		s = old.Session
+		for _, t := range old.Queue {
+			s.Queue = append(s.Queue, t.Track)
+		}
+		if p := old.Playlist; p != nil && p.ID > 0 {
+			playlist = &store.PlaylistSource{ID: neteaseRef(p.ID), Songs: p.Songs}
+		}
 	}
 	a.savedSession = string(b)
-	a.pl.Restore(s.Session)
+	if !a.pl.Restore(s) {
+		return
+	}
 	a.loadResume()
-	if s.Source == nil {
-		a.restoreResumeList()
-	} else if s.Source.Account == a.listenAccount() && s.Source.ID > 0 &&
-		s.Radio == "" && a.pl.Current() != nil && s.Source.Songs[a.pl.Current().ID] {
-		a.resume.from, a.resume.songs, a.resume.gen = s.Source.ID, s.Source.Songs, a.pl.RadioGeneration()
+	r := &a.resume
+	r.from, r.songs, r.gen = music.Ref{}, nil, a.pl.RadioGeneration()
+	if s.Radio == "" && playlist != nil && len(playlist.Songs) > 0 {
+		r.from, r.songs = playlist.ID, playlist.Songs
 	}
 	if s.Radio != "" && a.pl.Current() != nil {
 		a.pl.AttachRadio(s.Radio, a.radioFeed(s.Radio))

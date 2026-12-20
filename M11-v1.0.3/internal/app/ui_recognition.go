@@ -10,7 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/recognition"
 )
 
@@ -33,14 +33,20 @@ type recognitionView struct {
 }
 
 // recognizeSong listens and asks what plays; tests replace it.
-var recognizeSong = recognition.Recognize
+var recognizeSong = func(ctx context.Context, source recognition.Source, report func(recognition.Progress)) ([]recognition.Result, error) {
+	matcher := accountExtensions().Recognize
+	if matcher == nil {
+		return nil, music.ErrUnsupported
+	}
+	return recognition.Recognize(ctx, source, matcher.Match, report)
+}
 
 // recognitionLimit bounds a recognition: 15 seconds heard, the silence
 // before them and the asks.
 const recognitionLimit = 45 * time.Second
 
 func (a *app) songRecognitionButton(c *ui.Context) {
-	if recognition.Available {
+	if recognition.Available && accountExtensions().Recognize != nil {
 		iconButton(c.Key("song-recognition"), iconRecognition, 15, a.pal.muted, "听歌识曲").Size(24, 28).Tooltip("听歌识曲").OnClick(func() {
 			a.openSongRecognition()
 		})
@@ -145,7 +151,7 @@ func (a *app) songRecognized(source recognition.Source, results []recognition.Re
 	t := a.pl.Current()
 	if source == recognition.System && t != nil && a.pl.Playing() {
 		for _, r := range results {
-			if r.Track.ID == t.ID {
+			if r.Track.Ref() == t.Ref() {
 				s.note = "这就是 Rhine 正在播放的歌。"
 			}
 		}
@@ -186,32 +192,37 @@ const recognitionDetailWait = 4 * time.Second
 // recognizedTracks is the songs of results as the listener has them, with
 // their privileges, or as the match gave them where NetEase does not answer
 // in time.
-func recognizedTracks(ctx context.Context, results []recognition.Result) []netease.Track {
-	tracks := make([]netease.Track, len(results))
-	ids := make([]int64, len(results))
+func recognizedTracks(ctx context.Context, results []recognition.Result) []music.Track {
+	tracks := make([]music.Track, len(results))
+	var ids []string
 	for i, r := range results {
-		tracks[i], ids[i] = r.Track, r.Track.ID
+		tracks[i] = r.Track
+		if r.Track.Source == music.NetEase {
+			ids = append(ids, r.Track.ID)
+		}
 	}
-	if len(ids) == 0 {
+	lib := accountExtensions().Library
+	if len(ids) == 0 || lib == nil {
 		return tracks
 	}
-	got := make(chan []netease.Track, 1)
+	ctx, cancel := context.WithTimeout(ctx, recognitionDetailWait)
+	defer cancel()
+	got := make(chan []music.Track, 1)
 	go func() {
-		songs, _ := privilegeDetails(ids) // as many as came
+		songs, _ := lib.Details(ctx, ids)
 		got <- songs
 	}()
-	var songs []netease.Track
 	select {
-	case songs = <-got:
-	case <-ctx.Done():
-	case <-time.After(recognitionDetailWait):
-	}
-	for _, song := range songs {
-		for i := range tracks {
-			if tracks[i].ID == song.ID {
-				tracks[i] = song
+	case songs := <-got:
+		music.FromSource(music.NetEase, songs)
+		for _, song := range songs {
+			for i := range tracks {
+				if tracks[i].Ref() == song.Ref() {
+					tracks[i] = song
+				}
 			}
 		}
+	case <-ctx.Done():
 	}
 	return tracks
 }
@@ -220,16 +231,17 @@ func recognizedTracks(ctx context.Context, results []recognition.Result) []netea
 // artists to theirs. when is when it was, for a record.
 func (a *app) recognizedRow(c *ui.Context, result recognition.Result, when string, ink paneInk) {
 	track := result.Track
-	playable := track.Playable()
-	row := ui.Row(c.Key(track.ID)).AlignItems(ui.Center).Gap(10)
+	playable := !track.Unavailable
+	row := ui.Row(c.Key(track.Key())).AlignItems(ui.Center).Gap(10)
 	row.Children(func() {
-		album := track.Album.ID != 0
+		albumAt := albumRef(&track)
+		album := !albumAt.IsZero()
 		cover := ui.ButtonBase(c.Key("album-cover")).Size(40, 40).Radius(8).FocusRing(false).Label("查看专辑 " + track.Album.Name).Disabled(!album)
-		cover.Children(func() { a.coverBox(c, "cover", track.Album.PicURL, 96, 40, 8) })
+		cover.Children(func() { a.coverBox(c, "cover", track.Album.ImageURL, 96, 40, 8) })
 		if album {
 			cover.Tooltip("查看专辑：" + track.Album.Name)
 			a.pressPose(cover, 0.97)
-			cover.OnClick(func() { a.openPage(route{page: pageAlbum, id: track.Album.ID}) })
+			cover.OnClick(func() { a.openPage(route{page: pageAlbum, ref: albumAt}) })
 		}
 		words := ui.Column(c).Grow(1).MinWidth(0).Gap(2)
 		if !playable {
@@ -241,14 +253,14 @@ func (a *app) recognizedRow(c *ui.Context, result recognition.Result, when strin
 			ui.Row(c.Key("title")).MinWidth(0).Children(func() {
 				ui.RichText(c).SingleLine().FontSize(14).FontWeight(600).Shrink(1).MinWidth(0).Children(func() {
 					if album {
-						a.link(c.Key("name"), track.Name, ink.text, a.pal.accent, route{page: pageAlbum, id: track.Album.ID})
+						a.link(c.Key("name"), track.Name, ink.text, a.pal.accent, route{page: pageAlbum, ref: albumAt})
 					} else {
 						ui.Text(c, track.Name)
 					}
 				})
 			})
 			ui.Row(c.Key("by")).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				if track.Explicit() {
+				if track.Explicit {
 					explicitBadge(c, ink.muted, a.pal.bg, 13)
 				}
 				if !playable {
@@ -277,7 +289,7 @@ func (a *app) recognizedRow(c *ui.Context, result recognition.Result, when strin
 		iconButton(c.Key("play"), iconPlay, 16, color, label).Tooltip(label).OnClick(func() { a.playRecognized(result) })
 		more := iconButton(c.Key("more"), iconMore, 16, ink.muted, "更多操作 "+track.Name).Tooltip("更多")
 		if more.Clicked() {
-			a.menuBelow(more, false, a.songActions(&track, 0), a.songHead(&track))
+			a.menuBelow(more, false, a.songActions(&track, music.Ref{}), a.songHead(&track))
 		}
 	})
 }
@@ -285,7 +297,7 @@ func (a *app) recognizedRow(c *ui.Context, result recognition.Result, when strin
 // playRecognized plays a song found, from where it was heard: one that looks
 // unplayable is asked about again first, as a greyed song of a list is.
 func (a *app) playRecognized(result recognition.Result) {
-	play := func(t netease.Track) {
+	play := func(t music.Track) {
 		a.closeSongRecognition()
 		if at, ok := result.Position(time.Now()); ok {
 			a.pl.PlayNowAt(t, at)
@@ -293,17 +305,11 @@ func (a *app) playRecognized(result recognition.Result) {
 			a.pl.PlayNow(t)
 		}
 	}
-	tracks := []netease.Track{result.Track}
-	if tracks[0].Playable() {
-		play(tracks[0])
+	if !result.Track.Unavailable {
+		play(result.Track)
 		return
 	}
-	if a.profile == nil {
-		a.songRecognition.status = "请登录后检查这首歌的播放权限"
-		a.redraw()
-		return
-	}
-	a.playGrey(&tracks[0], func() { play(tracks[0]) })
+	a.playGrey([]music.Track{result.Track}, 0, play)
 }
 
 // easedHeight builds a part of a dialog that grows and shrinks to what build
@@ -416,7 +422,7 @@ func (a *app) songRecognitionDialog(c *ui.Context) {
 				dialogFooter(c, func() { a.recognizedFooter(c, ink) })
 				return
 			}
-			dialogHeader(c, ink, "听歌识曲", "边听边认，最多 15 秒。只发送音频指纹给网易云。", a.closeSongRecognition)
+			dialogHeader(c, ink, "听歌识曲", "边听边认，最多 15 秒。只发送音频指纹给"+accountSourceName()+"。", a.closeSongRecognition)
 			a.easedHeight(c, "recognition-body", func() {
 				ui.Row(c.Key("source")).Padding(0, 28, 12, 28).Children(func() {
 					at := 0

@@ -8,17 +8,26 @@ package player
 func (p *Player) Again() bool { return p.track != nil && p.again == p.gen+1 }
 
 // SetAgain asks for the song playing to play once more as it ends, or no
-// longer.
+// longer. Its end, already fading into the next song, comes back up.
 func (p *Player) SetAgain(on bool) {
 	if p.track == nil || p.Again() == on {
 		return
 	}
 	p.again = 0
 	if on {
-		p.disarm()
-		p.endFade = 0
 		p.again = p.gen + 1 // 0 is none, whatever the load
-
+		p.disarm()
+		if p.endFade == p.gen {
+			p.endFade, p.fadeInNext = 0, 0
+			if p.playing {
+				p.fade.fade(1, fadeIn, nil)
+			}
+		}
+		// What was loading to come next waits for its turn.
+		if n := p.pre; n != nil {
+			p.pre = nil
+			n.discard()
+		}
 	}
 	p.sync()
 }
@@ -29,6 +38,7 @@ func (p *Player) playAgain() bool {
 		return false
 	}
 	p.again = 0
+	p.heardGen = 0
 	p.out.Seek(0)
 	p.out.Play()
 	p.fade.fade(1, fadeIn, nil)

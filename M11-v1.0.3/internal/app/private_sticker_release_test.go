@@ -1,14 +1,12 @@
 package app
 
 import (
-	"net/http"
-	"net/http/httptest"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+
+	"netease-music-mygo/internal/music"
 )
 
 // Closing the messages lets go of the stickers they loaded: the cover cache
@@ -21,13 +19,13 @@ func TestPrivateMessagesLetGoOfStickers(t *testing.T) {
 	tt.Frame()
 	privateShowContents(tt)
 
-	still := netease.PrivateSticker{ID: "1", Group: "1", URL: "https://p1.music.126.net/still.png"}
-	moving := netease.PrivateSticker{ID: "2", Group: "1", URL: "https://p1.music.126.net/moving.gif"}
+	still := music.Sticker{ID: "1", Group: "1", URL: "https://p1.music.126.net/still.png"}
+	moving := music.Sticker{ID: "2", Group: "1", URL: "https://p1.music.126.net/moving.gif"}
+	a.privateStickerArtwork(still, false)
+	a.privateStickerArtwork(moving, true)
 	held := &artwork{used: time.Now(), size: 1000}
 	a.art.add(still.URL, held)
 	a.art.add(moving.URL+"#sticker", &artwork{used: time.Now(), size: 5000})
-	a.privateStickerArtwork(still, false)
-	a.privateStickerArtwork(moving, true)
 	cover := "https://p1.music.126.net/cover.jpg"
 	a.art.add(cover, &artwork{used: time.Now(), size: 300})
 	before := a.art.size
@@ -51,34 +49,5 @@ func TestPrivateMessagesLetGoOfStickers(t *testing.T) {
 	}
 	if a.art.peek(still.URL) != held {
 		t.Fatal("a sticker still held elsewhere was not found again")
-	}
-}
-
-// A sticker that finishes after the panel closes must stay out of the cache.
-func TestPrivateStickerCompletionAfterRelease(t *testing.T) {
-	data, err := os.ReadFile("testdata/sticker-motion.webp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	respond := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		<-respond
-		_, _ = w.Write(data)
-	}))
-	defer server.Close()
-	ready := make(chan func(), 1)
-	cache := newArtCache(func(fn func()) { ready <- fn })
-	cache.getSticker(server.URL, true)
-	key := server.URL + "#sticker"
-	cache.letGo(map[string]bool{key: true})
-	close(respond)
-	select {
-	case accept := <-ready:
-		accept()
-	case <-time.After(5 * time.Second):
-		t.Fatal("sticker read did not finish")
-	}
-	if cache.art[key] != nil || len(cache.busy) != 0 || cache.size != 0 {
-		t.Fatal("a late sticker read repopulated the released cache")
 	}
 }

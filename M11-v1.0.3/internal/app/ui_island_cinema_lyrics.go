@@ -23,7 +23,7 @@ type islandCinemaLyrics struct {
 }
 
 type cinemaLineKey struct {
-	track int64
+	track string
 	at    time.Duration
 	text  string
 }
@@ -153,7 +153,7 @@ func (n *notch) islandCinemaLyricView(c *ui.Context, title, artist string, ink p
 	moving := visible && pl.Playing() && pl.Ready()
 	pos := a.lyricNowOn(&state.clock, c.Now(), pl)
 	lines, _ := a.shownLyrics()
-	var track int64
+	var track string
 	var prev, next string
 	var line lyrics.Line
 	var until time.Duration

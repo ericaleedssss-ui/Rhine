@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // This is the shaft, pivot and cartridge geometry of RecordTonearm.qml.
@@ -19,8 +19,8 @@ var recordArm = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" 
 <g transform="translate(44 211) rotate(22)"><rect x="-13" y="-22" width="26" height="44" rx="5" fill="#e3dfd4" stroke="#b6b1a7"/><path d="M-8 -12H8M-8 11H8" stroke="#bab6ac" stroke-width="2"/><rect x="-2" y="20" width="4" height="7" rx="1" fill="#807d74"/></g>
 </svg>`))
 
-func (a *app) nowRecordStack(c *ui.Context, tr *netease.Track, art *artwork, size float32) {
-	if size < 180 || tr.ProgramID != 0 {
+func (a *app) nowRecordStack(c *ui.Context, tr *music.Track, art *artwork, size float32) {
+	if size < 180 || tr.IsEpisode() {
 		a.npCover(c, tr, art, size)
 		return
 	}
@@ -51,7 +51,7 @@ func (a *app) nowRecordStack(c *ui.Context, tr *netease.Track, art *artwork, siz
 	})
 }
 
-func (a *app) recordSleeve(c *ui.Context, queue []netease.Track, index int, size, side float32) {
+func (a *app) recordSleeve(c *ui.Context, queue []music.Track, index int, size, side float32) {
 	if index < 0 || index >= len(queue) {
 		return
 	}
@@ -80,7 +80,7 @@ func (a *app) recordSleeve(c *ui.Context, queue []netease.Track, index int, size
 		lift = sleeve.AnimateTo("fan", lift, ui.Snappy)
 	}
 	sleeve.Rotate(side*(5+4*lift)).Translate(side*size*.025*lift, -size*.04*lift)
-	bmp := bitmap(a.art.get(netease.Sized(tr.Album.PicURL, 400), false))
+	bmp := bitmap(a.art.get(music.SizedImage(tr.Album.ImageURL, 400), false))
 	if in := artIn(sleeve, bmp); bmp != nil && in > 0 {
 		sleeve.Children(func() {
 			ui.Image(c, bmp).Absolute().Top(0).Left(0).Right(0).Bottom(0).

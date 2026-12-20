@@ -13,22 +13,22 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 func playlistDetailFixture() *app {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.route = route{page: pagePlaylist, id: 42}
-	tracks := make([]netease.Track, 80)
+	tracks := make([]music.Track, 80)
 	for i := range tracks {
-		tracks[i] = netease.Track{
+		tracks[i] = music.Track{
 			ID: int64(i + 1), Name: fmt.Sprintf("样本曲目 %02d", i+1), Duration: int64((198 + i) * 1000),
-			Artists: []netease.Artist{{Name: fmt.Sprintf("样本歌手 %02d", i+1)}},
-			Album:   netease.Album{Name: fmt.Sprintf("样本专辑 %02d", i+1)},
+			Artists: []music.Artist{{Name: fmt.Sprintf("样本歌手 %02d", i+1)}},
+			Album:   music.Album{Name: fmt.Sprintf("样本专辑 %02d", i+1)},
 		}
 	}
-	a.playlists[42] = &netease.Playlist{
+	a.playlists[42] = &music.Playlist{
 		ID: 42, Name: "晚风收音机",
 		Description: strings.Repeat("从独立流行、民谣和轻爵士里选出的晚间曲目。适合在写字、散步或刚结束一天工作的时候听。", 8),
 		Tracks:      tracks,
@@ -127,7 +127,7 @@ func TestPlaylistDetailFrames(t *testing.T) {
 		paintHomeFixture(fixture)
 		a.art = fixture.art
 		pl := a.playlists[42]
-		pl.CoverURL = fixture.daily[0].Album.PicURL
+		pl.CoverURL = fixture.daily[0].Album.ImageURL
 		wash := a.art.peek(netease.Sized(pl.CoverURL, 600) + "#backdrop")
 		wash.backdrop = wash.bmp
 		for _, item := range fixture.recPlaylists {
@@ -138,7 +138,7 @@ func TestPlaylistDetailFrames(t *testing.T) {
 			back.backdrop = back.bmp
 		}
 		for i := range pl.Tracks {
-			pl.Tracks[i].Album.PicURL = fixture.recPlaylists[i%len(fixture.recPlaylists)].CoverURL
+			pl.Tracks[i].Album.ImageURL = fixture.recPlaylists[i%len(fixture.recPlaylists)].CoverURL
 		}
 		// Keep a current song within the first viewport and below the sticky
 		// header when scrolled, without running an audio stream.

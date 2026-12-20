@@ -3,7 +3,7 @@ package app
 import (
 	"github.com/egoist/mygo/ui"
 	"math"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"testing"
 )
 
@@ -11,7 +11,7 @@ import (
 func TestRhineIslandCenteredActions(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.pl.Cue([]netease.Track{{ID: 7, Name: "歌", Duration: 180000}})
+	a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "歌", Duration: 180000})})
 	tt := ui.NewTester(func(c *ui.Context) { a.pal = paletteFor(c.Theme()); a.playerBar(c) }, 1280, 800)
 	tt.Frame()
 	center := func(label string) float64 {

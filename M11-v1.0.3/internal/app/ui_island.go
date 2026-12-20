@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 const (
@@ -32,7 +32,7 @@ const (
 var islandAccent = ui.Hex("#ff5d35")
 
 type islandState struct {
-	track                    int64
+	track                    string
 	angle                    float32
 	lastSpin                 time.Time
 	title, artist, dockTitle islandText
@@ -196,7 +196,7 @@ func (n *notch) islandView(c *ui.Context) {
 	var cover *ui.Bitmap
 	tint := ui.RGB(224, 132, 108)
 	if tr != nil {
-		art := a.art.get(netease.Sized(tr.Album.PicURL, 200), false)
+		art := a.art.get(music.SizedImage(tr.Album.ImageURL, 200), false)
 		cover = bitmap(art)
 		if cover != nil {
 			tint = art.tint
@@ -413,7 +413,7 @@ func (n *notch) islandWidth() float32 {
 	return width
 }
 
-func (n *notch) islandMini(c *ui.Context, tr *netease.Track, cover *ui.Bitmap) {
+func (n *notch) islandMini(c *ui.Context, tr *music.Track, cover *ui.Bitmap) {
 	ink, state := n.islandInk(), &n.island
 	title, artist := "Rhine", "未在播放"
 	if tr != nil {
@@ -529,7 +529,7 @@ func islandMarquee(elapsed time.Duration, overflow float32) (float32, time.Durat
 	}
 }
 
-func (n *notch) islandDockCapsule(c *ui.Context, tr *netease.Track, cover *ui.Bitmap, w, h float32) {
+func (n *notch) islandDockCapsule(c *ui.Context, tr *music.Track, cover *ui.Bitmap, w, h float32) {
 	ink := n.islandInk()
 	button := ui.ButtonBase(c.Key("island-docked")).Fill().Center().FocusRing(false).Label("展开任务栏迷你播放器").
 		Disabled(n.open || n.sheet != islandNoSheet || n.dock.parent == 0 || n.a.mini.fold != nil)

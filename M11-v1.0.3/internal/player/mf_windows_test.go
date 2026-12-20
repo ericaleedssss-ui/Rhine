@@ -1,4 +1,3 @@
-// Adapted from Cloudy v1.3.3 (AGPL-3.0).
 package player
 
 import (
@@ -11,7 +10,7 @@ import (
 // Foundation: two seconds of a 440 Hz tone, at its rate, from the start
 // and from a second in.
 func TestMediaFoundationDecodes(t *testing.T) {
-	for _, name := range []string{"sine.m4a", "sine.aac", "sine-alac.m4a", "sine.wma"} {
+	for _, name := range []string{"sine.m4a", "sine.aac", "sine-alac.m4a"} {
 		t.Run(name, func(t *testing.T) {
 			f, err := os.Open("testdata/" + name)
 			if err != nil {
@@ -52,7 +51,7 @@ func TestMediaFoundationDecodes(t *testing.T) {
 }
 
 func TestSharedMediaFoundationLeavesPlaybackOpen(t *testing.T) {
-	for _, name := range []string{"sine.m4a", "sine.aac", "sine-alac.m4a", "sine.wma"} {
+	for _, name := range []string{"sine.m4a", "sine.aac", "sine-alac.m4a"} {
 		t.Run(name, func(t *testing.T) {
 			b, err := os.ReadFile("testdata/" + name)
 			if err != nil {

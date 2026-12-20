@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // A guest can fetch daily songs, start their queue and open a public playlist from home.
@@ -17,7 +17,7 @@ func TestGuestHomePlaybackAndDiscovery(t *testing.T) {
 	a.daily = nil
 	requested := make(chan struct{}, 1)
 	fetch := homeDailySongs
-	homeDailySongs = func() ([]netease.Track, error) {
+	homeDailySongs = func() ([]music.Track, error) {
 		requested <- struct{}{}
 		return songs, nil
 	}

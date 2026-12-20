@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"netease-music-mygo/internal/discord"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Optional product ID, set by a Rhine release build or in settings.
@@ -46,13 +46,13 @@ func validDiscordID(id string) bool {
 }
 
 // presenceOf is what Discord shows of tr, at pos at now, played at speed.
-func presenceOf(tr *netease.Track, pos time.Duration, speed float64, now time.Time) *discord.Activity {
+func presenceOf(tr *music.Track, pos time.Duration, speed float64, now time.Time) *discord.Activity {
 	act := &discord.Activity{Title: tr.Name, Artists: tr.ArtistNames(), Album: tr.Album.Name}
 	if act.Album == act.Title {
 		// A single: its name is there already.
 		act.Album = ""
 	}
-	if pic := netease.Sized(tr.Album.PicURL, 512); strings.HasPrefix(pic, "https://") {
+	if pic := sizedImage(tr.Album.ImageURL, 512); strings.HasPrefix(pic, "https://") {
 		act.Cover = pic
 	}
 	if speed <= 0 {

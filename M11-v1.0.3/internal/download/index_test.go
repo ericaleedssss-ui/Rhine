@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Saving the current download view must not drop records for an offline
@@ -15,9 +15,9 @@ func TestFolderIndexKeepsOfflineAndImportedEntries(t *testing.T) {
 	root := t.TempDir()
 	current := filepath.Join(root, "current")
 	store := Store{Path: filepath.Join(root, "downloads.json")}
-	newSong := Item{AlbumTagsRead: true, Track: netease.Track{ID: 1, Name: "current"}, Path: filepath.Join(current, "now.mp3")}
-	oldSong := Item{Track: netease.Track{ID: 2, Name: "offline"}, Path: filepath.Join(root, "unmounted", "old.mp3")}
-	imported := Item{Track: netease.Track{ID: 3, Name: "imported"}, Path: filepath.Join(root, "imported.mp3"), ReadOnly: true}
+	newSong := Item{AlbumTagsRead: true, Track: music.Track{Source: music.NetEase, ID: "1", Name: "current"}, Path: filepath.Join(current, "now.mp3")}
+	oldSong := Item{Track: music.Track{Source: music.NetEase, ID: "2", Name: "offline"}, Path: filepath.Join(root, "unmounted", "old.mp3")}
+	imported := Item{Track: music.Track{Source: music.NetEase, ID: "3", Name: "imported"}, Path: filepath.Join(root, "imported.mp3"), ReadOnly: true}
 	if err := os.Mkdir(current, 0o755); err != nil {
 		t.Fatal(err)
 	}

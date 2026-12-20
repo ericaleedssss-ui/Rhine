@@ -3,8 +3,9 @@ package app
 import (
 	"fmt"
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -27,7 +28,7 @@ func TestRadarNarrowKeyboard(t *testing.T) {
 		t.Fatalf("last radar play is not visible: %+v", r)
 	}
 	tt.Key(0, ui.KeyEnter)
-	if a.route.page != pageHome || a.pl.Current() == nil || a.pl.Current().ID != 1905 {
+	if a.route.page != pageHome || a.pl.Current() == nil || a.pl.Current().ID != "1905" {
 		t.Fatalf("narrow radar play failed or navigated: route=%+v current=%+v", a.route, a.pl.Current())
 	}
 }
@@ -37,8 +38,8 @@ func radarFixture(t *testing.T) *app {
 	a.motion = motionFull
 	a.settings.HomeGlass = false
 	a.homeSections.modes.items = nil
-	for i, name := range netease.RadarNames {
-		a.homeSections.modes.items = append(a.homeSections.modes.items, netease.HomeRecommendation{ID: int64(900 + i), Key: fmt.Sprint("radar:", i), Title: name, Tracks: []netease.Track{{ID: int64(1900 + i), Name: "测试曲目：很长的名字也不应该覆盖播放按钮", Duration: 200000}}})
+	for i, name := range radarNames {
+		a.homeSections.modes.items = append(a.homeSections.modes.items, homeRecommendation{ID: strconv.Itoa(900 + i), Key: fmt.Sprint("radar:", i), Title: name, Tracks: []music.Track{fixtureTrack(int64(1900+i), music.Track{Name: "测试曲目：很长的名字也不应该覆盖播放按钮", Duration: 200000})}})
 	}
 	return a
 }
@@ -47,8 +48,8 @@ func radarFixture(t *testing.T) *app {
 func TestHomePlaylistPlayWithoutNavigation(t *testing.T) {
 	a := homeFixture(t)
 	a.route = route{page: pageHome}
-	pl := netease.Playlist{ID: 88, Name: "播放测试", Tracks: []netease.Track{{ID: 77, Name: "song", Duration: 200000}}}
-	a.playlists[88] = &pl
+	pl := music.Playlist{ID: "88", Name: "播放测试", Tracks: []music.Track{fixtureTrack(77, music.Track{Name: "song", Duration: 200000})}}
+	a.playlists[neteaseRef(88)] = &pl
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.pal = paletteFor(c.Theme())
 		ui.Box(c).Width(180).Children(func() { a.playlistCard(c, &pl) })
@@ -61,7 +62,7 @@ func TestHomePlaylistPlayWithoutNavigation(t *testing.T) {
 	if err := tt.Click("播放"); err != nil {
 		t.Fatal(err)
 	}
-	if a.route.page != pageHome || a.pl.Current() == nil || a.pl.Current().ID != 77 {
+	if a.route.page != pageHome || a.pl.Current() == nil || a.pl.Current().ID != "77" {
 		t.Fatalf("play failed or navigated: route=%+v current=%+v", a.route, a.pl.Current())
 	}
 }
@@ -82,13 +83,13 @@ func TestRadarPlayAndOpen(t *testing.T) {
 	if err := tt.Click("播放 私人雷达"); err != nil {
 		t.Fatal(err)
 	}
-	if a.route.page != pageHome || a.pl.Current() == nil || a.pl.Current().ID != 1900 {
+	if a.route.page != pageHome || a.pl.Current() == nil || a.pl.Current().ID != "1900" {
 		t.Fatal("radar play did not preserve the homepage")
 	}
 	if err := tt.Click("时光雷达"); err != nil {
 		t.Fatal(err)
 	}
-	if a.route.page != pagePlaylist || a.route.id != 901 {
+	if a.route.page != pagePlaylist || a.route.ref != neteaseRef(901) {
 		t.Fatal("radar card opened wrong target")
 	}
 }
@@ -186,10 +187,10 @@ func TestRadarFrames(t *testing.T) {
 func TestHomePendingPlaylistPlay(t *testing.T) {
 	a := homeFixture(t)
 	a.route = route{page: pageHome}
-	a.loadingPl[88] = true
-	a.loadPlaylist(88, true)
-	a.playlistAnswered(a.accountScope.Current(), 88, &netease.Playlist{ID: 88, Tracks: []netease.Track{{ID: 77, Duration: 200000}}}, nil)
-	if a.route.page != pageHome || a.pl.Current() == nil || a.pl.Current().ID != 77 {
+	a.loadingPl[neteaseRef(88)] = true
+	a.loadPlaylist(neteaseRef(88), true)
+	a.playlistAnswered(a.accountScope.Current(), neteaseRef(88), &music.Playlist{ID: "88", Tracks: []music.Track{fixtureTrack(77, music.Track{Duration: 200000})}}, nil)
+	if a.route.page != pageHome || a.pl.Current() == nil || a.pl.Current().ID != "77" {
 		t.Fatal("pending play was discarded")
 	}
 }
@@ -215,17 +216,21 @@ func TestRadarInlineSongPlay(t *testing.T) {
 		for index := 0; index < 3; index++ {
 			a := radarFixture(t)
 			a.route = route{page: pageHome}
-			a.homeSections.modes.items[active].Tracks = []netease.Track{{ID: 7001, Name: "One", Duration: 200000}, {ID: 7002, Name: "Two", Duration: 200000}, {ID: 7003, Name: "Three", Duration: 200000}}
+			a.homeSections.modes.items[active].Tracks = []music.Track{
+				fixtureTrack(7001, music.Track{Name: "One", Duration: 200000}),
+				fixtureTrack(7002, music.Track{Name: "Two", Duration: 200000}),
+				fixtureTrack(7003, music.Track{Name: "Three", Duration: 200000}),
+			}
 			tt := ui.NewTester(func(c *ui.Context) { a.pal = paletteFor(c.Theme()); a.rhineRadar(c, 1450, 1) }, 1500, 530)
 			tt.Frame()
 			tt.Frame()
-			r, _ := tt.Find(netease.RadarNames[active])
+			r, _ := tt.Find(radarNames[active])
 			tt.Move(r.X+20, r.Y+20)
 			tt.Frame()
 			tt.Advance(time.Second)
 			tt.Frame()
 			track := a.homeSections.modes.items[active].Tracks[index]
-			if err := tt.Click("雷达歌曲 " + netease.RadarNames[active] + " " + track.Name); err != nil {
+			if err := tt.Click("雷达歌曲 " + radarNames[active] + " " + track.Name); err != nil {
 				t.Fatal(err)
 			}
 			if a.route.page != pageHome || a.pl.Current() == nil || a.pl.Current().ID != track.ID {

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+
+	"netease-music-mygo/internal/plugin"
 )
 
 // The update check and the install, which tests swap: they need a build
@@ -58,13 +60,15 @@ func updateSources() []updateSourceChoice {
 }
 
 func (a *app) applyUpdateSource() {
-	source := a.settings.UpdateSource
-	switch {
-	case source == "github":
+	switch src := a.settings.UpdateSource; {
+	case src == "github":
+		plugin.SetMirrors()
 		mygo.Updater.SetMirrorPolicy(false)
-	case source != "" && slices.Contains(updateMirrors, source):
-		mygo.Updater.SetMirrorPolicy(true, source)
+	case src != "" && slices.Contains(updateMirrors, src):
+		plugin.SetMirrors(src)
+		mygo.Updater.SetMirrorPolicy(true, src)
 	default:
+		plugin.SetMirrors(updateMirrors...)
 		mygo.Updater.SetMirrorPolicy(false, updateMirrors...)
 	}
 }

@@ -5,7 +5,7 @@ import (
 	"time"
 	"unicode"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 func normalized(s string) string {
@@ -33,7 +33,7 @@ func artistKey(name string) string {
 
 // An exact title (including version qualifiers), the same artist credits and
 // a close duration are required. Album agreement breaks otherwise close ties.
-func match(song Song, tracks []netease.Track) netease.Track {
+func match(song Song, tracks []music.Track) music.Track {
 	title, album := normalized(song.Name), normalized(song.Album)
 	artists := make(map[string]bool, len(song.Artists))
 	for _, artist := range song.Artists {
@@ -41,11 +41,11 @@ func match(song Song, tracks []netease.Track) netease.Track {
 			artists[key] = true
 		}
 	}
-	var best netease.Track
+	var best music.Track
 	bestScore := 0
 	tie := false
 	for _, t := range tracks {
-		if t.ID == 0 || !t.Playable() || title == "" || title != normalized(t.Name) || len(artists) == 0 || len(artists) != len(t.Artists) || song.Duration <= 0 || t.Duration <= 0 {
+		if t.ID == "" || t.Unavailable || title == "" || title != normalized(t.Name) || len(artists) == 0 || len(artists) != len(t.Artists) || song.Duration <= 0 || t.Duration <= 0 {
 			continue
 		}
 		if delta := (time.Duration(t.Duration)*time.Millisecond - song.Duration).Abs(); delta > 3*time.Second {
@@ -76,7 +76,7 @@ func match(song Song, tracks []netease.Track) netease.Track {
 		}
 	}
 	if tie {
-		return netease.Track{}
+		return music.Track{}
 	}
 	return best
 }

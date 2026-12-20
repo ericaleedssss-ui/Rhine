@@ -8,6 +8,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"golang.org/x/image/vector"
+
+	"netease-music-mygo/internal/music"
 )
 
 // The window's taskbar thumbnail (Windows), as NetEase's own app has it:
@@ -18,7 +20,7 @@ import (
 
 // thumbState is what the thumbnail shows; it changes only when this does.
 type thumbState struct {
-	track          int64 // 0: no song, nothing shown
+	track          music.TrackKey // none: no song, nothing shown
 	title          string
 	cover          bool // the cover is in, and shows
 	artURL         string
@@ -37,11 +39,11 @@ func (a *app) syncThumbs() {
 	if a.hasSong() {
 		tr := a.pl.Current()
 		st = thumbState{
-			track:    tr.ID,
+			track:    tr.Key(),
 			title:    songTitle(tr.Name, tr.ArtistNames()),
 			cover:    a.pl.Cover() != nil,
 			switcher: a.altTab,
-			artURL:   tr.Album.PicURL,
+			artURL:   tr.Album.ImageURL,
 			playing:  a.pl.Playing(),
 			dark:     a.thumbDark,
 			liked:    a.isLiked(tr),
@@ -60,13 +62,10 @@ func (a *app) syncThumbs() {
 		}
 		a.win.SetTitle(title)
 	}
+	window := at != nil && (at.track == (music.TrackKey{}) || at.switcher) // what showed
 	switch {
-	case st.switcher:
-		if at == nil || !at.switcher {
-			a.win.SetThumbnail(nil)
-		}
-	case st.track == 0:
-		if at == nil || at.track != 0 {
+	case st.track == (music.TrackKey{}) || st.switcher:
+		if !window {
 			a.win.SetThumbnail(nil) // the window again
 		}
 	case !st.cover && at != nil && at.track == st.track && at.artURL != st.artURL:
@@ -79,7 +78,7 @@ func (a *app) syncThumbs() {
 		// window's wide thumbnail between two square covers.
 		a.win.SetThumbnail(stillCover(a.pl.Cover()))
 	}
-	if st.track == 0 {
+	if st.track == (music.TrackKey{}) {
 		a.win.SetThumbButtons(nil)
 		return
 	}
@@ -119,7 +118,7 @@ func songTitle(name, artists string) string {
 // before one is chosen.
 func (a *app) hasSong() bool {
 	tr := a.pl.Current()
-	return tr != nil && tr.ID != 0
+	return tr != nil && tr.ID != "" && tr.ID != "0"
 }
 
 // readTaskbarDark notes whether the taskbar is dark, which the glyphs take

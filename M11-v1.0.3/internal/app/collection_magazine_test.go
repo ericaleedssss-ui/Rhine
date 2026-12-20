@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 func magazineFixture(t *testing.T, album bool) *app {
@@ -21,25 +21,27 @@ func magazineFixture(t *testing.T, album bool) *app {
 	s := &a.collectionSocial
 	s.open, s.view = false, magazineHot
 	now := time.Now()
-	rows := []netease.Comment{
-		{ID: 21, Content: "这一段鼓点像踩着夜色往前走。", Time: now.AddDate(0, -10, 0).UnixMilli(), LikedCount: 36},
-		{ID: 22, Content: "第一次听是在下雨天。现在每次听还是会想起来。", Time: now.AddDate(0, -7, 0).UnixMilli(), LikedCount: 20},
-		{ID: 23, Content: "吉他进来的时候好喜欢。", Time: now.AddDate(0, -4, 0).UnixMilli(), LikedCount: 16},
-		{ID: 24, Content: "后来再听，才发现散步时记住的其实是这一句。", Time: now.AddDate(0, -1, 0).UnixMilli(), LikedCount: 3, ReplyCount: 2},
-		{ID: 25, Content: "好适合在回家的路上听。", Time: now.AddDate(0, -1, -2).UnixMilli(), LikedCount: 1},
+	rows := []music.Comment{
+		{ID: "21", Text: "这一段鼓点像踩着夜色往前走。", Time: now.AddDate(0, -10, 0).UnixMilli(), Likes: 36},
+		{ID: "22", Text: "第一次听是在下雨天。现在每次听还是会想起来。", Time: now.AddDate(0, -7, 0).UnixMilli(), Likes: 20},
+		{ID: "23", Text: "吉他进来的时候好喜欢。", Time: now.AddDate(0, -4, 0).UnixMilli(), Likes: 16},
+		{ID: "24", Text: "后来再听，才发现散步时记住的其实是这一句。", Time: now.AddDate(0, -1, 0).UnixMilli(), Likes: 3},
+		{ID: "25", Text: "好适合在回家的路上听。", Time: now.AddDate(0, -1, -2).UnixMilli(), Likes: 1},
 	}
 	for i := range rows {
-		rows[i].User.Nickname = []string{"晚风", "七号唱片", "曲尾的空白", "坐车看海", "月色"}[i]
-		rows[i].IPLocation.Location = "广东"
+		rows[i].Author = []string{"晚风", "七号唱片", "曲尾的空白", "坐车看海", "月色"}[i]
+		rows[i].Location = "广东"
 	}
 	s.mag.pages[magazineHot] = magazinePage{loaded: true, rows: rows, total: 29, next: 2}
+	s.mag.floors = map[string]*magazineFloor{"24": {total: 2}}
 	if album {
-		a.albums[42] = &albumData{album: &netease.AlbumProfile{
-			Album: netease.Album{ID: 42, Name: "夜色未央"},
-			Songs: a.playlists[42].Tracks[:10], SongHeat: map[int64]float64{1: 74, 2: 0, 4: 91},
+		ref := accountRef("42")
+		a.albums[ref] = &albumData{album: &music.AlbumPage{
+			Album:  fixtureAlbum(music.Album{ID: "42", Name: "夜色未央"}),
+			Tracks: a.playlists[ref].Tracks[:10],
 		}}
-		a.route = route{page: pageAlbum, id: 42}
-		s.thread, s.title, s.playlist = "R_AL_3_42", "夜色未央", 0
+		a.route = route{page: pageAlbum, ref: ref}
+		s.thread, s.title, s.playlist = "R_AL_3_42", "夜色未央", music.Ref{}
 	}
 	s.mag.route = a.route
 	return a
@@ -54,7 +56,7 @@ func TestCollectionMagazineControls(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			oldFloor := collectionReplies
-			collectionReplies = func(string, int64, int64) (*netease.Comments, int64, error) { return &netease.Comments{}, 0, nil }
+			collectionReplies = func(string, string, int64) (*music.CommentPage, int64, error) { return &music.CommentPage{}, 0, nil }
 			t.Cleanup(func() { collectionReplies = oldFloor })
 			a := magazineFixture(t, album)
 			tt := ui.NewTester(a.view, 1280, 900)
@@ -95,11 +97,11 @@ func TestCollectionMagazineControls(t *testing.T) {
 			tt.Scroll(heading.X+heading.W/2, heading.Y+heading.H/2, 0, 180)
 			settle()
 			click("展开 2 条回复 ›")
-			if f := a.collectionSocial.mag.floors[24]; f == nil || !f.open || !f.busy {
+			if f := a.collectionSocial.mag.floors["24"]; f == nil || !f.open || !f.busy {
 				t.Fatal("reply floor did not request data")
 			}
 			click("收起回复")
-			if a.collectionSocial.mag.floors[24].open {
+			if a.collectionSocial.mag.floors["24"].open {
 				t.Fatal("reply floor did not collapse")
 			}
 			click("最新")
@@ -122,17 +124,17 @@ func TestCollectionMagazineCoverBackground(t *testing.T) {
 	s := &a.collectionSocial
 	s.open = true
 	s.mag.pages[magazineHot] = magazinePage{loaded: true}
-	tracks := []netease.Track{
-		{ID: 101, Album: netease.Album{PicURL: "test-red-cover"}},
-		{ID: 102, Album: netease.Album{PicURL: "test-blue-cover"}},
-		{ID: 103},
+	tracks := []music.Track{
+		fixtureTrack(101, music.Track{Album: music.Album{ImageURL: "test-red-cover"}}),
+		fixtureTrack(102, music.Track{Album: music.Album{ImageURL: "test-blue-cover"}}),
+		fixtureSong(103),
 	}
 	for i, rgb := range []color.RGBA{{R: 240, A: 255}, {B: 240, A: 255}} {
 		img := image.NewRGBA(image.Rect(0, 0, 8, 8))
 		draw.Draw(img, img.Bounds(), image.NewUniform(rgb), image.Point{}, draw.Src)
 		bmp := ui.NewBitmap(img)
 		art := &artwork{bmp: bmp, backdrop: bmp, tint: ui.RGB(rgb.R, rgb.G, rgb.B)}
-		url := tracks[i].Album.PicURL
+		url := tracks[i].Album.ImageURL
 		a.art.add(url, art)
 		a.art.add(url+"#backdrop", art)
 	}
@@ -199,7 +201,7 @@ func TestCollectionMagazinePagination(t *testing.T) {
 	}
 	requested := make(chan request, 1)
 	old := collectionHot
-	collectionHot = func(thread string, page, _ int) (*netease.Comments, error) {
+	collectionHot = func(thread string, page, _ int) (*music.CommentPage, error) {
 		requested <- request{thread, page}
 		return nil, errors.New("offline fixture")
 	}
@@ -241,7 +243,7 @@ func TestCollectionAlbumHeatScope(t *testing.T) {
 			t.Fatalf("missing score state %q", label)
 		}
 	}
-	a.route = route{page: pagePlaylist, id: 42}
+	a.route = route{page: pagePlaylist, ref: accountRef("42")}
 	tt.Frame()
 	if _, ok := tt.Find("热度 74 / 100"); ok {
 		t.Fatal("album-only score leaked into a playlist")
@@ -301,16 +303,16 @@ func TestCollectionMagazineReplyDisclosure(t *testing.T) {
 	s := &a.collectionSocial
 	s.open, s.view = true, magazineLatest
 	for _, cm := range s.mag.pages[magazineHot].rows {
-		if cm.ID == 24 {
-			s.mag.pages[magazineLatest] = magazinePage{loaded: true, rows: []netease.Comment{cm}, total: 1099}
+		if cm.ID == "24" {
+			s.mag.pages[magazineLatest] = magazinePage{loaded: true, rows: []music.Comment{cm}, total: 1099}
 			break
 		}
 	}
-	f := &magazineFloor{loaded: true, total: 2, more: true, rows: []netease.Comment{{ID: 31, Content: "楼主的补充。"}}}
+	f := &magazineFloor{loaded: true, total: 2, more: true, rows: []music.Comment{{ID: "31", Text: "楼主的补充。"}}}
 	root := &s.mag.pages[magazineLatest].rows[0]
-	root.User.ID = 15
-	f.rows[0].User.ID, f.rows[0].User.Nickname = 15, "坐车看海"
-	s.mag.floors = map[int64]*magazineFloor{24: f}
+	root.AuthorID = "15"
+	f.rows[0].AuthorID, f.rows[0].Author = "15", "坐车看海"
+	s.mag.floors = map[string]*magazineFloor{"24": f}
 	tt := ui.NewTester(a.view, 1370, 920)
 	tt.SetDark(false)
 	tt.Frame()
@@ -362,7 +364,7 @@ func TestCollectionMagazineReplyDisclosure(t *testing.T) {
 	if err := tt.Click("回复 2"); err != nil {
 		t.Fatal(err)
 	}
-	if s.reply != 24 || f.open {
+	if s.reply != "24" || f.open {
 		t.Fatal("Reply didn't select the root in the composer")
 	}
 }

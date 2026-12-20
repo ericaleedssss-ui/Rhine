@@ -20,15 +20,20 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/accountscope"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
+
+type scoreRank struct {
+	Track     music.Track
+	PlayCount int
+}
 
 type homeWeeklyState struct {
 	loading      bool
 	err          string
 	rankLoading  bool
 	rankFailed   bool
-	rank         netease.ScoreRank
+	rank         scoreRank
 	quoteKey     string
 	cloud        homeScoreCloud
 	quote        memoScoreQuote
@@ -70,15 +75,42 @@ func (a *app) publishHomeScore(now time.Time) {
 	}
 }
 
-var fetchScoreComments = netease.HomeScoreComments
+var fetchScoreComments = func(songID string) ([]music.Comment, error) {
+	src, err := sources.Of(accountRef(""))
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := sourceContext()
+	defer cancel()
+	page, err := src.Comments(ctx, songID, 0)
+	if err != nil || page == nil {
+		return nil, err
+	}
+	if len(page.Hot) > 0 {
+		return page.Hot, nil
+	}
+	return page.Comments, nil
+}
 
 func (a *app) loadHomeWeekly() {
 	a.syncListening(false)
 }
 
-var homeWeekRankingFor = netease.WeekRanking
+var homeWeekRankingFor = func(uid string) ([]music.Ranked, error) {
+	social := accountExtensions().Social
+	if social == nil {
+		return nil, music.ErrUnsupported
+	}
+	ctx, cancel := sourceContext()
+	defer cancel()
+	rows, err := social.Ranking(ctx, uid)
+	for i := range rows {
+		rows[i].Track.Source = accountSource
+	}
+	return rows, err
+}
 
-func (a *app) syncHomeScoreRank(uid int64, gen accountscope.Token) {
+func (a *app) syncHomeScoreRank(uid string, gen accountscope.Token) {
 	s := &a.homeSections.weekly
 	if s.rankLoading {
 		return
@@ -95,16 +127,16 @@ func (a *app) syncHomeScoreRank(uid int64, gen accountscope.Token) {
 	}()
 }
 
-func (a *app) finishHomeScoreRank(rows []netease.Ranked, err error, now time.Time) {
+func (a *app) finishHomeScoreRank(rows []music.Ranked, err error, now time.Time) {
 	s := &a.homeSections.weekly
 	s.rankLoading, s.rankFailed = false, err != nil
 	if err != nil {
 		log.Printf("listening: weekly ranking: %v", err)
 		return
 	}
-	s.rank = netease.ScoreRank{}
-	if len(rows) > 0 && rows[0].Track.ID > 0 && rows[0].Plays > 0 {
-		s.rank = netease.ScoreRank{Track: rows[0].Track, PlayCount: rows[0].Plays}
+	s.rank = scoreRank{}
+	if len(rows) > 0 && rows[0].Track.ID != "" && rows[0].Plays > 0 {
+		s.rank = scoreRank{Track: rows[0].Track, PlayCount: rows[0].Plays}
 	}
 	a.publishHomeScore(now)
 }
@@ -112,7 +144,7 @@ func (a *app) finishHomeScoreRank(rows []netease.Ranked, err error, now time.Tim
 func (a *app) refreshHomeScoreQuote(now time.Time) {
 	s := &a.homeSections.weekly
 	songID := s.cached.top.Track.ID
-	if songID <= 0 {
+	if songID == "" {
 		s.quoteKey, s.quote = "", memoScoreQuote{}
 		return
 	}
@@ -125,7 +157,7 @@ func (a *app) refreshHomeScoreQuote(now time.Time) {
 	if s.quote.Content != "" {
 		return
 	}
-	gen, uid := a.accountScope.Current(), a.profile.UserID
+	gen, uid := a.accountScope.Current(), a.profile.ID
 	go func() {
 		comments, err := fetchScoreComments(songID)
 		selected := scoreQuote(comments, fmt.Sprint(uid, ":", key))
@@ -137,10 +169,10 @@ func (a *app) refreshHomeScoreQuote(now time.Time) {
 				s.quoteKey = ""
 				return
 			}
-			if selected.Content == "" {
+			if selected.Text == "" {
 				return
 			}
-			quote := memoScoreQuote{selected.Content, selected.User.Nickname, selected.ID}
+			quote := memoScoreQuote{selected.Text, selected.Author, selected.ID}
 			s.quote = quote
 			if memo.ScoreQuotes == nil {
 				memo.ScoreQuotes = make(map[string]memoScoreQuote)
@@ -185,7 +217,7 @@ func (a *app) scoreCloud() *homeScoreCloud {
 
 // Save cloud observations even when the separate listening report treats one
 // as a duplicate of a local play. The score uses only NetEase observations.
-func (a *app) keepHomeScorePlays(ledger []listenEntry, recent []netease.Play, now time.Time) {
+func (a *app) keepHomeScorePlays(ledger []listenEntry, recent []music.Play, now time.Time) {
 	cache := a.scoreCloud()
 	old := cache.plays
 	cutoff := dayStartOf(now).AddDate(0, 0, 1-2*scoreDays).UnixMilli()
@@ -194,9 +226,10 @@ func (a *app) keepHomeScorePlays(ledger []listenEntry, recent []netease.Play, no
 		first++
 	}
 	plays := old[first:]
-	cloud := make([]netease.Play, 0, len(recent))
+	cloud := make([]music.Play, 0, len(recent))
+	nowMs := now.UnixMilli()
 	for _, p := range recent {
-		if p.At.UnixMilli() >= cutoff && !p.At.After(now) && p.Track.Duration >= 1000 {
+		if p.At >= cutoff && p.At <= nowMs && p.Track.Duration >= 1000 {
 			cloud = append(cloud, p)
 		}
 	}
@@ -204,8 +237,8 @@ func (a *app) keepHomeScorePlays(ledger []listenEntry, recent []netease.Play, no
 	if len(old) == 0 {
 		for i := len(ledger) - 1; i >= 0 && ledger[i].At >= cutoff; i-- {
 			p := ledger[i]
-			if p.Dev != "" && p.Secs > 0 && p.At <= now.UnixMilli() {
-				cloud = append(cloud, netease.Play{Track: p.Track, At: p.at(), Device: p.Dev})
+			if p.Dev != "" && p.Secs > 0 && p.At <= nowMs {
+				cloud = append(cloud, music.Play{Track: p.Track.Track, At: p.At, Device: p.Dev})
 			}
 		}
 	}
@@ -221,10 +254,10 @@ func (a *app) keepHomeScorePlays(ledger []listenEntry, recent []netease.Play, no
 }
 
 // Whole, short comments only, following HomePage.cpp. Never shorten a story.
-func scoreQuote(rows []netease.Comment, key string) netease.Comment {
-	var choices []netease.Comment
+func scoreQuote(rows []music.Comment, key string) music.Comment {
+	var choices []music.Comment
 	for _, row := range rows {
-		text := strings.TrimSpace(row.Content)
+		text := strings.TrimSpace(row.Text)
 		limit := 62
 		for _, r := range text {
 			if unicode.Is(unicode.Han, r) {
@@ -237,19 +270,19 @@ func scoreQuote(rows []netease.Comment, key string) netease.Comment {
 		if n < 4 || n > limit || strings.ContainsAny(text, "\r\n@") || strings.Contains(lower, "http://") || strings.Contains(lower, "https://") || strings.Contains(lower, "www.") || strings.Contains(text, "回复") || strings.Contains(text, "转发") {
 			continue
 		}
-		row.Content = text
+		row.Text = text
 		choices = append(choices, row)
 	}
 	if len(choices) == 0 {
-		return netease.Comment{}
+		return music.Comment{}
 	}
-	slices.SortStableFunc(choices, func(a, b netease.Comment) int { return b.LikedCount - a.LikedCount })
+	slices.SortStableFunc(choices, func(a, b music.Comment) int { return b.Likes - a.Likes })
 	hash := sha256.Sum256([]byte(key))
 	return choices[int(binary.BigEndian.Uint32(hash[:4])%uint32(min(5, len(choices))))]
 }
 
 type scoreSession struct {
-	track  netease.Track
+	track  music.Track
 	at     time.Time
 	weight float64
 }
@@ -263,7 +296,7 @@ type scoreWeek struct {
 	days    [scoreDays]scoreDay
 	minutes float64
 	online  bool
-	top     netease.ScoreRank
+	top     scoreRank
 	variant int
 }
 
@@ -300,7 +333,7 @@ func (a *app) homeScore(now time.Time) scoreWeek {
 		d := &w.days[day]
 		d.known = true
 		d.minutes += minutes
-		d.sessions = append(d.sessions, scoreSession{play.Track, at, minutes})
+		d.sessions = append(d.sessions, scoreSession{play.Track.Track, at, minutes})
 	}
 	for _, d := range w.days {
 		w.online = w.online || d.known

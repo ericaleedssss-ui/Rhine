@@ -185,7 +185,7 @@ func sideNavLabel(id headerTab) string {
 func (a *app) headerTabRoute(id headerTab) route {
 	r := route{page: headerTabs[id].page}
 	if id == headerMine && a.profile != nil {
-		r.id = a.profile.UserID
+		r.ref = accountRef(a.profile.ID)
 	}
 	return r
 }

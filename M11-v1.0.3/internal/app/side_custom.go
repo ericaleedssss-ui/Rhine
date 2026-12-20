@@ -113,7 +113,7 @@ func (a *app) sideReorder(shown []string) {
 	order := a.settings.sideOrder()
 	k := 0
 	for i, id := range order {
-		if a.settings.sideOn(id) && k < len(shown) {
+		if a.sideAvailable(id) && a.settings.sideOn(id) && k < len(shown) {
 			order[i] = shown[k]
 			k++
 		}
@@ -122,6 +122,7 @@ func (a *app) sideReorder(shown []string) {
 	a.changed()
 }
 
+// sideSort is a row of the sidebar's list being dragged to a new place.
 type sideSort struct {
 	id       string
 	dragging bool
@@ -137,6 +138,9 @@ func (a *app) sideManager(c *ui.Context, ink paneInk) {
 	s := &a.settings
 	var shown, hidden []string
 	for _, id := range s.sideOrder() {
+		if !a.sideAvailable(id) {
+			continue
+		}
 		if s.sideOn(id) {
 			shown = append(shown, id)
 		} else {

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
 )
 
 func TestHomeWheelOneNotch(t *testing.T) {
@@ -93,10 +92,10 @@ func TestHomeScrollKeepsRecommendationStable(t *testing.T) {
 	a := homeFixture(t)
 	a.settings.Motion = "full"
 	s := &a.homeSections
-	s.recommendations.items = []netease.HomeRecommendation{
-		{ID: 801, Key: "list:801", Title: "唱片一"},
-		{ID: 802, Key: "list:802", Title: "唱片二"},
-		{ID: 803, Key: "list:803", Title: "唱片三"},
+	s.recommendations.items = []homeRecommendation{
+		{ID: "801", Key: "list:801", Title: "唱片一"},
+		{ID: "802", Key: "list:802", Title: "唱片二"},
+		{ID: "803", Key: "list:803", Title: "唱片三"},
 	}
 	tt := ui.NewTester(a.view, 1280, 820)
 	tt.Frame()

@@ -2,7 +2,7 @@ package app
 
 import (
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/player"
 	"testing"
 	"time"
@@ -12,10 +12,10 @@ import (
 func TestPlayerGlassCommentsAndMenu(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	tr := netease.Track{ID: 7, Name: "song", Duration: 200000}
-	a.pl.Restore(player.Session{Queue: []netease.Track{tr}, Order: []int{0}})
-	a.comments = commentState{track: 7, loaded: true, total: 501}
-	a.redCounts = map[int64]*redCountState{7: {known: true, value: netease.RedCount{Count: 1001, Description: "999+"}}}
+	tr := fixtureTrack(7, music.Track{Name: "song", Duration: 200000})
+	a.pl.Restore(player.Session{Queue: []music.Track{tr}, Order: []int{0}})
+	a.comments = commentState{track: neteaseKey(7), loaded: true, total: 501}
+	a.redCounts = map[music.Ref]*redCountState{neteaseRef(7): {known: true, value: music.RedCount{Count: 1001, Description: "999+"}}}
 	tt := ui.NewTester(a.view, 1180, 780)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
@@ -23,7 +23,7 @@ func TestPlayerGlassCommentsAndMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.nowPlaying || !a.collectionSocial.open || a.collectionSocial.thread != tr.Thread() {
+	if a.nowPlaying || !a.collectionSocial.open || a.collectionSocial.thread != tr.Thread {
 		t.Fatal("bar comments did not open over the current page")
 	}
 	if err := tt.Click("评论"); err != nil {
@@ -51,7 +51,7 @@ func TestPlayerGlassCommentsAndMenu(t *testing.T) {
 
 // A server label overrides the raw count on the heart badge, but may be absent.
 func TestRedCountBadge(t *testing.T) {
-	value := netease.RedCount{Count: 1875, Description: "999+"}
+	value := music.RedCount{Count: 1875, Description: "999+"}
 	if got := redCountBadge(value); got != "999+" {
 		t.Fatalf("badge with server text = %q", got)
 	}

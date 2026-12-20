@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
 	"os"
 	"testing"
 	"time"
@@ -14,7 +13,7 @@ func TestListeningActionStableLayout(t *testing.T) {
 	a := listeningFixture()
 	a.settings.Motion = "off"
 	a.settings.NpCalm = false
-	a.comments = commentState{track: 42, loaded: true, total: 501}
+	a.comments = commentState{track: neteaseKey(42), loaded: true, total: 501}
 	tt := ui.NewTester(a.view, 1180, 780)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	var scrub, cover ui.Rect
@@ -24,7 +23,7 @@ func TestListeningActionStableLayout(t *testing.T) {
 		tt.Advance(time.Second)
 	}
 	for i, count := range []int64{0, 40, 1, 0} {
-		a.more.listening.count = netease.ListeningCount{OnlineUserCnt: count, ShowEntrance: false}
+		a.more.listening.count = listeningCount{OnlineUserCnt: count, ShowEntrance: false}
 		for range 6 {
 			tt.Frame()
 			tt.Advance(time.Second)

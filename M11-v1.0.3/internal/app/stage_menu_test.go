@@ -5,14 +5,14 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Hovering the rhythm menu used to hide the tabs and move its anchor.
 func TestStageMenuKeepsAnchor(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "Test", Duration: 200000}})
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "Test", Duration: 200000})})
 	a.pl.SetLyrics(nil)
 	a.nowPlaying, a.npPane = true, paneStage
 	tt := ui.NewTester(a.view, 1200, 800)

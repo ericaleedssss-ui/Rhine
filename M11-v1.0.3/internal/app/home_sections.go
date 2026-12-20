@@ -1,13 +1,43 @@
 package app
 
 import (
+	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"netease-music-mygo/internal/accountscope"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
+
+type homeRecommendation struct {
+	ID          string
+	Key         string
+	Title       string
+	Description string
+	Cover       string
+	Category    string
+	Creator     string
+	Album       bool
+	Tracks      []music.Track
+}
+
+type recentlyPlayedPlaylist struct {
+	Playlist music.Playlist
+	At       time.Time
+}
+
+var radarNames = [6]string{"私人雷达", "时光雷达", "乐迷雷达", "新歌雷达", "宝藏雷达", "神秘雷达"}
+
+func radarKind(title string) int {
+	for i, name := range radarNames {
+		if strings.Contains(title, name) {
+			return i
+		}
+	}
+	return -1
+}
 
 func (a *app) loadHome() {
 	a.homeAt = time.Now()
@@ -28,7 +58,9 @@ func (a *app) loadHomeFeatured() {
 	a.homeLoading, a.homeErr = true, ""
 	gen := a.accountScope.Current()
 	go func() {
-		featured, err := netease.FeaturedPlaylists(30)
+		featured, err := discoverPlaylists(func(ctx context.Context, d music.Discover) ([]music.Playlist, error) {
+			return d.Featured(ctx, 30)
+		})
 		a.post(func() {
 			if gen != a.accountScope.Current() {
 				return
@@ -51,7 +83,9 @@ func (a *app) loadHomeChartCatalog() {
 	s.catalogLoading, s.err = true, ""
 	gen := a.accountScope.Current()
 	go func() {
-		charts, err := netease.Charts()
+		charts, err := discoverPlaylists(func(ctx context.Context, d music.Discover) ([]music.Playlist, error) {
+			return d.Charts(ctx)
+		})
 		a.post(func() {
 			if gen != a.accountScope.Current() {
 				return
@@ -100,7 +134,7 @@ type homeSectionState struct {
 	admission           homeAdmission
 	dailyLoading        bool
 	dailyErr            string
-	modes               homeSection[netease.HomeRecommendation]
+	modes               homeSection[homeRecommendation]
 	radarDay            string
 
 	discoveryPlayback                            discoveryPlaybackState
@@ -110,7 +144,7 @@ type homeSectionState struct {
 	radarSelection                               int
 	radarBars                                    barState
 	radarFocus                                   bool
-	recommendations                              homeSection[netease.HomeRecommendation]
+	recommendations                              homeSection[homeRecommendation]
 	recommendationPick, recommendationText       int
 	recommendationPrevious                       int
 	recommendationChanged                        time.Time
@@ -124,7 +158,7 @@ type homeSectionState struct {
 	recommendationHoverBlocked                   bool
 	recommendationCueAt                          time.Time
 	recommendationPaper, rankPaper               homeTicketPaths
-	recent                                       homeSection[netease.RecentlyPlayedPlaylist]
+	recent                                       homeSection[recentlyPlayedPlaylist]
 	modeScroll, recentScroll                     ui.ScrollState
 	modeHover                                    string
 	modeRevealed                                 string
@@ -279,7 +313,17 @@ func (a *app) resetHomeForAccount() {
 	a.dailyHistory = dailyHistoryState{}
 }
 
-var homeDailySongs = netease.DailySongs
+var homeDailySongs = func() ([]music.Track, error) {
+	d := accountExtensions().Discover
+	if d == nil {
+		return nil, music.ErrUnsupported
+	}
+	ctx, cancel := sourceContext()
+	defer cancel()
+	songs, err := d.Daily(ctx)
+	music.FromSource(accountSource, songs)
+	return songs, err
+}
 
 func (a *app) loadHomeDaily() {
 	s := &a.homeSections
@@ -295,7 +339,7 @@ func (a *app) loadHomeDaily() {
 	}()
 }
 
-func (a *app) homeDailyAnswered(gen accountscope.Token, songs []netease.Track, err error) {
+func (a *app) homeDailyAnswered(gen accountscope.Token, songs []music.Track, err error) {
 	if gen != a.accountScope.Current() {
 		return
 	}
@@ -342,7 +386,18 @@ func (a *app) loadHomeModes() {
 	s.modes.loading, s.modes.err = true, ""
 	gen := a.accountScope.Current()
 	go func() {
-		items, err := netease.RadarPlaylists()
+		lists, err := discoverPlaylists(func(ctx context.Context, d music.Discover) ([]music.Playlist, error) {
+			return d.Recommended(ctx)
+		})
+		var items []homeRecommendation
+		for _, pl := range lists {
+			if pl.ID != "" && radarKind(pl.Name) >= 0 {
+				items = append(items, homeRecommendation{
+					ID: pl.ID, Key: "radar:" + pl.ID, Title: pl.Name, Cover: pl.ImageURL,
+					Category: "音乐雷达", Creator: pl.Owner,
+				})
+			}
+		}
 		a.post(func() {
 			if gen != a.accountScope.Current() {
 				return
@@ -358,21 +413,21 @@ func (a *app) loadHomeModes() {
 }
 
 func (a *app) loadHomeRecent() {
-	readHomeSection(a, &a.homeSections.recent, func() ([]netease.RecentlyPlayedPlaylist, error) {
-		return netease.RecentPlaylists(18)
+	readHomeSection(a, &a.homeSections.recent, func() ([]recentlyPlayedPlaylist, error) {
+		return nil, nil
 	}, "最近播放加载失败")
 }
 
-func (a *app) openHomeRecommendation(entry netease.HomeRecommendation, play bool) {
-	if netease.RadarKind(entry.Title) >= 0 && !play {
-		a.open(route{page: pagePlaylist, id: entry.ID})
+func (a *app) openHomeRecommendation(entry homeRecommendation, play bool) {
+	if radarKind(entry.Title) >= 0 && !play {
+		a.open(route{page: pagePlaylist, ref: accountRef(entry.ID)})
 		return
 	}
 	if entry.Album {
 		if play {
 			a.playHomeAlbum(entry.ID)
 		} else {
-			a.open(route{page: pageAlbum, id: entry.ID})
+			a.open(route{page: pageAlbum, ref: accountRef(entry.ID)})
 		}
 		return
 	}
@@ -385,9 +440,9 @@ func (a *app) openHomeRecommendation(entry netease.HomeRecommendation, play bool
 		return
 	}
 	if play {
-		a.loadPlaylist(entry.ID, true)
+		a.loadPlaylist(accountRef(entry.ID), true)
 	} else {
-		a.open(route{page: pagePlaylist, id: entry.ID})
+		a.open(route{page: pagePlaylist, ref: accountRef(entry.ID)})
 	}
 }
 
@@ -407,25 +462,26 @@ func (a *app) homeMixPage(c *ui.Context) {
 	a.centered(c, "这组推荐已更新", func() { a.open(route{page: pageHome}) })
 }
 
-func (a *app) playHomeAlbum(id int64) {
-	if data := a.albums[id]; data != nil && data.album != nil {
-		songs := data.album.Songs
+func (a *app) playHomeAlbum(id string) {
+	ref := accountRef(id)
+	if data := a.albums[ref]; data != nil && data.album != nil {
+		songs := data.album.Tracks
 		a.pl.PlayQueue(songs, firstPlayable(songs))
 		return
 	}
 	req := a.requestPlay()
 	go func() {
-		album, err := albumDetail(id)
+		album, err := sourceAlbum(ref)
 		a.post(func() {
 			if !a.acceptPlay(req) {
 				return
 			}
-			if err != nil || album == nil || len(album.Songs) == 0 {
+			if err != nil || album == nil || len(album.Tracks) == 0 {
 				a.toast = "专辑暂时无法播放"
 				return
 			}
-			a.albums[id] = &albumData{album: album}
-			a.pl.PlayQueue(album.Songs, firstPlayable(album.Songs))
+			a.albums[ref] = &albumData{album: album}
+			a.pl.PlayQueue(album.Tracks, firstPlayable(album.Tracks))
 		})
 	}()
 }

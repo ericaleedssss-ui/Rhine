@@ -14,14 +14,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/lyrics"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The pinned capsule expands on click and gives its progress control the pointer.
 func TestIslandClickAndSeek(t *testing.T) {
 	a := newTestApp()
 	a.mini.active = true
-	a.pl.Cue([]netease.Track{{ID: 7, Name: "成れの果て", Artists: []netease.Artist{{Name: "Trooper Salute"}}, Duration: 395000}})
+	a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "成れの果て", Artists: []music.Artist{{Name: "Trooper Salute"}}, Duration: 395000})})
 	n := &notch{a: a, edge: true, winW: islandWindowW, winH: 240}
 	a.pl.SetLyrics([]lyrics.Line{{Text: "自由を知って", Translation: "终于懂得自由", Words: []lyrics.Word{
 		{Text: "自由", Start: 0, End: time.Second}, {Text: "を知って", Start: time.Second, End: 3 * time.Second},

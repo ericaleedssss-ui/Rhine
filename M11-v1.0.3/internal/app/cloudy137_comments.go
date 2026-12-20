@@ -2,7 +2,7 @@ package app
 
 import (
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 func (a *app) commentInk() ui.Color {
@@ -16,7 +16,7 @@ func npDrawerWidth(w float32) float32 {
 	return max(0, min(404, max(300, w*.36), w-30))
 }
 
-func (a *app) nowPlayingComments(c *ui.Context, tr *netease.Track, w float32) {
+func (a *app) nowPlayingComments(c *ui.Context, tr *music.Track, w float32) {
 	open := a.npCommentsOut() && commentable(tr) && a.more.scoreComments == nil
 	k := a.npDrawer
 	if k == 0 || !commentable(tr) {

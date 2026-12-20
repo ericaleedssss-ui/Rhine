@@ -7,11 +7,39 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"netease-music-mygo/internal/accountscope"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
-var fetchListeningCount = netease.SongListeningCount
-var fetchListeners = netease.SongListeners
+type listeningCount struct {
+	ShowEntrance    bool
+	OnlineUserCnt   int64
+	OnlineUserStr   string
+	IntervalSeconds int
+}
+
+type listeningReason struct {
+	Reason    string
+	Highlight string
+}
+
+type listeningUser struct {
+	User    music.User
+	Reasons []listeningReason
+}
+
+type listeningPage struct {
+	CurrentUser *listeningUser
+	Users       []listeningUser
+	NextPage    int
+	HasMore     bool
+}
+
+var fetchListeningCount = func(context.Context, string) (listeningCount, error) {
+	return listeningCount{}, music.ErrUnsupported
+}
+var fetchListeners = func(context.Context, string, int) (listeningPage, error) {
+	return listeningPage{}, music.ErrUnsupported
+}
 
 const (
 	listeningReturnLand   = 970 * time.Millisecond
@@ -21,22 +49,22 @@ const (
 // Data, polling and the visual clock are separate: a count response never
 // replaces nodes or changes the entrance timeline. All writes run on the UI thread.
 type listeningState struct {
-	song                               int64
+	song                               string
 	account                            accountscope.Token
 	generation                         int
 	cancel                             context.CancelFunc
 	ctx                                context.Context
-	count                              netease.ListeningCount
+	count                              listeningCount
 	countOK, counting, loading, loaded bool
 	countErr, listErr                  string
 	due                                time.Time
-	self                               *netease.ListeningUser
-	users                              []netease.ListeningUser
-	seen                               map[int64]bool
+	self                               *listeningUser
+	users                              []listeningUser
+	seen                               map[string]bool
 	next                               int
 	hasMore                            bool
 	offset                             int
-	nodes                              []netease.ListeningUser
+	nodes                              []listeningUser
 	active, closing, quiet, tab        bool
 	returnPane, targetPane             int
 	start, closeAt, batchAt            time.Time
@@ -54,7 +82,7 @@ type listeningState struct {
 	suspended                          bool
 	spin                               [3]float64
 	hovered                            int
-	nodePositions                      map[int64]ui.Point
+	nodePositions                      map[string]ui.Point
 	pan                                ui.Point
 	dragging                           bool
 	ripples                            []listeningRipple
@@ -70,7 +98,7 @@ type listeningRipple struct {
 }
 
 // A short lived local impulse curves independently of the cursor after emission.
-func (s *listeningState) disturbance(pos ui.Point, id int64, now time.Time) ui.Point {
+func (s *listeningState) disturbance(pos ui.Point, id string, now time.Time) ui.Point {
 	var out ui.Point
 	for _, r := range s.ripples {
 		age := now.Sub(r.at).Seconds()
@@ -80,7 +108,7 @@ func (s *listeningState) disturbance(pos ui.Point, id int64, now time.Time) ui.P
 		if t < 0 || t > 2.4 || distance > 260 {
 			continue
 		}
-		phase := float64(uint64(id)*2654435761%1000) / 1000 * math.Pi * 2
+		phase := float64(uint64(neteaseNum(id))*2654435761%1000) / 1000 * math.Pi * 2
 		envelope := math.Sin(math.Min(t/.18, 1)*math.Pi/2) * math.Exp(-t*2.7) * (1 - distance/260) * float64(r.strength)
 		angle := math.Atan2(dy, dx) + .65*math.Sin(t*3+phase)
 		out.X += float32(math.Cos(angle) * envelope * 13)
@@ -127,7 +155,7 @@ func (a *app) listeningSuspend(paused bool) {
 	}
 }
 
-func (a *app) listeningSync(c *ui.Context, tr *netease.Track) {
+func (a *app) listeningSync(c *ui.Context, tr *music.Track) {
 	s := &a.more.listening
 	if s.song != tr.ID || s.account != a.accountScope.Current() {
 		if s.cancel != nil {
@@ -141,7 +169,7 @@ func (a *app) listeningSync(c *ui.Context, tr *netease.Track) {
 		}
 	}
 	now := s.tick(c.Now(), s.active && !s.closing)
-	if s.suspended || !a.nowPlaying || tr.ID <= 0 || tr.ProgramID != 0 {
+	if s.suspended || !a.nowPlaying || tr.ID == "" || tr.IsEpisode() {
 		return
 	}
 	if s.ctx == nil || s.cancel == nil {
@@ -157,10 +185,10 @@ func (a *app) listeningSync(c *ui.Context, tr *netease.Track) {
 		a.listeningLoad()
 	}
 	if s.self == nil && a.profile != nil {
-		var u netease.ListeningUser
-		u.User.ID = a.profile.UserID
-		u.User.Nickname = a.profile.Nickname
-		u.User.AvatarURL = a.profile.AvatarURL
+		var u listeningUser
+		u.User.ID = a.profile.ID
+		u.User.Name = a.profile.Name
+		u.User.ImageURL = a.profile.ImageURL
 		s.self = &u
 	}
 	if s.batchPending && now.Sub(s.batchAt) >= 350*time.Millisecond {
@@ -214,16 +242,16 @@ func (a *app) listeningCount() {
 	}()
 }
 
-func (s *listeningState) appendPage(v netease.ListeningPage) {
+func (s *listeningState) appendPage(v listeningPage) {
 	if s.seen == nil {
-		s.seen = map[int64]bool{}
+		s.seen = map[string]bool{}
 	}
 	if v.CurrentUser != nil {
 		s.self = v.CurrentUser
 		s.seen[v.CurrentUser.User.ID] = true
 	}
 	for _, u := range v.Users {
-		if u.User.ID > 0 && !s.seen[u.User.ID] {
+		if u.User.ID != "" && !s.seen[u.User.ID] {
 			s.seen[u.User.ID] = true
 			s.users = append(s.users, u)
 		}

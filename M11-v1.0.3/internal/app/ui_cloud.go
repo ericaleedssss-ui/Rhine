@@ -3,16 +3,15 @@ package app
 import (
 	"context"
 	"fmt"
-
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // cloudState is the listener's music cloud drive, as the 我的音乐云盘 page
 // lists it.
 type cloudState struct {
-	drive    *netease.CloudDrive
+	drive    *music.CloudDrive
 	loading  bool
 	err      string
 	stale    bool // read again once the reading under way is done
@@ -27,13 +26,23 @@ func (a *app) resetCloudForAccount() {
 	a.cloud = cloudState{}
 }
 
-func (a *app) cloudHasTrack(track netease.Track) bool {
-	id, _ := a.cloud.drive.File(track)
-	return id > 0
+func (a *app) cloudHasTrack(track music.Track) bool {
+	_, ok := a.cloud.drive.File(track)
+	return ok
 }
 
-// fetchCloud reads the drive; tests replace it.
-var fetchCloud = netease.CloudSongs
+// fetchCloud reads the drive of the account's source; tests replace it.
+var fetchCloud = func(ctx context.Context) (*music.CloudDrive, error) {
+	cloud := accountExtensions().Cloud
+	if cloud == nil {
+		return nil, music.ErrUnsupported
+	}
+	d, err := cloud.List(ctx)
+	if err == nil && d != nil {
+		music.FromSource(accountSource, d.Tracks)
+	}
+	return d, err
+}
 
 // loadCloud reads the drive once, or again with again.
 func (a *app) loadCloud(again bool) {
@@ -72,11 +81,11 @@ func (a *app) loadCloud(again bool) {
 }
 
 // cloudUsage says how much of the drive the songs take.
-func cloudUsage(d *netease.CloudDrive) string {
+func cloudUsage(d *music.CloudDrive) string {
 	if d.Max <= 0 {
-		return fmt.Sprintf("%d 首", len(d.Songs))
+		return fmt.Sprintf("%d 首", len(d.Tracks))
 	}
-	return fmt.Sprintf("%d 首 · 已用 %s / %s", len(d.Songs), cloudBytes(d.Used), cloudBytes(d.Max))
+	return fmt.Sprintf("%d 首 · 已用 %s / %s", len(d.Tracks), cloudBytes(d.Used), cloudBytes(d.Max))
 }
 
 // cloudPage lists the signed-in listener's uploads.
@@ -86,7 +95,7 @@ func (a *app) cloudPage(c *ui.Context) {
 		a.trackRows(c, nil, false, func(c *ui.Context) {
 			p := a.pal
 			a.heading(c, "我的音乐云盘", "登录后可播放和上传音乐")
-			if pillButton(c.Key("sign-in"), iconUser, "登录网易云", p.accent, p.onAccent).Clicked() {
+			if pillButton(c.Key("sign-in"), iconUser, "登录"+accountSourceName(), p.accent, p.onAccent).Clicked() {
 				a.openLogin()
 			}
 		})
@@ -108,7 +117,7 @@ func (a *app) cloudPage(c *ui.Context) {
 		})
 		return
 	}
-	tracks := s.drive.Songs
+	tracks := s.drive.Tracks
 	header := func(c *ui.Context) {
 		covers := listCovers(tracks)
 		cover := ""
@@ -117,7 +126,7 @@ func (a *app) cloudPage(c *ui.Context) {
 		}
 		a.listHeader(c, listHead{kind: "云盘", title: "我的音乐云盘", meta: cloudUsage(s.drive), warn: s.err, cover: cover, covers: covers, tracks: tracks,
 			buttons: func(c *ui.Context, _ bool) {
-				if a.collectionAction(c.Key("upload"), iconUpload, "上传音乐", false).Clicked() {
+				if accountExtensions().Cloud != nil && a.collectionAction(c.Key("upload"), iconUpload, "上传音乐", false).Clicked() {
 					a.pickUploads()
 				}
 				queueLabel := "上传列表"
@@ -141,3 +150,4 @@ func (a *app) cloudPage(c *ui.Context) {
 	}
 	a.toolRows(c, tracks, true, header)
 }
+

@@ -7,24 +7,24 @@ import (
 
 	"netease-music-mygo/internal/download"
 	"netease-music-mygo/internal/local"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 type downloadDelete struct {
 	open  bool
-	track netease.Track
+	track music.Track
 	path  string
 	items []download.Item
 }
 
 // confirmDeleteDownload asks before a file the listener downloaded leaves
 // the disk. A file playing is left until another song is chosen.
-func (a *app) confirmDeleteDownload(tr netease.Track) {
+func (a *app) confirmDeleteDownload(tr music.Track) {
 	path := tr.LocalPath
 	if path == "" {
 		a.loadDownloads(false)
 		for _, it := range a.downloads {
-			if it.Track.ID == tr.ID {
+			if it.Track.Ref() == tr.Ref() {
 				path = it.Path
 				break
 			}
@@ -78,7 +78,7 @@ func (a *app) deleteDownload() {
 	}
 	keep := a.downloads[:0]
 	for _, it := range a.downloads {
-		if it.Track.ID != d.track.ID && local.PathKey(it.Path) != local.PathKey(d.path) {
+		if it.Track.Ref() != d.track.Ref() && local.PathKey(it.Path) != local.PathKey(d.path) {
 			keep = append(keep, it)
 		}
 	}

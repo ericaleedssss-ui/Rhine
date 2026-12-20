@@ -16,7 +16,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Dragging and replacing even the Home tab saves five entries across restart.
@@ -188,25 +188,25 @@ func TestCoverDiskLimitAndClear(t *testing.T) {
 func TestCloudy1310DeleteCommentInBothSections(t *testing.T) {
 	a := newTestApp()
 	original := deleteComment
-	called := make(chan int64, 1)
-	deleteComment = func(_ string, id int64) error { called <- id; return nil }
+	called := make(chan string, 1)
+	deleteComment = func(_, _, id string) error { called <- id; return nil }
 	defer func() { deleteComment = original }()
-	both := netease.Comment{ID: 42}
-	cs := commentState{hot: []netease.Comment{both, {ID: 10}}, latest: []netease.Comment{both, {ID: 11}}, total: 10}
+	both := music.Comment{ID: "42"}
+	cs := commentState{hot: []music.Comment{both, {ID: "10"}}, latest: []music.Comment{both, {ID: "11"}}, total: 10}
 	hot, latest := cs.hot, cs.latest
-	a.removeComment(&cs, 42)
+	a.removeComment(&cs, "42")
 	select {
 	case id := <-called:
-		if id != 42 {
-			t.Fatalf("requested removal of %d", id)
+		if id != "42" {
+			t.Fatalf("requested removal of %q", id)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("comment removal not sent")
 	}
-	if cs.total != 9 || len(cs.hot) != 1 || len(cs.latest) != 1 || cs.hot[0].ID != 10 || cs.latest[0].ID != 11 {
+	if cs.total != 9 || len(cs.hot) != 1 || len(cs.latest) != 1 || cs.hot[0].ID != "10" || cs.latest[0].ID != "11" {
 		t.Fatalf("unexpected sections after deletion: %v %v (%d)", cs.hot, cs.latest, cs.total)
 	}
-	if hot[0].ID != 42 || latest[0].ID != 42 {
+	if hot[0].ID != "42" || latest[0].ID != "42" {
 		t.Fatal("an active render snapshot changed during deletion")
 	}
 }
@@ -214,24 +214,25 @@ func TestCloudy1310DeleteCommentInBothSections(t *testing.T) {
 // A downloaded song sends the like for its online ID while an unlinked file sends none.
 func TestCloudy1310LikeDownloadedTrack(t *testing.T) {
 	a := newTestApp()
-	a.profile = &netease.Profile{UserID: 1}
+	a.profile = &music.Account{ID: "1"}
 	original := likeSong
-	called := make(chan int64, 2)
-	likeSong = func(id int64, _ bool) error { called <- id; return nil }
+	called := make(chan music.Ref, 2)
+	likeSong = func(ref music.Ref, _ bool) error { called <- ref; return nil }
 	defer func() { likeSong = original }()
-	local := netease.Track{ID: -1, LocalPath: "untagged.aiff"}
-	download := netease.Track{ID: 7, LocalPath: "rhine-download.flac"}
+	local := fixtureTrack(-1, music.Track{LocalPath: "untagged.aiff"})
+	download := fixtureTrack(7, music.Track{LocalPath: "rhine-download.flac"})
+	online := fixtureSong(7)
 	a.toggleLike(&local)
 	a.toggleLike(&download)
 	select {
-	case id := <-called:
-		if id != 7 {
-			t.Fatalf("sent a like for %d", id)
+	case ref := <-called:
+		if ref != neteaseRef(7) {
+			t.Fatalf("sent a like for %v", ref)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("like was not sent")
 	}
-	if a.isLiked(&local) || !a.isLiked(&download) || !a.isLiked(&netease.Track{ID: 7}) {
+	if a.isLiked(&local) || !a.isLiked(&download) || !a.isLiked(&online) {
 		t.Fatal("download and online song do not share a like")
 	}
 }
@@ -239,15 +240,15 @@ func TestCloudy1310LikeDownloadedTrack(t *testing.T) {
 // A newer stream privilege makes the matching queue song playable and leaves local items alone.
 func TestCloudy1310QueuePrivilegeRefresh(t *testing.T) {
 	a := newTestApp()
-	tracks := []netease.Track{
-		{ID: 5, Fee: 1},
-		{ID: 6, Fee: 1},
-		{ID: 5, LocalPath: "downloaded.flac", Fee: 1},
+	tracks := []music.Track{
+		withRights(fixtureSong(5), 1, nil),
+		withRights(fixtureSong(6), 1, nil),
+		withRights(fixtureTrack(5, music.Track{LocalPath: "downloaded.flac"}), 1, nil),
 	}
 	a.pl.Cue(slices.Clone(tracks))
-	a.pl.SetPrivileges(map[int64]netease.Privilege{5: {Pl: 320000}})
+	a.privilegesCame(a.accountScope.Current(), rights(map[int64]fixturePrivilege{5: {Pl: 320000}}), nil)
 	q := a.pl.Queue()
-	if len(q) != len(tracks) || !q[0].Playable() || q[1].Playable() || !q[2].Playable() || q[2].Privilege != nil {
+	if len(q) != len(tracks) || q[0].Unavailable || !q[1].Unavailable || string(q[2].Extra) != string(tracks[2].Extra) {
 		t.Fatalf("privilege refresh changed the wrong queue songs: %#v", q)
 	}
 }

@@ -2,16 +2,17 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
-func nonRadarRecommendations(feed []netease.HomeRecommendation) []netease.HomeRecommendation {
-	var out []netease.HomeRecommendation
+func nonRadarRecommendations(feed []homeRecommendation) []homeRecommendation {
+	var out []homeRecommendation
 	for _, item := range feed {
 		if strings.Contains(item.Title, "雷达") || strings.Contains(item.Category, "雷达") {
 			continue
@@ -22,23 +23,19 @@ func nonRadarRecommendations(feed []netease.HomeRecommendation) []netease.HomeRe
 }
 
 func (a *app) loadHomeRecommendations() {
-	readHomeSection(a, &a.homeSections.recommendations, func() ([]netease.HomeRecommendation, error) {
-		feed, feedErr := netease.HomeRecommendations()
-		if items := nonRadarRecommendations(feed); len(items) > 0 {
-			return items, nil
-		}
-		lists, err := netease.RecommendedPlaylists()
+	readHomeSection(a, &a.homeSections.recommendations, func() ([]homeRecommendation, error) {
+		lists, err := discoverPlaylists(func(ctx context.Context, d music.Discover) ([]music.Playlist, error) {
+			return d.Recommended(ctx)
+		})
 		if err != nil {
-			if feedErr == nil {
-				return nil, nil
-			}
 			return nil, err
 		}
+		var feed []homeRecommendation
 		for _, list := range lists {
-			if list.ID > 0 && list.Name != "" {
-				feed = append(feed, netease.HomeRecommendation{
-					ID: list.ID, Key: fmt.Sprint("list:", list.ID), Title: list.Name, Cover: list.Cover(),
-					Category: "推荐歌单", Creator: list.Creator.Nickname,
+			if list.ID != "" && list.Name != "" {
+				feed = append(feed, homeRecommendation{
+					ID: list.ID, Key: fmt.Sprint("list:", list.ID), Title: list.Name, Cover: list.ImageURL,
+					Category: "推荐歌单", Creator: list.Owner,
 				})
 			}
 		}
@@ -99,9 +96,9 @@ func (a *app) rhineDiscoveryAdmission(c *ui.Context, width, u float32, pose admi
 
 func (a *app) rhineRadarSwitcher(c *ui.Context, width, u float32) {
 	s := &a.homeSections
-	var slots [6]netease.HomeRecommendation
+	var slots [6]homeRecommendation
 	for _, item := range s.modes.items {
-		if i := netease.RadarKind(item.Title); i >= 0 {
+		if i := radarKind(item.Title); i >= 0 {
 			slots[i] = item
 		}
 	}
@@ -115,9 +112,9 @@ func (a *app) rhineRadarSwitcher(c *ui.Context, width, u float32) {
 		}
 	}
 	selected := s.radarSelection
-	if slots[selected].ID <= 0 {
+	if slots[selected].ID == "" {
 		for i, item := range slots {
-			if item.ID > 0 {
+			if item.ID != "" {
 				selected = i
 				break
 			}
@@ -151,7 +148,7 @@ func (a *app) rhineRadarSwitcher(c *ui.Context, width, u float32) {
 	reveal := float32(1)
 	if leaving {
 		reveal = 1 - leave
-	} else if item.ID > 0 && !reduced && !s.radarEntered.IsZero() {
+	} else if item.ID != "" && !reduced && !s.radarEntered.IsZero() {
 		reveal = discoveryStrike(clamp01(float32(c.Now().Sub(s.radarEntered)) / float32(500*time.Millisecond)))
 		if reveal < 1 {
 			c.AnimationFrame()
@@ -162,7 +159,7 @@ func (a *app) rhineRadarSwitcher(c *ui.Context, width, u float32) {
 	playHovered := panel.Hovered()
 	scrolling := a.homeScrollActive(c)
 	panel.Draw(func(p *ui.Painter, r ui.Rect) {
-		if item.ID > 0 {
+		if item.ID != "" {
 			p.Clip(r, corner, func() {
 				dst := ui.Rect{X: r.X + r.W - 150*u + 24*u*(1-reveal), Y: r.Y - 40*u, W: 180 * u, H: 280 * u}
 				p.Icon(discoveryWatermarks[selected], dst, wm.Alpha(reveal))
@@ -197,7 +194,7 @@ func (a *app) rhineRadarSwitcher(c *ui.Context, width, u float32) {
 	playInset := min(26*u, max(13*u, (width-145*u)*.26))
 	panel.Children(func() {
 		keyboardPlay := false
-		if item.ID > 0 {
+		if item.ID != "" {
 			// The card surface, tabs and playback are separate hit targets.
 			open := ui.ButtonBase(c.Key("open")).Absolute().Left(0).Right(0).Top(0).Bottom(0).
 				Radius(corner).Role(ui.RoleButton).Label("打开" + item.Title).Cursor(ui.CursorPointer).Disabled(leaving)
@@ -215,7 +212,7 @@ func (a *app) rhineRadarSwitcher(c *ui.Context, width, u float32) {
 			top := ui.Text(c.Key("season"), season).Font(serif).FontSize(seasonSize).
 				LetterSpacing(.2 * seasonSize).TextColor(ink.Alpha(.5)).SingleLine().PassThrough()
 			stageMotion(top, 0)
-			if item.ID <= 0 {
+			if item.ID == "" {
 				ui.Column(c.Key("empty")).AlignItems(ui.Center).Gap(8 * u).Children(func() {
 					label := "音乐雷达"
 					if s.modes.loading {
@@ -291,7 +288,7 @@ func (a *app) rhineRadarSwitcher(c *ui.Context, width, u float32) {
 				}
 				for step := 1; step < len(slots); step++ {
 					next := (base + step*dir + len(slots)) % len(slots)
-					if slots[next].ID > 0 {
+					if slots[next].ID != "" {
 						choose(next, true)
 						break
 					}
@@ -303,13 +300,13 @@ func (a *app) rhineRadarSwitcher(c *ui.Context, width, u float32) {
 						ui.Text(c.Key(-i), "·").FontSize(10 * u * tabScale).
 							TextColor(ink.Alpha(.2)).PassThrough()
 					}
-					label := netease.RadarNames[i] + " · " + radarCopies[i].term
+					label := radarNames[i] + " · " + radarCopies[i].term
 					tab := ui.ButtonBase(c.Key(i)).Height(20 * u).Shrink(0).Center().Radius(3 * u).
-						Role(ui.RoleTab).Selected(i == selected && slots[i].ID > 0).Background(ui.Color{}).
-						Label(label).Tooltip(label).Disabled(slots[i].ID <= 0)
+						Role(ui.RoleTab).Selected(i == selected && slots[i].ID != "").Background(ui.Color{}).
+						Label(label).Tooltip(label).Disabled(slots[i].ID == "")
 					fg := ink.Alpha(inactive)
 					switch {
-					case slots[i].ID <= 0:
+					case slots[i].ID == "":
 						fg = ink.Alpha(.23)
 					case i == selected:
 						fg = activeTab
@@ -331,7 +328,7 @@ func (a *app) rhineRadarSwitcher(c *ui.Context, width, u float32) {
 				}
 			})
 		})
-		if item.ID > 0 {
+		if item.ID != "" {
 			interaction := discoveryPlayInteraction{hovered: playHovered && !scrolling, keyboard: keyboardPlay, animate: !reduced && !scrolling}
 			play := a.discoveryPlayButton(c.Key("play"), item, 34*u, homeInk, accent, leaving, true, interaction).
 				Absolute().Bottom(41 * u).Right(playInset)

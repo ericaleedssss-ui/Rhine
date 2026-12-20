@@ -9,7 +9,7 @@ import (
 
 	"netease-music-mygo/internal/download"
 	"netease-music-mygo/internal/local"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 func (a *app) listenForAudioDrops() {
@@ -29,7 +29,7 @@ func (a *app) playLocalFiles(paths []string) {
 	req := a.requestPlay()
 	artDir := a.downloadCoverDir()
 	go func() {
-		tracks := make([]netease.Track, 0, len(paths))
+		tracks := make([]music.Track, 0, len(paths))
 		for _, path := range paths {
 			if !local.Playable(filepath.Ext(path)) {
 				continue

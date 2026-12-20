@@ -7,12 +7,13 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 func sideInputTester(t *testing.T) (*app, *ui.Tester) {
@@ -44,9 +45,9 @@ func sideRowSpot(t *testing.T, tt *ui.Tester, label string) (x, y float32) {
 // Someone crossing three rows to click a playlist can open it without expanding the sidebar.
 func TestCollectionSidebarClickThrough(t *testing.T) {
 	a, tt := sideInputTester(t)
-	pl := netease.Playlist{ID: 42, Name: "夜间歌单"}
-	a.mine = []netease.Playlist{pl}
-	a.playlists[pl.ID] = &pl
+	pl := music.Playlist{ID: "42", Name: "夜间歌单"}
+	a.mine = []music.Playlist{pl}
+	a.playlists[neteaseRef(42)] = &pl
 	a.settings.SideHidden = []string{"recent", "cloud"}
 	tt.Frame()
 	for _, label := range []string{"排行榜", "下载歌曲", "本地音乐"} {
@@ -58,7 +59,7 @@ func TestCollectionSidebarClickThrough(t *testing.T) {
 	tt.Move(x, y)
 	tt.ClickAt(x, y)
 	tt.Advance(600 * time.Millisecond)
-	if a.route != (route{page: pagePlaylist, id: pl.ID}) || a.collectionSide.open || a.collectionSide.quietUntil.IsZero() {
+	if a.route != (route{page: pagePlaylist, ref: neteaseRef(42)}) || a.collectionSide.open || a.collectionSide.quietUntil.IsZero() {
 		t.Fatalf("playlist or quiet window was lost: %+v / %+v", a.route, a.collectionSide)
 	}
 }
@@ -255,28 +256,30 @@ func TestCollectionSidebarFrames(t *testing.T) {
 	a := homeFixture(t)
 	a.settings = defaultSettings()
 	a.settings.HomeGlass = true
-	a.profile = &netease.Profile{UserID: 1, Nickname: "Rhine"}
+	a.profile = &music.Account{ID: "1", Name: "Rhine"}
 	covers := [][2]string{{"#cf735a", "#312544"}, {"#7da8a0", "#243643"}, {"#db9f6b", "#4e3248"}, {"#d4b5ba", "#534975"}, {"#a68446", "#61372e"}, {"#e1c0ae", "#684746"}}
 	for i, pair := range covers {
 		sideExampleCover(a, fmt.Sprintf("side-fixture-%d", i), ui.Hex(pair[0]), ui.Hex(pair[1]))
 	}
-	a.mine = []netease.Playlist{
-		{ID: 42, Name: "我喜欢的音乐", SpecialType: 5, TrackCount: 499, CoverURL: "side-fixture-0"},
-		{ID: 43, Name: "深夜通勤", TrackCount: 48, CoverURL: "side-fixture-1"},
-		{ID: 44, Name: "Shoegaze 慢慢听", TrackCount: 112, CoverURL: "side-fixture-2"},
+	a.mine = []music.Playlist{
+		fixtureList(music.Playlist{ID: "42", Name: "我喜欢的音乐", Fixed: true, TrackCount: 499, ImageURL: "side-fixture-0"}),
+		{ID: "43", Name: "深夜通勤", TrackCount: 48, ImageURL: "side-fixture-1"},
+		{ID: "44", Name: "Shoegaze 慢慢听", TrackCount: 112, ImageURL: "side-fixture-2"},
 	}
 	for i := range 10 {
-		a.saved = append(a.saved, netease.Playlist{ID: int64(800 + i), Name: []string{"日系独立 · 冬", "Post-rock 长曲", "古典入门", "City Pop 黄昏", "Mitski 全集"}[i%5], TrackCount: 64 + i, CoverURL: fmt.Sprintf("side-fixture-%d", (i+2)%len(covers))})
+		a.saved = append(a.saved, music.Playlist{ID: strconv.Itoa(800 + i), Name: []string{"日系独立 · 冬", "Post-rock 长曲", "古典入门", "City Pop 黄昏", "Mitski 全集"}[i%5], TrackCount: 64 + i, ImageURL: fmt.Sprintf("side-fixture-%d", (i+2)%len(covers))})
 	}
 	for i, name := range []string{"Be the Cowboy", "El Reflejo", "Life is Sweet", "Flower In A Hurricane", "After Hours"} {
-		a.myAlbums = append(a.myAlbums, netease.AlbumProfile{
-			Album:   netease.Album{ID: int64(91 + i), Name: name, PicURL: fmt.Sprintf("side-fixture-%d", len(covers)-1-i)},
-			Size:    14 + i,
-			SubTime: int64(100 - i),
-		})
+		a.myAlbums = append(a.myAlbums, fixtureAlbum(music.Album{
+			ID:         strconv.Itoa(91 + i),
+			Name:       name,
+			ImageURL:   fmt.Sprintf("side-fixture-%d", len(covers)-1-i),
+			TrackCount: 14 + i,
+			SavedAt:    int64(100 - i),
+		}))
 	}
-	a.downloadQueue = []netease.Track{{ID: 89}, {ID: 90}, {ID: 91}}
-	a.pl.Cue([]netease.Track{{ID: 71, Name: "封面取色示例", Album: netease.Album{PicURL: "side-fixture-1"}}})
+	a.downloadQueue = []music.Track{fixtureTrack(89, music.Track{}), fixtureTrack(90, music.Track{}), fixtureTrack(91, music.Track{})}
+	a.pl.Cue([]music.Track{fixtureTrack(71, music.Track{Name: "封面取色示例", Album: music.Album{ImageURL: "side-fixture-1"}})})
 	tt := ui.NewTester(a.view, 1280, 800)
 	tt.Frame()
 	tt.Advance(time.Second)
@@ -334,8 +337,8 @@ func TestCollectionSidebarFrames(t *testing.T) {
 	a.settings.SidebarHoverMerge = false
 	detail := playlistDetailFixture()
 	a.route = detail.route
-	a.playlists[42] = detail.playlists[42]
-	a.playlists[42].CoverURL = "side-fixture-0"
+	a.playlists[neteaseRef(42)] = detail.playlists[neteaseRef(42)]
+	a.playlists[neteaseRef(42)].ImageURL = "side-fixture-0"
 	tt.Move(620, 390)
 	tt.Advance(time.Second)
 	tt.Move(3, 200)
@@ -422,8 +425,8 @@ func TestCollectionSidebarWheelWithLongLibrary(t *testing.T) {
 	tt.SetSize(1280, 900)
 	a.myAlbums = savedAlbums()
 	for i := range 8 {
-		a.mine = append(a.mine, netease.Playlist{ID: int64(40 + i), Name: fmt.Sprintf("歌单 %d", i)})
-		a.saved = append(a.saved, netease.Playlist{ID: int64(70 + i), Name: fmt.Sprintf("收藏 %d", i)})
+		a.mine = append(a.mine, music.Playlist{ID: strconv.Itoa(40 + i), Name: fmt.Sprintf("歌单 %d", i)})
+		a.saved = append(a.saved, music.Playlist{ID: strconv.Itoa(70 + i), Name: fmt.Sprintf("收藏 %d", i)})
 	}
 	tt.Frame()
 	tt.Scroll(36, 460, 0, 350)
@@ -440,10 +443,10 @@ func TestCollectionSidebarPreviewOpensFullGroup(t *testing.T) {
 	a.settings.Motion = "off"
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
 	a.settings.AlbumSort = "name"
-	a.saved = append(a.saved, netease.Playlist{ID: 901, Name: "收藏二"},
-		netease.Playlist{ID: 902, Name: "收藏三"}, netease.Playlist{ID: 903, Name: "收藏四"}, netease.Playlist{ID: 904, Name: "收藏五"})
-	a.myAlbums = append(a.myAlbums, netease.AlbumProfile{Album: netease.Album{ID: 4, Name: "Apricot"}},
-		netease.AlbumProfile{Album: netease.Album{ID: 5, Name: "Longplay"}})
+	a.saved = append(a.saved, music.Playlist{ID: "901", Name: "收藏二"},
+		music.Playlist{ID: "902", Name: "收藏三"}, music.Playlist{ID: "903", Name: "收藏四"}, music.Playlist{ID: "904", Name: "收藏五"})
+	a.myAlbums = append(a.myAlbums, music.Album{ID: "4", Name: "Apricot"},
+		music.Album{ID: "5", Name: "Longplay"})
 	// Even if the API sends liked tracks last, they take the first preview slot.
 	liked := a.mine[0]
 	a.mine = append(a.mine[1:], liked)
@@ -456,7 +459,7 @@ func TestCollectionSidebarPreviewOpensFullGroup(t *testing.T) {
 		{mineAlbums, "查看全部我的专辑（5）", "Mango", "Zebra"},
 	} {
 		a.route = route{page: pageHome}
-		a.users[1].tab = 1
+		a.users[neteaseRef(1)].tab = 1
 		a.mineView = mineView{only: onlyArtists, query: "existing search"}
 		tt.Frame()
 		if _, ok := tt.Find(group.shown); !ok {
@@ -478,9 +481,9 @@ func TestCollectionSidebarPreviewOpensFullGroup(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if a.route != (route{page: pageUser, id: 1}) || !a.mineView.open[group.kind] ||
-			!a.mineView.shown(group.kind) || a.mineView.query != "" || a.mineView.reveal != "" || a.users[1].tab != 0 {
-			t.Fatalf("the overflow link didn't open %s: route=%+v view=%+v tab=%d", group.kind, a.route, a.mineView, a.users[1].tab)
+		if a.route != (route{page: pageUser, ref: neteaseRef(1)}) || !a.mineView.open[group.kind] ||
+			!a.mineView.shown(group.kind) || a.mineView.query != "" || a.mineView.reveal != "" || a.users[neteaseRef(1)].tab != 0 {
+			t.Fatalf("the overflow link didn't open %s: route=%+v view=%+v tab=%d", group.kind, a.route, a.mineView, a.users[neteaseRef(1)].tab)
 		}
 		if _, ok := tt.Find(group.hidden); !ok {
 			t.Fatalf("the full %s group is missing %q", group.kind, group.hidden)
@@ -491,15 +494,15 @@ func TestCollectionSidebarPreviewOpensFullGroup(t *testing.T) {
 // The settings switch persists and lets both rail widths reach and open overflow items.
 func TestCollectionSidebarAllSetting(t *testing.T) {
 	a, tt := sideInputTester(t)
-	a.profile = &netease.Profile{UserID: 1}
+	a.profile = &music.Account{ID: "1"}
 	a.mine, a.saved, a.myAlbums = madePlaylists(24), madePlaylists(18), savedAlbums()
 	for i := range a.saved {
-		a.saved[i].ID += 200
+		a.saved[i].ID = strconv.FormatInt(neteaseNum(a.saved[i].ID)+200, 10)
 		a.saved[i].Name = fmt.Sprintf("收藏 %02d", i+1)
 	}
 	a.settings.AlbumSort = "name"
 	album := a.myAlbums[0]
-	a.albums[album.ID] = &albumData{album: &album}
+	a.albums[accountRef(album.ID)] = &albumData{album: fixtureAlbumPage(album)}
 	toggle := func(want bool) {
 		t.Helper()
 		a.openSettingsAt(settingsHome)
@@ -540,7 +543,7 @@ func TestCollectionSidebarAllSetting(t *testing.T) {
 		t.Fatalf("last album not in expanded viewport: open=%t found=%t bounds=%+v", a.collectionSide.open, ok, r)
 	}
 	tt.ClickAt(sideIconAxis, r.Y+r.H/2)
-	if a.route != (route{page: pageAlbum, id: album.ID}) {
+	if a.route != (route{page: pageAlbum, ref: accountRef(album.ID)}) {
 		t.Fatalf("last album did not open: got %+v", a.route)
 	}
 	a.route = route{page: pageHome}
@@ -558,7 +561,7 @@ func TestCollectionSidebarFloatingPlayerCover(t *testing.T) {
 	a, tt := sideInputTester(t)
 	tt.SetSize(1180, 760)
 	a.settings.BarDocked = false
-	a.pl.Cue([]netease.Track{{ID: 7, Name: "歌", Duration: 180000}})
+	a.pl.Cue([]music.Track{fixtureTrack(7, music.Track{Name: "歌", Duration: 180000})})
 	tt.Frame()
 	tt.Move(sideIconAxis, 44)
 	tt.Advance(320 * time.Millisecond)
@@ -634,7 +637,7 @@ func TestCollectionSidebarHomeOverlayCoverage(t *testing.T) {
 	a.settings.HomeGlass = true
 	a.motion = motionOff
 	sideExampleCover(a, "home-edge-cover", ui.RGB(70, 145, 98), ui.RGB(170, 63, 150))
-	a.pl.Cue([]netease.Track{{ID: 1, Album: netease.Album{PicURL: "home-edge-cover"}}})
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Album: music.Album{ImageURL: "home-edge-cover"}})})
 	control := false
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.pal = paletteFor(c.Theme())
@@ -680,7 +683,7 @@ func TestCollectionSidebarDetailCoverage(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.HomeGlass = false
-	a.route = route{page: pagePlaylist, id: 42}
+	a.route = route{page: pagePlaylist, ref: neteaseRef(42)}
 	a.motion = motionOff
 	sideExampleCover(a, "detail-edge-cover", ui.RGB(160, 180, 220), ui.RGB(235, 185, 150))
 	a.pageWash = pageBackdropState{shown: a.art.get("detail-edge-cover", false), tint: ui.RGB(225, 180, 220), mix: 1}

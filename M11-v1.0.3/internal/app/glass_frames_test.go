@@ -4,7 +4,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"image"
 	"image/color"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/player"
 	"os"
 	"testing"
@@ -26,7 +26,7 @@ func TestHomePlayerGlassFrames(t *testing.T) {
 		}
 	}
 	url := "https://example.com/glass-cover"
-	a.daily[0].Album.PicURL = url
+	a.daily[0].Album.ImageURL = url
 	a.art.add(netease.Sized(url, 96)+"#backdrop", &artwork{bmp: ui.NewBitmap(img), backdrop: ui.NewBitmap(blurImage(img)), tint: ui.RGB(60, 120, 220)})
 	a.pl.Restore(player.Session{Queue: a.daily[:1], Order: []int{0}})
 	a.comments = commentState{track: a.daily[0].ID, loaded: true, total: 501}

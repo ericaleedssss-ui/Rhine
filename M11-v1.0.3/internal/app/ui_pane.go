@@ -9,6 +9,8 @@ import (
 
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
+
+	"netease-music-mygo/internal/music"
 )
 
 // Panes are what floats over the app: menus, popovers, dialogs, toasts and
@@ -37,6 +39,10 @@ func (a *app) pane(e ui.Element, radius float32, onDark bool) ui.Element {
 	// Rhine: use a 20 px corner on large panels.
 	e.Shadow(0, 18, 44, -12, ui.RGBA(0, 0, 0, 0.45))
 	return a.paneSurface(e, radius, onDark)
+}
+
+func (a *app) dialogPane(e ui.Element, radius float32, onDark bool) ui.Element {
+	return a.pane(e, radius, onDark)
 }
 
 func (a *app) paneSurface(e ui.Element, radius float32, onDark bool) ui.Element {
@@ -71,12 +77,15 @@ func (a *app) paneSurface(e ui.Element, radius float32, onDark bool) ui.Element 
 type menuAction struct {
 	label      string // what it says, in full
 	playlistID int64
+	pictured   bool
 	cover      string
+	key        any
 	// title and note say it in two parts where there is room for them: the
 	// name of what it opens, and what kind of thing that is.
 	title, note string
 	icon        *ui.SVG
 	checked     bool
+	danger      bool
 	tag, locked string
 	do          func()
 	sub         [][]menuAction
@@ -466,10 +475,48 @@ func (a *app) menuGroups(c *ui.Context, groups [][]menuAction, ink paneInk) {
 	}
 }
 
+// menuRepeat keys the nth row of a label another row of the menu has.
+type menuRepeat struct {
+	label string
+	n     int
+}
+
+// menuPlaylist keys a row that names the listener's playlist of that ref.
+type menuPlaylist music.Ref
+
+// How wide the icons of a menu's rows are: icons, and covers. A page of
+// covers puts the icons of its other rows in the middle of as wide a room,
+// for all the words to start in one line.
+const (
+	menuIcon  = 16
+	menuCover = 26
+)
+
+// menuSlot is the room the icons of the rows of groups take: none, that of
+// an icon, or that of a cover. Rows with none keep the room then, for all
+// the words to start in one line. Give every row of a menu an icon, or
+// none (TestMenusHaveIconsOrNone).
+func menuSlot(groups [][]menuAction) float32 {
+	slot := float32(0)
+	for _, g := range groups {
+		for _, act := range g {
+			switch {
+			case act.pictured:
+				return menuCover
+			case act.icon != nil:
+				slot = menuIcon
+			}
+		}
+	}
+	return slot
+}
+
 // menuRow is a row of a menu, its corners concentric with the pane's,
 // lighter under the pointer; opens says that it opens more.
 func (a *app) menuRow(c *ui.Context, act menuAction, opens bool, ink paneInk) ui.Element {
-	if act.playlistID != 0 {
+	if act.key != nil {
+		c = c.Key(act.key)
+	} else if act.playlistID != 0 {
 		c = c.Key(act.playlistID).Key("playlist")
 	}
 	b := ui.ButtonBase(c.Key(act.label)).Role(ui.RoleMenuItem).Label(act.label).Height(38).PaddingX(10).Gap(11).Radius(14).

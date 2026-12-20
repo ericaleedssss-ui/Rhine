@@ -9,7 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The same content under the navigation keeps its frost across the scroll-settle boundary.
@@ -93,17 +93,17 @@ func TestDetailNavigationKeepsCoverGradient(t *testing.T) {
 		const url = "detail-navigation-fixture"
 		a.art.add(url, cover)
 		a.art.add(url+"#backdrop", cover)
-		pl := a.playlists[a.route.id]
+		pl := a.playlists[a.route.ref]
 		if playing {
 			name = "album-playing-cover"
 			a.route.page = pageAlbum
-			a.albums[a.route.id] = &albumData{album: &netease.AlbumProfile{
-				Album: netease.Album{ID: a.route.id, Name: "封面渐变"},
-				Songs: pl.Tracks,
+			a.albums[a.route.ref] = &albumData{album: &music.AlbumPage{
+				Album:  music.Album{ID: a.route.ref.ID, Name: "封面渐变"},
+				Tracks: pl.Tracks,
 			}}
-			a.pl.Cue([]netease.Track{{ID: 700, Name: "正在播放", Album: netease.Album{PicURL: url}}})
+			a.pl.Cue([]music.Track{fixtureTrack(700, music.Track{Name: "正在播放", Album: music.Album{ImageURL: url}})})
 		} else {
-			pl.CoverURL = url
+			pl.ImageURL = url
 		}
 		t.Run(name, func(t *testing.T) {
 			tt := ui.NewTester(a.view, 1280, 720)
@@ -157,14 +157,14 @@ func TestLibraryPagesShareCoverBackdrop(t *testing.T) {
 	const songURL = "shared-song-cover"
 	shared := addCover(songURL, color.NRGBA{R: 88, G: 154, B: 205, A: 255}, color.NRGBA{R: 246, G: 206, B: 64, A: 255})
 	avatar := addCover("profile-avatar", color.NRGBA{R: 188, G: 120, B: 150, A: 255}, color.NRGBA{R: 235, G: 170, B: 142, A: 255})
-	const profileID = 44
-	a.users[profileID] = &userData{user: &netease.User{UserID: profileID, Nickname: "Rhine", AvatarURL: "profile-avatar"}}
-	a.playlistSquare.pages[0] = &playlistSquarePage{playlistBrowseData: playlistBrowseData{lists: []netease.Playlist{
-		{ID: 1, Name: "歌单示例", CoverURL: "profile-avatar"},
+	profileRef := neteaseRef(44)
+	a.users[profileRef] = &userData{user: &music.User{ID: "44", Name: "Rhine", ImageURL: "profile-avatar"}}
+	a.playlistSquare.pages[0] = &playlistSquarePage{playlistBrowseData: playlistBrowseData{lists: []music.Playlist{
+		{ID: "1", Name: "歌单示例", ImageURL: "profile-avatar"},
 	}}}
 	a.podcastTab.hotPage.loaded = true
-	a.podcastTab.picks = []netease.Podcast{{ID: 2, Name: "播客示例", PicURL: "profile-avatar"}}
-	a.pl.Cue([]netease.Track{{ID: 100, Name: "示例曲目", Album: netease.Album{PicURL: songURL}}})
+	a.podcastTab.picks = []music.Show{{ID: "2", Name: "播客示例", ImageURL: "profile-avatar"}}
+	a.pl.Cue([]music.Track{fixtureTrack(100, music.Track{Name: "示例曲目", Album: music.Album{ImageURL: songURL}})})
 	a.route = route{page: pagePlaylists}
 	tt := ui.NewTester(a.view, 1280, 720)
 	for _, tc := range []struct {
@@ -174,7 +174,7 @@ func TestLibraryPagesShareCoverBackdrop(t *testing.T) {
 		{route{page: pagePlaylists}, "playlists"},
 		{route{page: pagePodcasts}, "podcasts"},
 		{route{page: pageCloud}, "cloud"},
-		{route{page: pageUser, id: profileID}, "profile"},
+		{route{page: pageUser, ref: profileRef}, "profile"},
 	} {
 		a.route = tc.at
 		tt.Frame()
@@ -190,7 +190,7 @@ func TestLibraryPagesShareCoverBackdrop(t *testing.T) {
 			saveHomeAcceptance(t, tc.name+"-playing-cover", img)
 		}
 	}
-	a.pl.Cue([]netease.Track{{ID: 101}})
+	a.pl.Cue([]music.Track{fixtureTrack(101, music.Track{})})
 	tt.Frame()
 	if a.pageWash.shown != avatar || a.pageWash.before != nil {
 		t.Fatal("the profile kept the old song instead of switching to its avatar")
@@ -201,7 +201,7 @@ func TestLibraryPagesShareCoverBackdrop(t *testing.T) {
 		tt.Frame()
 		saveHomeAcceptance(t, "profile-avatar-cover-dark", tt.Image())
 	}
-	a.pl.Cue([]netease.Track{{ID: 100, Album: netease.Album{PicURL: songURL}}})
+	a.pl.Cue([]music.Track{fixtureTrack(100, music.Track{Album: music.Album{ImageURL: songURL}})})
 	a.route = route{page: pageHome}
 	tt.Frame()
 	if a.pageWash.shown != nil {

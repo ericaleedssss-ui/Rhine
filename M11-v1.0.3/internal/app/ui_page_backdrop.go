@@ -5,7 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 type pageBackdropState struct {
@@ -31,7 +31,7 @@ func (a *app) pageBackdrop(c *ui.Context) func(*ui.Painter, ui.Rect) {
 	fromTrack := backdrop(cover) != nil
 	if !fromTrack {
 		url := a.pageArt()
-		cover = a.art.get(netease.Sized(url, 600), true)
+		cover = a.art.get(music.SizedImage(url, 600), true)
 		if url != "" && cover == nil && !g.fromTrack && g.page == a.route {
 			cover = g.shown
 		}
@@ -76,9 +76,9 @@ func (a *app) pageBackdrop(c *ui.Context) func(*ui.Painter, ui.Rect) {
 // pageArt picks an image the page already knows about. Account artwork gives
 // pages without covers a shared color after playback has been cleared.
 func (a *app) pageArt() string {
-	id := a.route.id
+	id := a.route.ref
 	var url string
-	var lists []netease.Playlist
+	var lists []music.Playlist
 	switch a.route.page {
 	case pagePlaylist:
 		if pl := a.playlists[id]; pl != nil {
@@ -86,22 +86,22 @@ func (a *app) pageArt() string {
 		}
 	case pageAlbum:
 		if d := a.albums[id]; d != nil && d.album != nil {
-			url = d.album.PicURL
+			url = d.album.Album.ImageURL
 		}
 	case pagePodcast:
-		if d := a.podcasts[id]; d != nil && d.podcast != nil {
-			url = d.podcast.PicURL
+		if d := a.podcasts[id]; d != nil && d.show != nil {
+			url = d.show.ImageURL
 		}
 	case pageArtist:
-		if d := a.artists[id]; d != nil && d.profile != nil {
-			url = d.profile.Avatar
+		if d := a.artists[id]; d != nil && d.page != nil {
+			url = d.page.Artist.ImageURL
 			if url == "" {
-				url = d.profile.PicURL
+				url = d.page.Artist.WideURL
 			}
 		}
 	case pageUser:
 		if d := a.users[id]; d != nil && d.user != nil {
-			url = d.user.AvatarURL
+			url = d.user.ImageURL
 		}
 	case pagePlaylists:
 		if d := a.playlistSquare.pages[a.playlistSquare.filter]; d != nil {
@@ -110,10 +110,10 @@ func (a *app) pageArt() string {
 	case pageCharts:
 		lists = a.charts
 	case pagePodcasts:
-		for _, pods := range [][]netease.Podcast{a.podcastTab.subs, a.podcastTab.picks, a.podcastTab.hot} {
+		for _, pods := range [][]music.Show{a.podcastTab.subs, a.podcastTab.picks, a.podcastTab.hot} {
 			for _, pod := range pods {
-				if pod.PicURL != "" {
-					return pod.PicURL
+				if pod.ImageURL != "" {
+					return pod.ImageURL
 				}
 			}
 		}
@@ -125,11 +125,11 @@ func (a *app) pageArt() string {
 		}
 	case pageRecent:
 		if len(a.recent.played) > 0 {
-			url = a.trackCover(&a.recent.played[0].Track)
+			url = a.trackCover(&a.recent.played[0].Track.Track)
 		}
 	case pageCloud:
-		if d := a.cloud.drive; a.profile != nil && d != nil && len(d.Songs) > 0 {
-			url = a.trackCover(&d.Songs[0])
+		if d := a.cloud.drive; a.profile != nil && d != nil && len(d.Tracks) > 0 {
+			url = a.trackCover(&d.Tracks[0])
 		}
 	}
 	for i := range lists {
@@ -147,7 +147,7 @@ func (a *app) pageArt() string {
 		}
 	}
 	if a.profile != nil {
-		return a.profile.AvatarURL
+		return a.profile.ImageURL
 	}
 	return ""
 }

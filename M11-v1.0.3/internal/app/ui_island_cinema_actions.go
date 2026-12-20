@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 const (
@@ -35,7 +35,7 @@ func (n *notch) cinemaToolsWidth() float32 {
 	return 2*cinemaToolSize + cinemaToolGap
 }
 
-func (n *notch) cinemaActions(c *ui.Context, tr *netease.Track, ink palette, enabled bool) {
+func (n *notch) cinemaActions(c *ui.Context, tr *music.Track, ink palette, enabled bool) {
 	s := &n.island.tools
 	ui.Row(c).Absolute().Right(cinemaPadX).Top(cinemaToolsY).Size(n.cinemaToolsWidth(), cinemaToolsH).
 		Gap(cinemaToolGap).AlignItems(ui.Center).Children(func() {
@@ -127,9 +127,9 @@ func (n *notch) cinemaVolume(c *ui.Context, speaker ui.Element, ink palette) {
 	})
 }
 
-func (n *notch) cinemaStage(c *ui.Context, tr *netease.Track, title, artist string, ink palette, enabled bool) {
+func (n *notch) cinemaStage(c *ui.Context, tr *music.Track, title, artist string, ink palette, enabled bool) {
 	a := n.a
-	var cm *netease.Comment
+	var cm *music.Comment
 	if enabled && tr != nil {
 		// The Island can be the only open window. Prime the same cache as
 		// Now Playing, outside the painter and only while the stage is shown.
@@ -139,8 +139,8 @@ func (n *notch) cinemaStage(c *ui.Context, tr *netease.Track, title, artist stri
 	}
 	wrap := ui.Box(c).Absolute().Left(cinemaPadX+cinemaLyricInset).Top(cinemaStageY).Size(cinemaStageW, cinemaStageH).Clip()
 	type shownComment struct {
-		track int64
-		card  *netease.Comment
+		track string
+		card  *music.Comment
 	}
 	last := ui.Local(wrap, "last-comment", func() shownComment { return shownComment{} })
 	if tr == nil || last.track != tr.ID {
@@ -183,7 +183,7 @@ func (n *notch) cinemaStage(c *ui.Context, tr *netease.Track, title, artist stri
 	})
 }
 
-func (n *notch) cinemaHotCard(c *ui.Context, cm *netease.Comment, ink palette, active, motion bool) {
+func (n *notch) cinemaHotCard(c *ui.Context, cm *music.Comment, ink palette, active, motion bool) {
 	a := n.a
 	card := ui.ButtonBase(c.Key("hot-card")).Absolute().Top(4).Left(2).Size(cinemaStageW-4, cinemaStageH-8).
 		Column().AlignItems(ui.Stretch).Justify(ui.SpaceBetween).Padding(8, 10).Radius(14).FocusRing(false).Label("查看评论").Disabled(!active)
@@ -192,7 +192,7 @@ func (n *notch) cinemaHotCard(c *ui.Context, cm *netease.Comment, ink palette, a
 	}
 	if motion {
 		// As in Now Playing, let a new comment settle in without moving the card.
-		seen := ui.Local(card, "comment", func() int64 { return cm.ID })
+		seen := ui.Local(card, "comment", func() string { return cm.ID })
 		if *seen != cm.ID {
 			*seen = cm.ID
 			card.Jump("in", 0)
@@ -205,13 +205,13 @@ func (n *notch) cinemaHotCard(c *ui.Context, cm *netease.Comment, ink palette, a
 			ui.Icon(c, iconComment).Size(13, 13)
 			ui.Text(c, "热评").FontSize(11.5).FontWeight(650).LetterSpacing(.4)
 		})
-		ui.Text(c, strings.Join(strings.Fields(cm.Content), " ")).FontSize(15).FontWeight(600).MaxLines(2).Shrink(0).TextColor(ink.text)
+		ui.Text(c, strings.Join(strings.Fields(cm.Text), " ")).FontSize(15).FontWeight(600).MaxLines(2).Shrink(0).TextColor(ink.text)
 		ui.Row(c).Height(18).Gap(6).AlignItems(ui.Center).TextColor(ink.text.Alpha(.68)).Children(func() {
-			a.avatar(c, cm.User.AvatarURL, 18, ink.text.Alpha(.10))
-			ui.Text(c, cm.User.Nickname).FontSize(11.5).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-			if cm.LikedCount > 0 {
+			a.avatar(c, cm.AvatarURL, 18, ink.text.Alpha(.10))
+			ui.Text(c, cm.Author).FontSize(11.5).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			if cm.Likes > 0 {
 				ui.Icon(c, iconThumb).Size(12, 12)
-				ui.Text(c, count(cm.LikedCount)).FontSize(11).FontFeatures("tnum")
+				ui.Text(c, count(cm.Likes)).FontSize(11).FontFeatures("tnum")
 			}
 		})
 	})

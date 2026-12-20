@@ -6,19 +6,19 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // downloadQueueView is the window over the queue: what is downloading,
 // what waits, what failed, and which of those the listener chose.
 type downloadQueueView struct {
 	open     bool
-	selected map[int64]bool
+	selected map[music.Ref]bool
 	list     ui.ListState
 }
 
 type downloadQueueEntry struct {
-	track  netease.Track
+	track  music.Track
 	active bool
 	got    int64
 	total  int64
@@ -36,7 +36,7 @@ func (a *app) downloadQueueCount() int {
 
 func (a *app) openDownloadQueue() {
 	a.queueView.open = true
-	a.queueView.selected = map[int64]bool{}
+	a.queueView.selected = map[music.Ref]bool{}
 	a.queueView.list = ui.ListState{}
 	a.redraw()
 }
@@ -58,7 +58,7 @@ func (a *app) downloadQueueEntries() []downloadQueueEntry {
 func (a *app) downloadQueueChosen(entries []downloadQueueEntry) int {
 	n := 0
 	for _, e := range entries {
-		if a.queueView.selected[e.track.ID] {
+		if a.queueView.selected[e.track.Ref()] {
 			n++
 		}
 	}
@@ -69,22 +69,22 @@ func (a *app) downloadQueueAll(entries []downloadQueueEntry) bool {
 	return len(entries) > 0 && a.downloadQueueChosen(entries) == len(entries)
 }
 
-func (a *app) toggleDownloadQueue(id int64) {
-	if a.queueView.selected[id] {
-		delete(a.queueView.selected, id)
+func (a *app) toggleDownloadQueue(ref music.Ref) {
+	if a.queueView.selected[ref] {
+		delete(a.queueView.selected, ref)
 	} else {
-		a.queueView.selected[id] = true
+		a.queueView.selected[ref] = true
 	}
 	a.redraw()
 }
 
 func (a *app) selectAllDownloads(entries []downloadQueueEntry) {
 	if a.downloadQueueAll(entries) {
-		a.queueView.selected = map[int64]bool{}
+		a.queueView.selected = map[music.Ref]bool{}
 	} else {
-		a.queueView.selected = make(map[int64]bool, len(entries))
+		a.queueView.selected = make(map[music.Ref]bool, len(entries))
 		for _, e := range entries {
-			a.queueView.selected[e.track.ID] = true
+			a.queueView.selected[e.track.Ref()] = true
 		}
 	}
 	a.redraw()
@@ -99,10 +99,10 @@ func (a *app) cancelSelectedDownloads() {
 		return
 	}
 	removed := 0
-	active := a.downloadJob != nil && selected[a.downloadJob.track.ID]
+	active := a.downloadJob != nil && selected[a.downloadJob.track.Ref()]
 	keep := a.downloadQueue[:0]
 	for _, tr := range a.downloadQueue {
-		if selected[tr.ID] {
+		if selected[tr.Ref()] {
 			removed++
 		} else {
 			keep = append(keep, tr)
@@ -111,7 +111,7 @@ func (a *app) cancelSelectedDownloads() {
 	a.downloadQueue = keep
 	kept := a.downloadFailed[:0]
 	for _, f := range a.downloadFailed {
-		if selected[f.Track.ID] {
+		if selected[f.Track.Ref()] {
 			removed++
 		} else {
 			kept = append(kept, f)
@@ -122,7 +122,7 @@ func (a *app) cancelSelectedDownloads() {
 		removed++
 		a.cancelDownload()
 	}
-	a.queueView.selected = map[int64]bool{}
+	a.queueView.selected = map[music.Ref]bool{}
 	if removed > 0 {
 		a.toast = fmt.Sprintf("已取消 %d 项下载", removed)
 	}
@@ -132,7 +132,7 @@ func (a *app) cancelSelectedDownloads() {
 
 func (a *app) clearDownloadQueue() {
 	a.downloadQueue, a.downloadFailed = nil, nil
-	a.queueView.selected = map[int64]bool{}
+	a.queueView.selected = map[music.Ref]bool{}
 	if a.downloadJob != nil {
 		a.cancelDownload()
 	}
@@ -143,14 +143,14 @@ func (a *app) clearDownloadQueue() {
 
 // removeDownload takes one song out of the queue, cancels it while it is
 // the one downloading, or forgets it once it failed.
-func (a *app) removeDownload(id int64) {
-	delete(a.queueView.selected, id)
-	if a.downloadJob != nil && a.downloadJob.track.ID == id {
+func (a *app) removeDownload(ref music.Ref) {
+	delete(a.queueView.selected, ref)
+	if a.downloadJob != nil && a.downloadJob.track.Ref() == ref {
 		a.cancelDownload()
 		return
 	}
 	for i, tr := range a.downloadQueue {
-		if tr.ID == id {
+		if tr.Ref() == ref {
 			a.downloadQueue = append(a.downloadQueue[:i], a.downloadQueue[i+1:]...)
 			a.toast = "已从下载队列移除：" + tr.Name
 			a.saveDownloadQueue()
@@ -158,7 +158,7 @@ func (a *app) removeDownload(id int64) {
 			return
 		}
 	}
-	a.dropFailedDownloads(id)
+	a.dropFailedDownloads(ref)
 }
 
 // downloadQueueDialog is the queue's own window.
@@ -232,7 +232,7 @@ func (a *app) downloadQueueDialog(c *ui.Context) {
 
 func (a *app) downloadQueueRow(c *ui.Context, e downloadQueueEntry, i int) {
 	pal, ink := a.pal, a.inkOn(false)
-	selected := a.queueView.selected[e.track.ID]
+	selected := a.queueView.selected[e.track.Ref()]
 	row := ui.CheckboxBase(c.Key(i), &selected).Height(62).PaddingX(12).Gap(12).Radius(14).
 		AlignItems(ui.Center).FocusRing(false).Label(e.track.Name)
 	bg := ui.Transparent
@@ -244,7 +244,7 @@ func (a *app) downloadQueueRow(c *ui.Context, e downloadQueueEntry, i int) {
 	row.Background(row.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond}))
 	row.Children(func() {
 		a.batchCheck(c, selected)
-		a.cover(c, e.track.Album.PicURL, 96, 36, 8).Shrink(0)
+		a.cover(c, e.track.Album.ImageURL, 96, 36, 8).Shrink(0)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Text(c, e.track.Name).FontSize(13).FontWeight(600).SingleLine()
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -275,7 +275,7 @@ func (a *app) downloadQueueRow(c *ui.Context, e downloadQueueEntry, i int) {
 			}
 		})
 		if e.failed != "" && iconButton(c.Key("retry"), iconReload, 13, ink.muted, "重新下载").Clicked() {
-			a.retryDownloads(e.track.ID)
+			a.retryDownloads(e.track.Ref())
 		}
 		label := "移出队列"
 		switch {
@@ -285,10 +285,10 @@ func (a *app) downloadQueueRow(c *ui.Context, e downloadQueueEntry, i int) {
 			label = "不再下载"
 		}
 		if iconButton(c.Key("remove"), iconX, 13, ink.muted, label).Clicked() {
-			a.removeDownload(e.track.ID)
+			a.removeDownload(e.track.Ref())
 		}
 	})
 	if row.Changed() {
-		a.toggleDownloadQueue(e.track.ID)
+		a.toggleDownloadQueue(e.track.Ref())
 	}
 }

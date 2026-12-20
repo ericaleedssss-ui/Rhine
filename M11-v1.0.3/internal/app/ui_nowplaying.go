@@ -8,7 +8,8 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
+	"netease-music-mygo/internal/player"
 )
 
 var white = ui.RGB(255, 255, 255)
@@ -92,6 +93,12 @@ func (a *app) npProgress(root ui.Element, open bool) float32 {
 // moves its box, not a transform, as a clip moved by one is drawn on the CPU.
 func (a *app) nowPlayingLayer(c *ui.Context, open, settled bool) {
 	w, h := c.Size()
+	// The player measures the analysis only while its pane shows.
+	player.SetAnalyzing(open && a.npPane == paneAnalysis)
+	if !open || a.npPane != paneAnalysis {
+		// Shown again, its sleeve is there already, not coming in.
+		a.an.sleeveTrack = music.TrackKey{}
+	}
 	k := a.npK
 	dim := 0.4 * k
 	if a.settings.GlobalGlass {
@@ -112,7 +119,7 @@ func (a *app) nowPlayingLayer(c *ui.Context, open, settled bool) {
 		}
 		a.backdropCache = backdropCache{}
 		layer.Top(0).Left(0).Right(0).Bottom(0).Invisible()
-		a.queueAt, a.wallState.track, a.wallState.find = -1, 0, wallFind{}
+		a.queueAt, a.wallState.track, a.wallState.find = -1, music.TrackKey{}, wallFind{}
 		a.npK = 0
 		return
 	}
@@ -174,13 +181,13 @@ func (a *app) nowPlayingView(c *ui.Context) {
 	a.listeningSync(c, tr)
 	if a.npPane == paneComments && a.more.scoreComments == nil {
 		a.openNpComments()
-		if tr.ProgramID != 0 {
+		if tr.IsEpisode() {
 			a.npPane = paneProgram
 		}
 	}
 	w, h := c.Size()
 	a.npDrawer = a.paneProgress(c, "np-comments-drawer", a.npCommentsOut() && commentable(tr) && a.more.scoreComments == nil)
-	art := a.art.get(netease.Sized(tr.Album.PicURL, 600), true)
+	art := a.art.get(sizedImage(tr.Album.ImageURL, 600), true)
 	shown := a.npArt
 	tint := ui.RGB(120, 120, 130)
 	if shown != nil && !shown.failed {
@@ -265,15 +272,15 @@ func (a *app) nowPlayingView(c *ui.Context) {
 	})
 }
 
-func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, accent ui.Color, w, h float32, pointerIn bool, calm float32) {
+func (a *app) nowPlayingBody(c *ui.Context, tr *music.Track, art *artwork, accent ui.Color, w, h float32, pointerIn bool, calm float32) {
 	portrait := a.npPortraitView(w, h)
 	a.commentsFor(tr)
 	a.npSpot = flightSpot{radius: 14, track: white.Alpha(0.18), fill: white.Alpha(0.9), smoke: accent.Mix(white, 0.35)}
 	a.more.listening.quietSlot = ui.Rect{}
 	// An episode has what it is about and its captions in place of lyrics;
 	// a song, lyrics in place of those.
-	switch program := tr.ProgramID != 0; {
-	case program && (a.npPane == paneWall || a.npPane == paneWiki):
+	switch program := tr.IsEpisode(); {
+	case program && (a.npPane == paneWall || a.npPane == paneWiki || a.npPane == paneAnalysis):
 		a.npPane = paneQueue
 	case program && (a.npPane == paneLyrics || a.npPane == paneStage):
 		a.npPane = paneProgram
@@ -291,7 +298,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 		a.queueAt = -1
 	}
 	if a.npPane != paneWall {
-		a.wallState.track, a.wallState.find = 0, wallFind{}
+		a.wallState.track, a.wallState.find = music.TrackKey{}, wallFind{}
 	}
 	{
 		// The top strip drags the window; the chevron closes the view,
@@ -572,7 +579,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, art *artwork, acc
 					c.AnimationFrame() // not laid out yet: the next frame places them
 					return
 				}
-				a.lyricTools(c, tr.ID, ui.Rect{X: v.X - r.X, Y: v.Y + v.H - r.Y + 12, W: v.W}, tools)
+				a.lyricTools(c, tr.Ref(), ui.Rect{X: v.X - r.X, Y: v.Y + v.H - r.Y + 12, W: v.W}, tools)
 			}
 		})
 	}
@@ -694,7 +701,7 @@ func (a *app) npTabs() []npTab {
 	if a.more.scoreComments != nil {
 		return nil
 	}
-	if tr := a.pl.Current(); tr != nil && tr.ProgramID != 0 {
+	if tr := a.pl.Current(); tr != nil && tr.IsEpisode() {
 		tabs := []npTab{{paneProgram, "简介"}}
 		if a.captionsShown() {
 			tabs = append(tabs, npTab{paneCaptions, "字幕"})
@@ -787,38 +794,39 @@ func (a *app) radioChip(c *ui.Context, name string) {
 	}
 }
 
-// qualityTier uses the decoded format when a lossless stream's advertised
-// level is lower than the file's resolution.
-func qualityTier(st *netease.Stream, rate, bits int) string {
+// qualityTier is the quality a stream plays at, as the badge under the
+// progress names it, and the badge's color: "" for one under lossless, or a
+// lossless one not yet decoded far enough to tell.
+func qualityTier(st *player.Stream, rate, bits int) (string, ui.Color) {
 	if st == nil {
-		return ""
+		return "", ui.Color{}
 	}
 	switch {
 	case st.Level == "jymaster":
-		return "超清母带"
+		return "超清母带", ui.Hex("#f5d58a")
 	case st.Level == "hires" || bits == 1:
-		return "Hi-Res"
-	case !netease.Lossless(st.Level) || rate <= 0 || bits <= 0:
-		return ""
-	case bits > 16 || rate > 48000:
-		return "Hi-Res"
+		return "Hi-Res", ui.Hex("#ffb86b")
+	case !music.Lossless(st.Level) || rate <= 0:
+		return "", ui.Color{}
+	case bits >= 24 || rate > 48000:
+		return "Hi-Res", ui.Hex("#ffb86b")
 	default:
-		return "无损"
+		return "无损", ui.Hex("#f5d58a")
 	}
 }
 
-func qualityBadge(c *ui.Context, st *netease.Stream, rate, bits int) {
-	label := qualityTier(st, rate, bits)
+func qualityBadge(c *ui.Context, st *player.Stream, rate, bits int) {
+	label, col := qualityTier(st, rate, bits)
 	if label == "" {
 		return
 	}
-	ui.Text(c, label).FontSize(9.5).FontWeight(800).LetterSpacing(0.6).TextColor(ui.Hex("#f5d58a")).
-		Padding(1, 6).Radius(4).Border(1, ui.Hex("#f5d58a").Alpha(0.55))
+	ui.Text(c, label).FontSize(9.5).FontWeight(800).LetterSpacing(0.6).TextColor(col).
+		Padding(1, 6).Radius(4).Border(1, col.Alpha(0.55))
 }
 
 // stageBar is the slim bar along the foot of the stage: what plays, where
 // it is, and the controls.
-func (a *app) stageBar(c *ui.Context, tr *netease.Track, art *artwork, calm float32) {
+func (a *app) stageBar(c *ui.Context, tr *music.Track, art *artwork, calm float32) {
 	a.tickTimes(c)
 	pl := a.pl
 	ui.Column(c.Key("stage-bar")).Padding(0, 48, 28, 48).Gap(10).Children(func() {
@@ -910,7 +918,7 @@ func (a *app) queuePane(c *ui.Context) {
 	}, 58, 42)
 }
 
-func (a *app) npPaneBody(c *ui.Context, tr *netease.Track, h float32) lyricToolSet {
+func (a *app) npPaneBody(c *ui.Context, tr *music.Track, h float32) lyricToolSet {
 	switch a.npPane {
 	case paneLyrics:
 		return a.lyricsPane(c, tr, h)
@@ -928,7 +936,7 @@ func (a *app) npPaneBody(c *ui.Context, tr *netease.Track, h float32) lyricToolS
 	return lyricToolsNone
 }
 
-func (a *app) npActions(c *ui.Context, tr *netease.Track, size float32) {
+func (a *app) npActions(c *ui.Context, tr *music.Track, size float32) {
 	if a.inTogether() {
 		a.togetherAvatars(c.Key("together"), size+4, white, a.pal.bg)
 	}
@@ -937,11 +945,11 @@ func (a *app) npActions(c *ui.Context, tr *netease.Track, size float32) {
 	a.npAddButton(c, tr, size, white.Alpha(0.7))
 }
 
-func (a *app) npInfo(c *ui.Context, tr *netease.Track, titleSize float32) {
+func (a *app) npInfo(c *ui.Context, tr *music.Track, titleSize float32) {
 	if r := a.pl.Radio(); r != "" {
 		a.radioChip(c, r)
 	}
-	if tr.ProgramID == 0 {
+	if !tr.IsEpisode() {
 		// Use the existing cover-to-title gap, not a row in the
 		// information block that would shrink the cover. With a
 		// radio badge, leave it unobstructed in the same block.
@@ -954,7 +962,7 @@ func (a *app) npInfo(c *ui.Context, tr *netease.Track, titleSize float32) {
 	if a.npTitleFlying() {
 		title.Opacity(0)
 	}
-	if tr.Explicit() {
+	if tr.Explicit {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
 			explicitBadge(c, white.Alpha(0.6), ui.RGB(28, 28, 32), 14)
 			a.artistLinks(c, tr, white.Alpha(0.6), white.Alpha(0.85), true).FontSize(15).SingleLine().Shrink(1).MinWidth(0)
@@ -964,13 +972,13 @@ func (a *app) npInfo(c *ui.Context, tr *netease.Track, titleSize float32) {
 	}
 }
 
-func (a *app) npTimes(c *ui.Context, tr *netease.Track, calm float32) {
+func (a *app) npTimes(c *ui.Context, tr *music.Track, calm float32) {
 	pl := a.pl
 	a.npFold(c, "np-times", calm, func() {
 		ui.Row(c).Height(16).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, clock(pl.Position())).FontSize(11).FontFeatures("tnum").TextColor(white.Alpha(0.5))
 			ui.Spacer(c)
-			if tr.ProgramID != 0 {
+			if tr.IsEpisode() {
 				// An episode's speed, where a song shows its quality.
 				a.speedButton(c)
 			} else {

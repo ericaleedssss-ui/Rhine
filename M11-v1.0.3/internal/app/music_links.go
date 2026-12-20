@@ -8,8 +8,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/musiclink"
-	"netease-music-mygo/internal/netease"
 )
 
 const linkFocusDelay = 150 * time.Millisecond
@@ -225,12 +225,12 @@ func (a *app) musicLinkSearchAnswered(result musiclink.Result, err error) {
 func (a *app) viewMusicLink(result musiclink.Result) {
 	a.musicLinks.clear()
 	query := result.Song.Query()
-	if result.Exact.ID == 0 {
+	if result.Exact.ID == "" {
 		if !result.Found {
 			a.say("Rhine 暂未找到对应音源", "可查看搜索结果")
 		}
 		a.dismissSuggestions()
-		r := route{page: pageSearch, query: query, kind: netease.SearchSongs}
+		r := route{page: pageSearch, query: query, kind: music.SearchTracks}
 		if a.route == r {
 			a.nowPlaying = false
 			a.loadSearch(r, true)
@@ -239,7 +239,7 @@ func (a *app) viewMusicLink(result musiclink.Result) {
 		}
 		return
 	}
-	r := route{page: pageSearch, query: result.Exact.Name, kind: netease.SearchSongs, id: result.Exact.ID}
+	r := route{page: pageSearch, query: result.Exact.Name, kind: music.SearchTracks, ref: result.Exact.Ref()}
 	d := &searchData{linked: result.Exact}
 	d.updateSongs()
 	if a.searches == nil {

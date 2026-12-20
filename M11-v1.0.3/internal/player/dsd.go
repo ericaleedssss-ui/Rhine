@@ -1,4 +1,3 @@
-// Adapted from Cloudy v1.3.3 (AGPL-3.0).
 package player
 
 import (

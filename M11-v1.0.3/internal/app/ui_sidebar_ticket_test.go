@@ -12,7 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/image/draw"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The collapsed viewport divides its cover slots without borrowing another group's spare slots.
@@ -112,7 +112,7 @@ func TestCollectionSidebarRecentOrder(t *testing.T) {
 	memo.PlaylistPlayed = map[int64]int64{102: 180, 103: 140, 301: 110, 303: 160}
 	a.homeSections.recent.items = []netease.RecentlyPlayedPlaylist{{Playlist: a.saved[1], At: time.UnixMilli(190)}}
 	memo.AlbumPlayed = map[int64]int64{2: 140}
-	memo.Recent = []memoBookmark{{Track: netease.Track{Album: netease.Album{ID: 3}}, At: 250}}
+	memo.Recent = []memoBookmark{{Track: music.Track{Album: music.Album{ID: 3}}, At: 250}}
 	mine, saved, albums := a.sideRecentCovers()
 	if mine[0].ID != 100 || mine[1].ID != 102 || saved[0].ID != 301 || saved[1].ID != 303 || albums[0].ID != 3 || albums[1].ID != 2 {
 		t.Fatalf("wrong recent order: %v, %v, %d %d", playlistIDs(mine), playlistIDs(saved), albums[0].ID, albums[1].ID)
@@ -207,7 +207,7 @@ func TestCollectionSidebarTicketMotion(t *testing.T) {
 	}
 
 	a := newTestApp()
-	a.pl.Cue([]netease.Track{{ID: 91}})
+	a.pl.Cue([]music.Track{{ID: 91}})
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.sideTicket(c, 12, sideTicketRest(false), true)
 	}, 140, 52)
@@ -379,7 +379,7 @@ func sidebarTicketFixture(t *testing.T) *app {
 	a.settings = defaultSettings()
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
 	a.settings.HomeGlass = true
-	a.scoreCloud().plays = []listenEntry{{Track: netease.Track{ID: 42}, At: time.Now().UnixMilli(), Secs: 8040}}
+	a.scoreCloud().plays = []listenEntry{{Track: music.Track{ID: 42}, At: time.Now().UnixMilli(), Secs: 8040}}
 	a.mine = madePlaylists(6)
 	playlists := []string{"深夜通勤", "Shoegaze 慢慢听", "独立流行", "电影里的钢琴", "夜航"}
 	saved := []string{"飞蚊症", "Post-rock 长曲", "日系独立 · 冬", "古典入门", "City Pop 黄昏", "Mitski 全集"}
@@ -389,10 +389,10 @@ func sidebarTicketFixture(t *testing.T) *app {
 		if i > 0 {
 			a.mine[i].Name = playlists[i-1]
 		}
-		a.saved = append(a.saved, netease.Playlist{ID: int64(800 + i), Name: saved[i],
+		a.saved = append(a.saved, music.Playlist{ID: int64(800 + i), Name: saved[i],
 			CoverURL: sidebarTicketFixtureCover(t, a, filepath.Join("art", fmt.Sprintf("a%d.jpg", i+6)), i+6)})
-		a.myAlbums = append(a.myAlbums, netease.AlbumProfile{Album: netease.Album{ID: int64(900 + i), Name: albums[i],
-			PicURL: sidebarTicketFixtureCover(t, a, filepath.Join("covers", fmt.Sprintf("c%d.jpg", i)), i+12)}, SubTime: int64(20 - i)})
+		a.myAlbums = append(a.myAlbums, music.AlbumProfile{Album: music.Album{ID: int64(900 + i), Name: albums[i],
+			ImageURL: sidebarTicketFixtureCover(t, a, filepath.Join("covers", fmt.Sprintf("c%d.jpg", i)), i+12)}, SubTime: int64(20 - i)})
 	}
 	return a
 }

@@ -3,7 +3,7 @@ package app
 import (
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The order mode of the listener's own playlist, from its three dots: its
@@ -11,17 +11,17 @@ import (
 // it, and those chosen are dragged together. Each move is kept as it is made;
 // 完成 or Escape only leaves.
 
-// startOrder enters the order mode of pl, its songs in view.
-func (a *app) startOrder(pl *netease.Playlist) {
-	a.batch = batchSelection{on: true, order: true, playlist: pl.ID, selected: map[int64]bool{}}
+// startOrder enters the order mode of playlist ref, its songs in view.
+func (a *app) startOrder(ref music.Ref) {
+	a.batch = batchSelection{on: true, order: true, playlist: ref, selected: map[music.TrackKey]bool{}}
 	// In the playlist's own order, all of it.
 	v := &a.plView
 	v.sort, v.query, v.album = 0, "", ""
 	a.redraw()
 }
 
-// ordering reports whether the order of playlist id is being changed.
-func (a *app) ordering(id int64) bool { return a.batch.order && a.batchActive(id) }
+// ordering reports whether the order of playlist ref is being changed.
+func (a *app) ordering(ref music.Ref) bool { return a.batch.order && a.batchActive(ref) }
 
 // songGrip is what a row is dragged by, as it shows: two columns of dots.
 func songGrip(c *ui.Context, p palette, held bool) {
@@ -42,7 +42,7 @@ func songGrip(c *ui.Context, p palette, held bool) {
 
 // orderBar is the row over the player bar in the order mode: what to do, or
 // how many are chosen, and 完成.
-func (a *app) orderBar(c *ui.Context, pl *netease.Playlist, foreground float32) {
+func (a *app) orderBar(c *ui.Context, pl *music.Playlist, foreground float32) {
 	pal := a.pal
 	n := a.batchCount(pl)
 	bar := a.floatBar(c.Key("order-bar")).Opacity(foreground)
@@ -57,7 +57,7 @@ func (a *app) orderBar(c *ui.Context, pl *netease.Playlist, foreground float32) 
 		}
 		ui.Text(c, words).FontSize(12.5).TextColor(pal.muted).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		if n > 0 && pillButton(c.Key("order-none"), nil, "取消选择", pal.hover.Over(pal.bg), pal.text).Clicked() {
-			a.batch.selected = map[int64]bool{}
+			a.batch.selected = map[music.TrackKey]bool{}
 		}
 		if pillButton(c.Key("order-done"), iconCheck, "完成", pal.accent, pal.onAccent).Clicked() {
 			a.cancelBatch()

@@ -9,8 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"netease-music-mygo/internal/netease"
 )
 
 // wavFile is a second of a 1 kHz tone at amplitude 0.5 in a WAV, of
@@ -185,7 +183,7 @@ func TestSharedWAVLeavesPlaybackOpen(t *testing.T) {
 func TestOpenLocalWAV(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tone.WAV")
 	os.WriteFile(path, wavFile(2, 24, false, false, 96000), 0o644)
-	st, s, err := (&Player{}).open(netease.Track{LocalPath: path}, "lossless")
+	st, s, err := openLocal(path, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

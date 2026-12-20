@@ -5,32 +5,11 @@ import (
 	"maps"
 	"math"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
+
+	"netease-music-mygo/internal/store"
 )
-
-const loudFloor = -70
-
-func writeLoudnessFile(path string, b []byte) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return
-	}
-	tmp := path + ".part"
-	if os.WriteFile(tmp, b, 0o600) != nil {
-		_ = os.Remove(tmp)
-		return
-	}
-	if os.Rename(tmp, path) != nil {
-		_ = os.Remove(tmp)
-	}
-}
-
-// EnsureCurve starts measuring the playing track if its curve is missing.
-func (p *Player) EnsureCurve() {}
-
-// LoudnessCurve returns the playing track's short-term loudness in LUFS.
-func (p *Player) LoudnessCurve() ([]float32, bool) { return nil, false }
 
 // Curves keeps the short-term loudness measured along tracks.
 type Curves struct {
@@ -51,7 +30,7 @@ func OpenCurves(path string) *Curves {
 	if path == "" {
 		return c
 	}
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(store.Path(path))
 	if err != nil {
 		return c
 	}
@@ -60,6 +39,7 @@ func OpenCurves(path string) *Curves {
 		return c
 	}
 	for key, v := range kept {
+		key = memoryLoudKey(key)
 		if key != "" && len(v) > 0 {
 			c.known[key] = v
 			if len(c.known) == curveLimit {
@@ -119,8 +99,5 @@ func (c *Curves) save() {
 	kept := maps.Clone(c.known)
 	c.due = false
 	c.mu.Unlock()
-	b, err := json.Marshal(kept)
-	if err == nil {
-		writeLoudnessFile(c.path, b)
-	}
+	saveMeasurements(c.path, kept)
 }

@@ -8,23 +8,26 @@ import (
 	"strings"
 
 	"netease-music-mygo/internal/local"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // FileTrack turns a song put in the downloads folder by hand into
 // one the player queues, with the tags its file carries.
-func FileTrack(s local.Song, artDir string) netease.Track {
-	tr := netease.Track{
-		ID:        FileID(s.Path),
+func FileTrack(s local.Song, artDir string) music.Track {
+	ref := local.FileRef(s.Path)
+	tr := music.Track{
+		Source:    ref.Source,
+		ID:        ref.ID,
 		Name:      s.Title,
 		Duration:  s.Duration.Milliseconds(),
-		No:        netease.Num(s.Track),
-		Cd:        netease.Num(s.Disc),
+		No:        s.Track,
+		Disc:      s.Disc,
 		LocalPath: s.Path,
 	}
-	if s.NeteaseID > 0 {
-		// Downloaded by Cloudy: the NetEase song, with its lyrics and menu.
-		tr.ID = s.NeteaseID
+	if !s.Ref.IsZero() {
+		// Downloaded by the app: the source song, with its lyrics and menu.
+		tr.Source = s.Ref.Source
+		tr.ID = s.Ref.ID
 	}
 	if tr.Name == "" {
 		tr.Name = strings.TrimSuffix(filepath.Base(s.Path), filepath.Ext(s.Path))
@@ -33,14 +36,14 @@ func FileTrack(s local.Song, artDir string) netease.Track {
 	if artist == "" {
 		artist = "未知歌手"
 	}
-	tr.Artists = []netease.Artist{{Name: artist}}
+	tr.Artists = []music.Artist{{Name: artist}}
 	tr.Album.Name = strings.TrimSpace(s.Album)
 	tr.Album.TagArtist = s.AlbumArtist
 	if tr.Album.Name == "" {
 		tr.Album.Name = "未知专辑"
 	}
 	if cover := downloadCover(s, artDir); cover != "" {
-		tr.Album.PicURL = cover
+		tr.Album.ImageURL = cover
 	}
 	return tr
 }

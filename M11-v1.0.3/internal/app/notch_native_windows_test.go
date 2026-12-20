@@ -16,7 +16,7 @@ import (
 	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 func TestMain(m *testing.M) {
@@ -52,7 +52,7 @@ func testIslandNativeFlyout(t *testing.T) {
 		a := newTestApp()
 		a.mini.active = true
 		a.opaqueGlass = true // isolate silhouette coverage from glass tint
-		a.pl.Cue([]netease.Track{{ID: 1, Name: "Rhine Island", Artists: []netease.Artist{{Name: "Native QA"}}}})
+		a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "Rhine Island", Artists: []music.Artist{{Name: "Native QA"}}})})
 		d := mygo.Screen.PrimaryDisplay()
 		x, y := d.Bounds.X+(d.Bounds.Width-islandWindowW)/2, d.WorkArea.Y
 		backdrop := "light"
@@ -155,7 +155,7 @@ func testIslandNativeFlyout(t *testing.T) {
 				if light {
 					name = "light"
 				}
-				if cached := n.island.cinema; cached.bitmap == nil || cached.ready != (islandCinemaKey{trackID: 9, cover: art.bmp, dark: !light}) {
+				if cached := n.island.cinema; cached.bitmap == nil || cached.ready != (islandCinemaKey{trackID: "9", cover: art.bmp, dark: !light}) {
 					return fmt.Errorf("%s panorama was not built from the current cover", name)
 				}
 				img, panel, err := nativeCinemaCapture(n, z)

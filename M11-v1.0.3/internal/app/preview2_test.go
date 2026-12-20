@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/lyrics"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Portrait keeps the cover above full-width lyrics and preserves click-to-seek.
@@ -16,8 +16,8 @@ func TestPreviewPortraitLyricsSeek(t *testing.T) {
 	a.motion = motionOff
 	a.nowPlaying = true
 	a.npPane = paneLyrics
-	track := netease.Track{ID: 7, Name: "Song", Duration: 180000}
-	a.pl.Cue([]netease.Track{track})
+	track := music.Track{ID: 7, Name: "Song", Duration: 180000}
+	a.pl.Cue([]music.Track{track})
 	a.pl.SetLyrics([]lyrics.Line{{At: 0, Text: "first line"}, {At: 8 * time.Second, Text: "second line"}})
 	tt := ui.NewTester(a.view, 760, 1000)
 	for range 4 {
@@ -38,10 +38,10 @@ func TestPreviewPortraitLyricsSeek(t *testing.T) {
 
 // Guest credits on local tracks share a group with the matched album.
 func TestPreviewAlbumArtistGroupsGuests(t *testing.T) {
-	makeTrack := func(id int64, credit, tag string) netease.Track {
-		return netease.Track{LocalPath: "song.mp3", Album: netease.Album{ID: id, Name: "Album", TagArtist: tag}, Artists: []netease.Artist{{Name: credit}}}
+	makeTrack := func(id int64, credit, tag string) music.Track {
+		return music.Track{LocalPath: "song.mp3", Album: music.Album{ID: id, Name: "Album", TagArtist: tag}, Artists: []music.Artist{{Name: credit}}}
 	}
-	tracks := []netease.Track{makeTrack(3, "Artist", ""), makeTrack(0, "Artist feat. Guest", ""), makeTrack(0, "Guest", "Artist")}
+	tracks := []music.Track{makeTrack(3, "Artist", ""), makeTrack(0, "Artist feat. Guest", ""), makeTrack(0, "Guest", "Artist")}
 	joinKnownAlbums(tracks)
 	groups := albumGroups(tracks)
 	if len(groups) != 1 || groups[0].id != 3 || groups[0].n != len(tracks) {

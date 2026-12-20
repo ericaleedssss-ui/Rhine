@@ -9,11 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 type memoListen struct {
@@ -27,13 +26,13 @@ type memoEncounter struct {
 }
 
 type memoBookmark struct {
-	Track        netease.Track
+	Track        music.Track
 	Position, At int64
 }
 
 type memoScoreQuote struct {
 	Content, Author string
-	CommentID       int64
+	CommentID       string
 }
 
 type memoAccount struct {
@@ -42,9 +41,9 @@ type memoAccount struct {
 	Listens        []memoListen
 	Encounters     map[string]memoEncounter
 	Recent         []memoBookmark
-	Playlists      []memoPlaylist  `json:",omitempty"`
-	PlaylistPlayed map[int64]int64 `json:",omitempty"`
-	AlbumPlayed    map[int64]int64 `json:",omitempty"`
+	Playlists      []memoPlaylist   `json:",omitempty"`
+	PlaylistPlayed map[string]int64 `json:",omitempty"`
+	AlbumPlayed    map[string]int64 `json:",omitempty"`
 }
 
 type homeMemoState struct {
@@ -76,7 +75,7 @@ func (a *app) homeMemoAccount() *memoAccount {
 	}
 	uid := ""
 	if a.profile != nil {
-		uid = strconv.FormatInt(a.profile.UserID, 10)
+		uid = a.profile.ID
 	}
 	key := fmt.Sprintf("listening-score-v1-%x", sha256.Sum256([]byte("netease:"+uid)))
 	if m := state.accounts[key]; m != nil {
@@ -101,16 +100,12 @@ func (a *app) homeMemoAccount() *memoAccount {
 	}
 	_ = json.Unmarshal(state.imported["recent-bookmarks/"+key], &bookmarks)
 	for _, b := range bookmarks {
-		if b.Source.Provider != "netease" || b.Track.Kind != "song" {
+		if b.Source.Provider != "netease" || b.Track.Kind != "song" || b.Track.ID == "" {
 			continue
 		}
-		id, _ := strconv.ParseInt(b.Track.ID, 10, 64)
-		if id <= 0 {
-			continue
-		}
-		tr := netease.Track{ID: id, Name: b.Track.Title, Duration: b.Track.Duration,
-			Album:   netease.Album{Name: b.Track.Album, PicURL: b.Track.Cover},
-			Artists: []netease.Artist{{Name: b.Track.Artist}}}
+		tr := music.Track{ID: b.Track.ID, Source: music.NetEase, Name: b.Track.Title, Duration: b.Track.Duration,
+			Album:   music.Album{Name: b.Track.Album, ImageURL: b.Track.Cover},
+			Artists: []music.Artist{{Name: b.Track.Artist}}}
 		m.Recent = append(m.Recent, memoBookmark{tr, b.Position, b.At})
 	}
 	slices.SortFunc(m.Recent, func(a, b memoBookmark) int {
@@ -145,15 +140,15 @@ func (m *memoAccount) encounter(id string, start int64) {
 }
 
 // recordHomeProgress accumulates confirmed audio time and splits calendar days.
-func (a *app) recordHomeProgress(t netease.Track, session int, position, elapsed time.Duration, now time.Time) {
-	if t.ProgramID != 0 || elapsed < time.Millisecond {
+func (a *app) recordHomeProgress(t music.Track, session int, position, elapsed time.Duration, now time.Time) {
+	if t.IsEpisode() || elapsed < time.Millisecond {
 		return
 	}
 	state := &a.homeMemo
 	m := a.homeMemoAccount()
 	id := historyKey(&t)
-	if t.ID != 0 {
-		id = strconv.FormatInt(t.ID, 10)
+	if t.ID != "" {
+		id = t.ID
 	}
 	merge := state.listening == m && state.session == session
 	state.listening, state.session = m, session
@@ -172,9 +167,9 @@ func (a *app) recordHomeProgress(t netease.Track, session int, position, elapsed
 	}
 	if m.Listens[len(m.Listens)-1].Milliseconds >= historyAfter.Milliseconds() {
 		m.bookmark(t, position, now)
-		if t.Album.ID > 0 && a.albumSaved(t.Album.ID) {
+		if t.Album.ID != "" && a.albumSaved(albumRef(&t)) {
 			if m.AlbumPlayed == nil {
-				m.AlbumPlayed = make(map[int64]int64)
+				m.AlbumPlayed = make(map[string]int64)
 			}
 			m.AlbumPlayed[t.Album.ID] = now.UnixMilli()
 		}
@@ -205,7 +200,7 @@ func (m *memoAccount) addProgress(id string, start, end, midnight time.Time, mer
 	m.add(memoListen{id, start.UnixMilli(), end.UnixMilli(), delta})
 }
 
-func (m *memoAccount) bookmark(t netease.Track, position time.Duration, now time.Time) {
+func (m *memoAccount) bookmark(t music.Track, position time.Duration, now time.Time) {
 	if len(m.Recent) > 0 && historyKey(&m.Recent[0].Track) == historyKey(&t) {
 		m.Recent[0] = memoBookmark{t, position.Milliseconds(), now.UnixMilli()}
 		return
@@ -216,7 +211,7 @@ func (m *memoAccount) bookmark(t netease.Track, position time.Duration, now time
 	m.Recent = append([]memoBookmark{{t, position.Milliseconds(), now.UnixMilli()}}, recent[:min(11, len(recent))]...)
 }
 
-func (a *app) finishHomeListen(t netease.Track, ended bool) {
+func (a *app) finishHomeListen(t music.Track, ended bool) {
 	m := a.homeMemo.listening
 	if m == nil {
 		return
@@ -244,7 +239,7 @@ func (a *app) persistHomeMemo() <-chan struct{} {
 
 func (a *app) resumeMemo(b memoBookmark) {
 	position := min(max(b.Position, 0), max(b.Track.Duration-1000, 0))
-	a.pl.PlayQueueFrom([]netease.Track{b.Track}, 0, time.Duration(position)*time.Millisecond)
+	a.pl.PlayQueueFrom([]music.Track{b.Track}, 0, time.Duration(position)*time.Millisecond)
 }
 
 func (m *memoAccount) week(now time.Time) [7]int64 {

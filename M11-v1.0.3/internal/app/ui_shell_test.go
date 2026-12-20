@@ -12,7 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 func TestRhineShellLayout(t *testing.T) {
@@ -49,11 +49,11 @@ func TestRhineShellSubpageBack(t *testing.T) {
 	a := homeFixture(t)
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
 	a.settings.Motion = "full"
-	a.profile = &netease.Profile{UserID: 1, Nickname: "Rhine"}
+	a.profile = &music.Account{ID: "1", Name: "Rhine"}
 	detail := playlistDetailFixture()
-	playlist := detail.playlists[detail.route.id]
-	a.playlists[playlist.ID] = playlist
-	a.mine = []netease.Playlist{*playlist}
+	playlist := detail.playlists[detail.route.ref]
+	a.playlists[detail.route.ref] = playlist
+	a.mine = []music.Playlist{*playlist}
 	tt := ui.NewTester(a.view, 1280, 760)
 	tt.Frame()
 	navX := func() float32 {
@@ -179,8 +179,8 @@ func TestHomeMixPinnedBack(t *testing.T) {
 	a := homeFixture(t)
 	a.settings.SidebarPinned = true
 	a.settings.Motion = "full"
-	item := netease.HomeRecommendation{Key: "followed", Title: "关注艺人的新歌", Category: "为你定制", Tracks: a.daily}
-	a.homeSections.recommendations.items = []netease.HomeRecommendation{item}
+	item := homeRecommendation{Key: "followed", Title: "关注艺人的新歌", Category: "为你定制", Tracks: a.daily}
+	a.homeSections.recommendations.items = []homeRecommendation{item}
 	a.open(route{page: pageHomeMix, query: item.Key})
 	tt := ui.NewTester(a.view, 1280, 760)
 	tt.Frame()
@@ -199,9 +199,9 @@ func TestHomeMixPinnedBack(t *testing.T) {
 // The five main destinations keep the default capsule position even when arriving from a detail page.
 func TestRhineShellMainDestinations(t *testing.T) {
 	a, tt := sideNavTester(t, false)
-	a.profile = &netease.Profile{UserID: 1, Nickname: "Rhine"}
+	a.profile = &music.Account{ID: "1", Name: "Rhine"}
 	for _, id := range defaultHeaderTabs {
-		a.route = route{page: pageUser, id: 2}
+		a.route = route{page: pageUser, ref: neteaseRef(2)}
 		tt.Frame()
 		tt.Advance(sideSubpageSlide)
 		if _, ok := tt.Find("返回上一页"); !ok {
@@ -277,7 +277,7 @@ func TestRhineShellCaptionReveal(t *testing.T) {
 
 func TestRhineShellEntries(t *testing.T) {
 	a := homeFixture(t)
-	a.profile = &netease.Profile{UserID: 1, Nickname: "Rhine"}
+	a.profile = &music.Account{ID: "1", Name: "Rhine"}
 	tt := ui.NewTester(a.view, 1280, 720)
 	tt.Frame()
 	r, ok := tt.Find("我的账号")
@@ -335,7 +335,7 @@ func TestRhineShellEntries(t *testing.T) {
 		t.Fatal("Escape did not close the queue")
 	}
 	click("我的")
-	if a.route != (route{page: pageUser, id: 1}) {
+	if a.route != (route{page: pageUser, ref: neteaseRef(1)}) {
 		t.Fatalf("我的 did not open the listener's profile: %+v", a.route)
 	}
 	click("首页")

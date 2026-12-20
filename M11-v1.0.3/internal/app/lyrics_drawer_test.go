@@ -5,10 +5,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/lyrics"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The comments' drawer comes out over the pane rather than take its room:
@@ -20,9 +21,7 @@ func TestLyricsStayPutUnderTheDrawer(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.LyricPerspective = false
-	a.settings.Fog = false
-	a.settings.NpCalm = false
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "一", Duration: 400000}})
+	a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "一", Duration: 400000})})
 	var lines []lyrics.Line
 	for i := 0; i < 40; i++ {
 		lines = append(lines, lyrics.Line{At: time.Duration(i) * 8 * time.Second,
@@ -30,7 +29,9 @@ func TestLyricsStayPutUnderTheDrawer(t *testing.T) {
 	}
 	a.pl.SetLyrics(lines)
 	a.nowPlaying = true
-	a.comments = commentState{track: 1, loaded: true}
+	old := npCursor
+	npCursor = func() mygo.Point { return mygo.Point{} }
+	defer func() { npCursor = old }()
 	tt := ui.NewTester(a.view, 1400, 860)
 	settle := func() {
 		for range 8 {

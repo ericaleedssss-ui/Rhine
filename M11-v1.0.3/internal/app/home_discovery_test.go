@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Radar and number previews leave playback alone; the active number and cover toggle the same queue.
@@ -24,7 +24,7 @@ func TestHomeDiscoveryControls(t *testing.T) {
 	for i := range 7 {
 		id := int64(i + 700)
 		title := fmt.Sprintf("推荐唱片 %d", i+1)
-		a.playlists[id] = &netease.Playlist{ID: id, Name: title, Tracks: []netease.Track{
+		a.playlists[id] = &music.Playlist{ID: id, Name: title, Tracks: []music.Track{
 			{ID: -id, Name: title, LocalPath: filepath.Join(t.TempDir(), "fixture.mp3")},
 		}}
 		cover := fmt.Sprintf("https://fixture.invalid/pick/%d", id)
@@ -134,7 +134,7 @@ func TestHomeDiscoveryControls(t *testing.T) {
 	for i := range a.homeSections.modes.items {
 		item := &a.homeSections.modes.items[i]
 		if item.Title == "乐迷雷达" {
-			item.Tracks = []netease.Track{{ID: -903, Name: "雷达试听", LocalPath: filepath.Join(t.TempDir(), "radar.mp3")}}
+			item.Tracks = []music.Track{{ID: -903, Name: "雷达试听", LocalPath: filepath.Join(t.TempDir(), "radar.mp3")}}
 		}
 	}
 	tt.Move(24, homeRadarTop+28)
@@ -163,7 +163,7 @@ func TestHomeDiscoveryRadarPointer(t *testing.T) {
 	a.route = route{page: pageHome}
 	a.motion = motionFull
 	item := a.homeSections.modes.items[0]
-	a.playlists[item.ID] = &netease.Playlist{ID: item.ID, Name: item.Title}
+	a.playlists[item.ID] = &music.Playlist{ID: item.ID, Name: item.Title}
 	const width = 220
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.pal = paletteFor(c.Theme())
@@ -226,7 +226,7 @@ func TestHomeDiscoveryRecommendationPlayHover(t *testing.T) {
 	const title = "唱片"
 	const width = 460
 	item := netease.HomeRecommendation{ID: 701, Key: "list:701", Title: title}
-	a.playlists[item.ID] = &netease.Playlist{ID: item.ID, Name: title}
+	a.playlists[item.ID] = &music.Playlist{ID: item.ID, Name: title}
 	a.homeSections.recommendations.items = []netease.HomeRecommendation{item}
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.pal = paletteFor(c.Theme())
@@ -268,7 +268,7 @@ func TestHomeDiscoveryRotation(t *testing.T) {
 		id := int64(800 + i)
 		s.recommendations.items = append(s.recommendations.items, netease.HomeRecommendation{
 			ID: id, Key: fmt.Sprint("list:", id), Title: fmt.Sprintf("推荐唱片 %d", i+1),
-			Tracks: []netease.Track{{ID: -id, Name: "试听", LocalPath: filepath.Join(t.TempDir(), "fixture.mp3")}},
+			Tracks: []music.Track{{ID: -id, Name: "试听", LocalPath: filepath.Join(t.TempDir(), "fixture.mp3")}},
 		})
 	}
 	tt := ui.NewTester(func(c *ui.Context) {
@@ -386,30 +386,30 @@ func TestHomeDiscoveryDetails(t *testing.T) {
 	album := netease.HomeRecommendation{
 		ID: 71, Album: true, Title: "Daughter from Hell (Deluxe)", Key: "album:71", Description: "新歌新碟",
 	}
-	kempff := netease.Artist{ID: 91, Name: "Wilhelm Kempff"}
-	composer := netease.Artist{ID: 92, Name: "作曲家 A"}
-	performer := netease.Artist{ID: 93, Name: "演奏家 B"}
-	a.albums[album.ID] = &albumData{album: &netease.AlbumProfile{
-		Artists: []netease.Artist{
+	kempff := music.Artist{ID: 91, Name: "Wilhelm Kempff"}
+	composer := music.Artist{ID: 92, Name: "作曲家 A"}
+	performer := music.Artist{ID: 93, Name: "演奏家 B"}
+	a.albums[album.ID] = &albumData{album: &music.AlbumProfile{
+		Artists: []music.Artist{
 			{Name: "Wilhelm Kempff"}, {Name: "Robert Schumann"}, {Name: "Franz Schubert"},
 			{Name: "Ludwig van Beethoven"}, kempff,
 		},
 	}}
 	list := netease.HomeRecommendation{ID: 72, Title: "精选歌单", Key: "list:72"}
-	a.playlists[list.ID] = &netease.Playlist{ID: list.ID}
-	a.playlists[list.ID].Creator.Nickname = "歌单作者"
-	mix := netease.HomeRecommendation{Title: "推荐歌曲", Key: "home:mix", Tracks: []netease.Track{
-		{ID: 73, Name: "单曲", Artists: []netease.Artist{composer, performer}},
+	a.playlists[list.ID] = &music.Playlist{ID: list.ID}
+	a.playlists[list.ID].Creator.Name = "歌单作者"
+	mix := netease.HomeRecommendation{Title: "推荐歌曲", Key: "home:mix", Tracks: []music.Track{
+		{ID: 73, Name: "单曲", Artists: []music.Artist{composer, performer}},
 	}}
 	for _, tc := range []struct {
 		item        netease.HomeRecommendation
 		label, note string
-		artists     []netease.Artist
+		artists     []music.Artist
 		want        route
 	}{
-		{album, "打开封面 · " + album.Title, " 等 4 位", []netease.Artist{kempff}, route{page: pageAlbum, id: album.ID}},
+		{album, "打开封面 · " + album.Title, " 等 4 位", []music.Artist{kempff}, route{page: pageAlbum, id: album.ID}},
 		{list, "打开详情 · 精选歌单", "歌单作者", nil, route{page: pagePlaylist, id: list.ID}},
-		{mix, "打开详情 · 推荐歌曲", "", []netease.Artist{composer, performer}, route{page: pageHomeMix, query: mix.Key}},
+		{mix, "打开详情 · 推荐歌曲", "", []music.Artist{composer, performer}, route{page: pageHomeMix, query: mix.Key}},
 	} {
 		a.route = route{page: pageHome}
 		a.homeSections.recommendations.items = []netease.HomeRecommendation{tc.item}

@@ -4,13 +4,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Downloads go in folders of their artist or album, named as asked; what a
 // song has not drops out cleanly (#83).
 func TestLayoutRelPath(t *testing.T) {
-	tr := netease.Track{Name: "晴天", Artists: []netease.Artist{{Name: "周杰伦"}, {Name: "某人"}}, Album: netease.Album{Name: "叶惠美"}, No: 3}
+	tr := music.Track{Name: "晴天", Artists: []music.Artist{{Name: "周杰伦"}, {Name: "某人"}}, Album: music.Album{Name: "叶惠美"}, No: 3}
 	j := filepath.Join
 	for _, tc := range []struct {
 		l    Layout
@@ -27,7 +27,7 @@ func TestLayoutRelPath(t *testing.T) {
 			t.Errorf("%+v: %q, want %q", tc.l, got, tc.want)
 		}
 	}
-	odd := netease.Track{Name: "A/B: C?", Artists: []netease.Artist{{Name: "CON"}}}
+	odd := music.Track{Name: "A/B: C?", Artists: []music.Artist{{Name: "CON"}}}
 	if got := (Layout{Folder: "{artist}/{album}"}).RelPath(odd, "mp3"); got != j("CON_", "未知专辑", "CON - A-B- C-.mp3") {
 		t.Errorf("odd names: %q", got)
 	}
@@ -35,7 +35,7 @@ func TestLayoutRelPath(t *testing.T) {
 
 // Literal and expanded template text stays within the chosen download folder.
 func TestLayoutKeepsPathLocal(t *testing.T) {
-	tr := netease.Track{Name: "a/b", Album: netease.Album{Name: "../.."}}
+	tr := music.Track{Name: "a/b", Album: music.Album{Name: "../.."}}
 	got := (Layout{Folder: "../../COM9.log/{album}", Name: "../{title}:out"}).RelPath(tr, "mp3")
 	if want := filepath.Join("COM9_.log", "a-b-out.mp3"); got != want || !filepath.IsLocal(got) {
 		t.Fatalf("path %q, want %q", got, want)

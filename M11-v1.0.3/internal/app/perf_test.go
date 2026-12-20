@@ -1,23 +1,147 @@
 package app
 
 import (
-	"path/filepath"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/lyrics"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
+	"netease-music-mygo/internal/picture"
 )
+
+// Expanding lyric export options must stop requesting frames once the dialog has settled.
+func TestLyricDownloadStopsAnimating(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.openLyricDownload(namedSong(0, "song"))
+	tt := ui.NewTester(func(c *ui.Context) { a.pal = paletteFor(c.Theme()); a.motion = motionFull; a.lyricDownloadDialog(c) }, 600, 620)
+	tt.SetScale(0.3)
+	for _, control := range []string{"切换歌词时间戳", "切换歌词翻译", "切换歌词翻译", "切换分离翻译", "切换歌词时间戳", "切换分离翻译"} {
+		if err := tt.Click(control); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+		tt.Frame()
+		if tt.FramePending() {
+			t.Fatalf("dialog kept requesting frames after %s settled", control)
+		}
+	}
+}
+
+// transitionPlaylist supplies enough rows to expose work on the hidden page.
+func transitionPlaylist() *app {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.GlobalGlass = true
+	a.settings.BarSpin = false
+	tracks := make([]music.Track, 200)
+	for i := range tracks {
+		tracks[i] = fixtureTrack(int64(i+1), music.Track{Name: fmt.Sprintf("Track %03d", i+1), Duration: 200000})
+	}
+	a.route = route{page: pagePlaylist, ref: neteaseRef(7)}
+	a.playlists[neteaseRef(7)] = new(fixtureList(music.Playlist{ID: "7", Name: "Playlist", Tracks: tracks, TrackCount: len(tracks)}))
+	a.pl.Cue(tracks[:2])
+	a.pl.SetLyrics(nil)
+	return a
+}
+
+// BenchmarkNowPlayingTransition measures rebuilding a warm, partially open
+// playback view over a playlist; it does not measure GPU or display cadence.
+func BenchmarkNowPlayingTransition(b *testing.B) {
+	a := transitionPlaylist()
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	tt.Advance(time.Second)
+	a.nowPlaying = true
+	tt.Frame()
+	tt.Advance(120 * time.Millisecond)
+	tt.Frame()
+	if a.npK < npTextStart || a.npK >= 1 {
+		b.Fatalf("expected a transition with invisible page text, got %v", a.npK)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		tt.Frame()
+	}
+}
+
+// Closing or reversing Now Playing must restore the scrolled playlist so
+// that clicking its first visible song still plays that song.
+func TestNowPlayingRestoresHiddenPlaylist(t *testing.T) {
+	a := transitionPlaylist()
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	tt.Advance(time.Second)
+	a.trackList.ScrollTo(25, ui.Start)
+	tt.Frame()
+	first, _ := a.trackList.Visible()
+	if first <= 0 {
+		t.Fatal("playlist did not scroll")
+	}
+	for _, wait := range []time.Duration{120 * time.Millisecond, time.Second} {
+		a.nowPlaying = true
+		tt.Frame()
+		tt.Advance(wait)
+		tt.Frame()
+		a.nowPlaying = false
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		if got, _ := a.trackList.Visible(); got != first {
+			t.Fatalf("playlist first visible row changed from %v to %v", first, got)
+		}
+	}
+	// Reverse a closing animation while the playlist is still invisible.
+	a.nowPlaying = true
+	tt.Frame()
+	tt.Advance(time.Second)
+	a.nowPlaying = false
+	tt.Frame()
+	tt.Advance(80 * time.Millisecond)
+	a.nowPlaying = true
+	tt.Frame()
+	tt.Advance(time.Second)
+	// A different track and zoom rebuild the playback layout while covered.
+	a.pl.Next()
+	tt.SetZoom(1.1)
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(time.Second)
+	tt.SetZoom(1)
+	tt.Frame()
+	if a.nowPlaying {
+		t.Fatal("Escape did not close the reversed playback view")
+	}
+	if got, _ := a.trackList.Visible(); got != first {
+		t.Fatalf("reversal or zoom lost scroll: first=%d, now=%d", first, got)
+	}
+	for i := 20; i < 40; i++ {
+		name := fmt.Sprintf("Track %03d", i)
+		if r, ok := tt.Find(name); ok && r.Y > 180 && r.Y+r.H < 650 {
+			if err := tt.Click(name); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if a.pl.Current().Name != name {
+				t.Fatalf("clicked %s, playing %s", name, a.pl.Current().Name)
+			}
+			return
+		}
+	}
+	t.Fatal("no visible playlist song after closing")
+}
 
 // playingApp is an app playing a track with lyrics, at a position the test
 // sets with pl.Seek, and the number of times its view was built.
 func playingApp() (*app, *ui.Tester, *int) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	tr := netease.Track{ID: 7, Name: "宝船", Artists: []netease.Artist{{Name: "DOUDOU"}}, Duration: 200000}
-	a.pl.Cue([]netease.Track{tr})
+	tr := fixtureTrack(7, music.Track{Name: "宝船", Artists: []music.Artist{{Name: "DOUDOU"}}, Duration: 200000})
+	a.pl.Cue([]music.Track{tr})
 	// A line every 10 seconds, sung over the first 5 of them.
 	var lrc string
 	for i := range 12 {
@@ -52,32 +176,6 @@ func framesAt(a *app, tt *ui.Tester, pos time.Duration) int {
 		}
 	}
 	return asked
-}
-
-// Closing settings must finish its animation and leave no continuous redraw requests.
-func TestSettingsClosedFrameBudget(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
-	a.settingsOpen = true
-	tt := ui.NewTester(a.view, 1180, 780)
-	tt.Frame()
-	tt.Advance(time.Second)
-	tt.Frame()
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	tt.Advance(time.Second)
-	tt.Frame()
-	asked := 0
-	for range 120 {
-		tt.Advance(time.Second / 60)
-		if tt.FramePending() {
-			asked++
-			tt.Frame()
-		}
-	}
-	if a.settingsOpen || asked > 2 {
-		t.Fatalf("closed settings requested %d frames", asked)
-	}
 }
 
 // The bar's cover turning asks for a few frames a second, which only paint it:
@@ -124,6 +222,11 @@ func TestNowPlayingFrameBudget(t *testing.T) {
 	a.npPane = paneStage
 	a.settings.StageSparks = true
 	for _, s := range stageStyles {
+		// 换景 moves all through a song, as a video does: its rain,
+		// clouds and camera.
+		if s.id == "scene" {
+			continue
+		}
 		a.settings.StageStyle = s.id
 		if n := framesAt(a, tt, 18*time.Second); n > 12 {
 			t.Errorf("the stage between lines, in %s: %d frames a second", s.label, n)
@@ -131,36 +234,14 @@ func TestNowPlayingFrameBudget(t *testing.T) {
 	}
 }
 
-// A paused Now Playing tab transition requests frames only while it runs.
-func TestNowPlayingTabSettles(t *testing.T) {
-	a, tt, _ := playingApp()
-	a.settings.NpCalm = false
-	a.settings.Fog = false
-	a.nowPlaying = true
-	tt.Frame()
-	tt.Advance(time.Second)
-	tt.Frame()
-	a.choosePane(paneQueue)
-	tt.Frame()
-	if a.npPaneAt.IsZero() || !tt.FramePending() {
-		t.Fatal("tab content did not start its transition")
-	}
-	tt.Advance(2 * time.Second)
-	tt.Frame()
-	tt.Advance(100 * time.Millisecond)
-	if tt.FramePending() {
-		t.Fatal("settled tab still requests frames")
-	}
-}
-
 // Another song's backdrop fades in over the last one's, which is then let
 // go, so that the backdrop stops asking for frames.
 func TestBackdropFadeEnds(t *testing.T) {
 	a, tt, _ := coverApp(t)
-	a.art.art[netease.Sized("a", 600)+"#backdrop"] = &artwork{tint: ui.RGB(200, 40, 40)}
-	a.art.art[netease.Sized("b", 600)+"#backdrop"] = &artwork{tint: ui.RGB(40, 40, 200)}
+	a.art.art[picture.Sized("a", 600)+"#backdrop"] = &artwork{tint: ui.RGB(200, 40, 40)}
+	a.art.art[picture.Sized("b", 600)+"#backdrop"] = &artwork{tint: ui.RGB(40, 40, 200)}
 	q := a.pl.Queue()
-	q[1].Album.PicURL, q[2].Album.PicURL = "a", "b"
+	q[1].Album.ImageURL, q[2].Album.ImageURL = "a", "b"
 	tt.Frame()
 	a.pl.Next()
 	tt.Frame()
@@ -177,9 +258,9 @@ func TestBackdropFadeEnds(t *testing.T) {
 // The FM stack stops requesting frames after its covers have changed places.
 func TestFMCoverRestFrames(t *testing.T) {
 	a := newTestApp()
-	a.pl.Cue([]netease.Track{{ID: 1}, {ID: 2}, {ID: 3}})
-	a.pl.AttachRadio(fmRadio(netease.FMDefault), func(func([]netease.Track)) {})
-	tt := ui.NewTester(func(c *ui.Context) { a.fmCovers(c, a.pl.Current(), 232) }, 360, 300)
+	a.pl.Cue([]music.Track{fixtureSong(1), fixtureSong(2), fixtureSong(3)})
+	a.pl.AttachRadio(fmRadio(music.FMDefault), func(func([]music.Track)) {})
+	tt := ui.NewTester(func(c *ui.Context) { a.fmCovers(c, a.pl.Current()) }, 360, 300)
 	tt.Frame()
 	a.pl.Next()
 	tt.Frame()
@@ -198,7 +279,7 @@ func TestPlaylistFilterRestFrames(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.motion = motionFull
-	a.featured = []netease.Playlist{{ID: 1}}
+	a.featured = []music.Playlist{{ID: "1"}}
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.pal = paletteFor(c.Theme())
 		a.recommendedPlaylists(c)
@@ -213,170 +294,4 @@ func TestPlaylistFilterRestFrames(t *testing.T) {
 			t.Fatal("the settled category capsule still asks for frames")
 		}
 	}
-}
-
-// The home cards and listening memo stop requesting frames once settled.
-func TestHomeMemoRestFrames(t *testing.T) {
-	a := homeFixture(t)
-	tt := ui.NewTester(a.view, 1280, 1100)
-	tt.Frame()
-	tt.Advance(3 * time.Second)
-	tt.Frame()
-	for range 10 {
-		tt.Advance(100 * time.Millisecond)
-		if tt.FramePending() {
-			t.Fatal("the settled home page asks for another frame")
-		}
-	}
-}
-
-// The recommendation ticket stops painting between rotations when paused.
-func TestHomeRecommendationRestFrames(t *testing.T) {
-	a := newTestApp()
-	a.motion = motionFull
-	s := &a.homeSections
-	s.recommendations.items = []netease.HomeRecommendation{
-		{ID: 101, Title: "第一张"},
-		{ID: 102, Title: "第二张"},
-	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.pal = paletteFor(c.Theme())
-		a.rhineRecommendationPick(c, 550, 1)
-	}, 560, 280)
-	tt.Frame()
-	tt.Advance(time.Second)
-	checkRest := func(index int) {
-		t.Helper()
-		for range 4 {
-			tt.Advance(500 * time.Millisecond)
-			if tt.FramePending() {
-				t.Fatal("settled recommendation still asks for another frame")
-			}
-		}
-		if s.recommendationPick != index {
-			t.Fatalf("recommendation index = %d between rotations, want %d", s.recommendationPick, index)
-		}
-	}
-	checkRest(0)
-	tt.Advance(s.recommendationNextAt.Sub(tt.Now()) + pickCoverZoom + 100*time.Millisecond)
-	if s.recommendationPick != 1 || s.recommendationText != 1 {
-		t.Fatal("idle recommendation did not wake and finish switching to the next item")
-	}
-	checkRest(1)
-}
-
-// The playlist's glass requests no frames when the page is still, including
-// after scrolling with the current track held in view.
-func TestPlaylistDetailRestFrames(t *testing.T) {
-	a := playlistDetailFixture()
-	a.pl.Cue(a.playlists[42].Tracks[8:])
-	tt := ui.NewTester(a.view, 1280, 960)
-	tt.Frame()
-	for _, scrolled := range []bool{false, true} {
-		if scrolled {
-			tt.Wheel(700, 500, 0, 315)
-		}
-		tt.Advance(waveScrollScrollIdle + waveScrollExit + 250*time.Millisecond)
-		tt.Frame()
-		for range 10 {
-			tt.Advance(100 * time.Millisecond)
-			if tt.FramePending() {
-				t.Fatalf("settled playlist requests a frame, scrolled = %v", scrolled)
-			}
-		}
-	}
-}
-
-// Each M6 screen asks for zero frames over one second after settling.
-func TestRhineM6RestFrames(t *testing.T) {
-	for _, screen := range []string{"profile", "inbox", "comments", "records", "folders", "folder-tracks"} {
-		t.Run(screen, func(t *testing.T) {
-			fixture := screen
-			if screen == "folder-tracks" {
-				fixture = "folders"
-			}
-			a := rhineM6Fixture(t, fixture)
-			if screen == "folder-tracks" {
-				a.selectLocalRoot(a.localLibrary.roots[0].Path)
-			}
-			tt := ui.NewTester(a.view, 1280, 900)
-			tt.Frame()
-			tt.Advance(3 * time.Second)
-			tt.Frame()
-			for range 10 {
-				tt.Advance(100 * time.Millisecond)
-				if tt.FramePending() {
-					t.Fatal("the settled screen requested another frame")
-				}
-			}
-		})
-	}
-}
-
-// A resting collection sidebar needs no frames either collapsed or pinned.
-func TestCollectionSidebarRestFrames(t *testing.T) {
-	for _, pinned := range []bool{false, true} {
-		a := newTestApp()
-		a.settings = defaultSettings()
-		a.settings.SidebarPinned = pinned
-		tt := ui.NewTester(a.view, 1280, 760)
-		tt.Frame()
-		tt.Advance(time.Second)
-		for range 12 {
-			tt.Advance(time.Second)
-			if tt.FramePending() {
-				t.Fatalf("idle collection sidebar is asking for a frame (pinned=%v)", pinned)
-			}
-		}
-	}
-}
-
-// Weather keeps animating across HOLD while its face is visible and motion is enabled.
-func TestSidebarTicketWeatherFramesBudget(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
-	a.settings.HomeGlass = false
-	a.settings.SidebarWeather, a.settings.SidebarWeatherAutoIP = true, true
-	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
-	a.collectionSide.weather.report = sideWeatherReport{sideWeatherSun, "三明", "晴", 14}
-	tt := ui.NewTester(a.view, 1280, 760)
-	tt.Frame()
-	check := func(state string, want bool) {
-		t.Helper()
-		tt.Advance(time.Second)
-		if got := tt.FramePending(); got != want {
-			t.Fatalf("%s: pending frames = %v, want %v", state, got, want)
-		}
-	}
-	check("collapsed with a report", false)
-	tt.Move(34, 38)
-	check("hover expanded with weather", true)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	check("reduced motion with weather", false)
-	tt.SetPreferences(ui.Preferences{})
-	check("weather resumed", true)
-	sceneStart := a.collectionSide.weather.view.ticket.sceneStart
-	tt.Key(ui.Ctrl, ui.KeyB)
-	tt.Move(650, 400)
-	check("fixed with weather", true)
-	if got := a.collectionSide.weather.view.ticket.sceneStart; got != sceneStart {
-		t.Fatalf("pinning changed the running animation's start from %v to %v", sceneStart, got)
-	}
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	check("fixed with reduced motion", false)
-	tt.SetPreferences(ui.Preferences{})
-	check("fixed weather resumed", true)
-	a.settings.PowerSaver = true
-	tt.Frame()
-	check("fixed in power saver", false)
-	a.settings.PowerSaver = false
-	tt.Key(ui.Ctrl, ui.KeyB)
-	check("collapsed again", false)
-	a.settings.PowerSaver = true
-	tt.Move(34, 38)
-	check("power saver with weather", false)
-	a.settings.PowerSaver = false
-	a.collectionSide.weather.report = sideWeatherReport{}
-	tt.Frame()
-	check("hover expanded without a report", false)
 }

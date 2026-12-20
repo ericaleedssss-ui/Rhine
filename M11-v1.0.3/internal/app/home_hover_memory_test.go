@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
 	"os"
 	"runtime"
 	"testing"
@@ -30,7 +29,7 @@ func TestHomeHoverMemory(t *testing.T) {
 			tt.Frame()
 			sweep := func() {
 				for i := 0; i < 6; i++ {
-					label := netease.RadarNames[i]
+					label := radarNames[i]
 					if section == "rank" {
 						label = fmt.Sprintf("播放第 %d 名：榜单曲目 %d", i+1, i+1)
 					}

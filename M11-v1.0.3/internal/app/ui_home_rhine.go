@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/player"
 )
 
@@ -76,7 +76,7 @@ func (a *app) homeBackdrop(c *ui.Context) func(*ui.Painter, ui.Rect) {
 		a.homeSections.backdropCurrent, a.homeSections.backdropPrevious = nil, nil
 		return nil
 	}
-	art := a.art.get(netease.Sized(track.Album.PicURL, 96), true)
+	art := a.art.get(music.SizedImage(track.Album.ImageURL, 96), true)
 	if art == nil || art.backdrop == nil {
 		return nil
 	}
@@ -166,7 +166,7 @@ func (a *app) rhineDaily(c *ui.Context, width, u float32) {
 	songs := a.daily
 	loading := a.homeSections.dailyLoading
 	index, owns := 0, false
-	if current := a.pl.Current(); current != nil && a.pl.Radio() == "" && current.LocalPath == "" && current.ProgramID == 0 {
+	if current := a.pl.Current(); current != nil && a.pl.Radio() == "" && current.LocalPath == "" && !current.IsEpisode() {
 		for i := range songs {
 			if current.ID == songs[i].ID {
 				index, owns = i, true
@@ -351,7 +351,7 @@ func (a *app) rhineDaily(c *ui.Context, width, u float32) {
 			ui.Text(c, "登录后为你专属生成").Absolute().Top(220 * u).Left(24 * u).
 				FontSize(12 * u).SingleLine().TextColor(homeInk.Alpha(.75)).PassThrough()
 			if copy.index < len(songs) {
-				cover := songs[copy.index].Album.PicURL
+				cover := songs[copy.index].Album.ImageURL
 				if cover != "" {
 					ui.Box(c.Key("guest-cover")).Absolute().Top(194*u).Right(26*u).
 						Size(42*u, 42*u).PassThrough().Children(func() {
@@ -382,18 +382,18 @@ func dailyClock(d time.Duration) string { return clock(d.Truncate(time.Second)) 
 
 func dailyIssue(now time.Time) int { return now.YearDay() }
 
-func (a *app) rhineDailyArtists(c *ui.Context, songs []netease.Track, index int, u float32) {
+func (a *app) rhineDailyArtists(c *ui.Context, songs []music.Track, index int, u float32) {
 	type credit struct {
 		name string
 		song int
 	}
-	key := func(artist netease.Artist) netease.Artist {
-		if artist.ID != 0 {
-			return netease.Artist{ID: artist.ID}
+	key := func(artist music.Artist) string {
+		if artist.ID != "" {
+			return "id:" + artist.ID
 		}
-		return artist
+		return "name:" + artist.Name
 	}
-	first := make(map[netease.Artist]int)
+	first := make(map[string]int)
 	for i, song := range songs {
 		for _, artist := range song.Artists {
 			if artist.Name == "" {
@@ -497,11 +497,11 @@ func (a *app) rhineFM(c *ui.Context, x, width, u float32) {
 			ui.Box(c).Size(6*u, 6*u).Radius(3*u).Background(dot).Shadow(0, 0, 5*u, 0, homeOrange.Alpha(.75*strength)).PassThrough()
 			ui.Text(c, "ON AIR").Font("Consolas").FontSize(10 * u).LetterSpacing(1.2 * u).TextColor(on).PassThrough()
 		})
-		copy, opacity := a.homeSections.fmTitle.frame(c, homeCopy{key: fmt.Sprint(has, ":", a.pl.RadioGeneration(), ":", func() int64 {
+		copy, opacity := a.homeSections.fmTitle.frame(c, homeCopy{key: fmt.Sprint(has, ":", a.pl.RadioGeneration(), ":", func() string {
 			if has {
 				return current.ID
 			}
-			return 0
+			return ""
 		}()), title: title, subtitle: subtitle}, reduced, 40*time.Millisecond)
 		showSpectrum := a.pl.Playing() && !reduced
 		launching := !reduced && engaged && !a.homeSections.fmWaveStart.IsZero() && c.Now().Sub(a.homeSections.fmWaveStart) < 320*time.Millisecond
@@ -649,7 +649,7 @@ func (a *app) rhineFM(c *ui.Context, x, width, u float32) {
 		}
 		ui.Row(c).Absolute().Bottom(16 * u).Left(14 * u).Right(22 * u).Height(32 * u).Gap(2 * u).AlignItems(ui.Center).PassThrough().Children(func() {
 			heart := iconHeart
-			if has && a.liked[current.ID] {
+			if has && a.liked[current.Ref()] {
 				heart = iconHeartFill
 			}
 			for i, action := range []struct {
@@ -663,7 +663,7 @@ func (a *app) rhineFM(c *ui.Context, x, width, u float32) {
 			} {
 				disabled := !has || busy
 				if i == 0 && has {
-					disabled = disabled || a.profile == nil || a.liked == nil || a.likePending[current.ID]
+					disabled = disabled || a.profile == nil || a.liked == nil || a.likePending[current.Ref()]
 				}
 				b := ui.ButtonBase(c.Key(i)).Size(30*u, 30*u).Radius(15 * u).Center().Label(action.label).Disabled(disabled)
 				color := white.Alpha(.13)
@@ -696,9 +696,15 @@ func (a *app) rhineFM(c *ui.Context, x, width, u float32) {
 	})
 }
 
+type chartTrack struct {
+	music.Track
+	Previous int
+	Ranked   bool
+}
+
 type homeRankState struct {
-	id                            int64
-	rows                          []netease.ChartTrack
+	id                            string
+	rows                          []chartTrack
 	loading, catalogLoading, menu bool
 	err                           string
 	request, expanded             int
@@ -718,8 +724,8 @@ const (
 	homeRankExpandedHeight = homeRankHeight - homeRankTop - (homeRankLimit-1)*homeRankRowHeight - homeRankBottom
 )
 
-func (a *app) homeChartOptions() []*netease.Playlist {
-	var options []*netease.Playlist
+func (a *app) homeChartOptions() []*music.Playlist {
+	var options []*music.Playlist
 	for _, name := range []string{"飙升榜", "新歌榜", "热歌榜", "原创榜"} {
 		for i := range a.charts {
 			if a.charts[i].Name == name {
@@ -734,9 +740,9 @@ func (a *app) homeChartOptions() []*netease.Playlist {
 	return options
 }
 
-func (a *app) loadHomeRank(id int64, refresh bool) {
+func (a *app) loadHomeRank(id string, refresh bool) {
 	s := &a.homeRank
-	var chart *netease.Playlist
+	var chart *music.Playlist
 	for _, option := range a.homeChartOptions() {
 		if chart == nil || option.ID == id {
 			chart = option
@@ -750,7 +756,14 @@ func (a *app) loadHomeRank(id int64, refresh bool) {
 	s.request++
 	request, gen := s.request, a.accountScope.Current()
 	go func() {
-		rows, err := netease.ChartPreview(chart.ID)
+		pl, err := sourcePlaylist(accountRef(chart.ID))
+		var rows []chartTrack
+		if err == nil && pl != nil {
+			rows = make([]chartTrack, len(pl.Tracks))
+			for i, tr := range pl.Tracks {
+				rows[i] = chartTrack{Track: tr}
+			}
+		}
 		a.post(func() {
 			if gen != a.accountScope.Current() || request != s.request {
 				return
@@ -785,7 +798,7 @@ func (a *app) rhineRank(c *ui.Context, x, width, u float32) {
 	var updatedAt int64
 	for _, option := range options {
 		if s.id == option.ID {
-			title, update, updatedAt = option.Name, option.UpdateFreq, option.UpdateTime
+			title, update = option.Name, option.Updates
 		}
 	}
 	card := ui.Box(c).Absolute().Left(x).Top(0).Size(width, homeRankHeight*u)
@@ -795,8 +808,8 @@ func (a *app) rhineRank(c *ui.Context, x, width, u float32) {
 	rows := s.rows[:min(homeRankLimit, len(s.rows))]
 	var art *artwork
 	if len(rows) > 0 {
-		cover := rows[min(s.expanded, len(rows)-1)].Album.PicURL
-		art = a.art.get(netease.Sized(cover, coverPixels), false)
+		cover := rows[min(s.expanded, len(rows)-1)].Album.ImageURL
+		art = a.art.get(music.SizedImage(cover, coverPixels), false)
 	}
 	reduced := a.motion == motionOff || c.Preferences().ReduceMotion
 	a.homeRankPaper(card, art, u, reduced)
@@ -868,7 +881,7 @@ func (a *app) rhineRank(c *ui.Context, x, width, u float32) {
 	})
 }
 
-func (a *app) rhineRankRows(c *ui.Context, rows []netease.ChartTrack, width, u float32, coverPixels int) {
+func (a *app) rhineRankRows(c *ui.Context, rows []chartTrack, width, u float32, coverPixels int) {
 	s := &a.homeRank
 	list := ui.Column(c).Absolute().Top(homeRankTop * u).Left(homeRankLeft * u).Right(homeRankRight * u).AlignItems(ui.Stretch)
 	px, py, over := list.PointerPosition()
@@ -917,7 +930,7 @@ func (a *app) rhineRankRows(c *ui.Context, rows []netease.ChartTrack, width, u f
 				if reveal > .02 {
 					ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Opacity(reveal).PassThrough().
 						Background(ui.Hex("#3e404a")).Radius(14 * u).Children(func() {
-						a.coverFillOn(c, row.Album.PicURL, coverPixels, 14*u, ui.Hex("#3E404A"))
+						a.coverFillOn(c, row.Album.ImageURL, coverPixels, 14*u, ui.Hex("#3E404A"))
 						ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(14 * u).
 							LinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
 								{At: 0, Color: ui.RGBA(10, 10, 14, .52)}, {At: .40, Color: ui.Transparent},
@@ -950,7 +963,7 @@ func (a *app) rhineRankRows(c *ui.Context, rows []netease.ChartTrack, width, u f
 				}
 			})
 			if b.Clicked() {
-				tracks := make([]netease.Track, len(s.rows))
+				tracks := make([]music.Track, len(s.rows))
 				for j := range tracks {
 					tracks[j] = s.rows[j].Track
 				}
@@ -1079,14 +1092,14 @@ func (a *app) rhineRail(c *ui.Context, width, u float32) {
 	})
 }
 
-func homeModeSpan(c *ui.Context, item netease.HomeRecommendation, u, step float32) float32 {
+func homeModeSpan(c *ui.Context, item homeRecommendation, u, step float32) float32 {
 	title := homeTextWidth(c, ui.Span{Text: item.Title, Size: 13 * u, Weight: 700})
 	description := homeTextWidth(c, ui.Span{Text: item.Description, Size: 11 * u})
 	info := max(136*u, min(242*u, max(title*.65, description*.45)))
 	return float32(math.Ceil(float64((160*u+info)/step*2))) / 2 * step
 }
 
-func (a *app) rhineModeCard(c *ui.Context, item netease.HomeRecommendation, cell, u, step, viewport, x float32) {
+func (a *app) rhineModeCard(c *ui.Context, item homeRecommendation, cell, u, step, viewport, x float32) {
 	state := &a.homeSections
 	button := ui.ButtonBase(c).Absolute().Top(0).Column().Height(136 * u).Shrink(0).Justify(ui.Start).Label(item.Title)
 	if a.motion != motionOff && !c.Preferences().ReduceMotion {
@@ -1271,8 +1284,8 @@ func (a *app) homeRecentEntries() []rhineRecentEntry {
 	for _, list := range lists {
 		entries = append(entries, rhineRecentEntry{
 			key: fmt.Sprint("playlist:", list.ID), title: list.Name, cover: list.Cover, at: time.UnixMilli(list.At),
-			open: func() { a.open(route{page: pagePlaylist, id: list.ID}) },
-			play: func() { a.loadPlaylist(list.ID, true) },
+			open: func() { a.open(route{page: pagePlaylist, ref: accountRef(list.ID)}) },
+			play: func() { a.loadPlaylist(accountRef(list.ID), true) },
 		})
 	}
 	for i := range memo.Recent {
@@ -1280,10 +1293,10 @@ func (a *app) homeRecentEntries() []rhineRecentEntry {
 		song := b.Track
 		play := func() { a.resumeMemo(*b) }
 		open := play
-		if song.Album.ID > 0 && song.LocalPath == "" {
-			open = func() { a.open(route{page: pageAlbum, id: song.Album.ID}) }
+		if song.Album.ID != "" && song.LocalPath == "" {
+			open = func() { a.open(route{page: pageAlbum, ref: albumRef(&song)}) }
 		}
-		entries = append(entries, rhineRecentEntry{historyKey(&song), song.Name, song.Album.PicURL, time.UnixMilli(b.At), b, open, play})
+		entries = append(entries, rhineRecentEntry{song.Key().Key(), song.Name, song.Album.ImageURL, time.UnixMilli(b.At), b, open, play})
 	}
 	slices.SortStableFunc(entries, func(a, b rhineRecentEntry) int { return b.at.Compare(a.at) })
 	return entries

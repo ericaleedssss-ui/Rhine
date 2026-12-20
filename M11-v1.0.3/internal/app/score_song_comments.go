@@ -2,35 +2,38 @@ package app
 
 import (
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // A weekly quote names a song to browse, independently of the player queue.
 type scoreSongComments struct {
-	song     netease.Track
+	song     music.Track
 	comments commentState
 	draft    commentDraft
 }
 
-func (a *app) openScoreSongComments(top netease.ScoreRank) {
+func (a *app) openScoreSongComments(top scoreRank) {
 	tr := top.Track
-	if tr.ID <= 0 {
+	if tr.ID == "" {
 		return
+	}
+	if tr.Source == "" {
+		tr.Source = accountSource
 	}
 	a.closeCollectionSocial()
 	a.npPane, a.nowPlaying = paneComments, true
 	current := a.pl.Current()
-	if current != nil && current.ProgramID == 0 && current.ID == tr.ID && current.Duration > 0 && current.Album.PicURL != "" {
+	if current != nil && !current.IsEpisode() && current.Ref() == tr.Ref() && current.Duration > 0 && current.Album.ImageURL != "" {
 		a.more.scoreComments = nil
 		return
 	}
 	browse := &scoreSongComments{song: tr}
 	a.more.scoreComments = browse
-	if tr.Duration > 0 && tr.Album.PicURL != "" && len(tr.Artists) > 0 {
+	if tr.Duration > 0 && tr.Album.ImageURL != "" && len(tr.Artists) > 0 {
 		return
 	}
 	go func() {
-		tracks, err := trackDetails([]int64{tr.ID})
+		tracks, err := sourceDetails(tr.Source, []string{tr.ID})
 		if err == nil && len(tracks) > 0 && tracks[0].ID == tr.ID {
 			a.post(func() {
 				if a.more.scoreComments == browse {
@@ -49,7 +52,7 @@ func (a *app) scoreSongCommentsView(c *ui.Context, browse *scoreSongComments) {
 	side := max(160, min(npSideMax(w), h*.47))
 	root := ui.Box(c).Fill().Background(ui.Hex("#0b0b0d")).TextColor(white)
 	root.Children(func() {
-		art := a.art.get(netease.Sized(tr.Album.PicURL, 600), true)
+		art := a.art.get(music.SizedImage(tr.Album.ImageURL, 600), true)
 		tint := ui.RGB(120, 120, 130)
 		if art != nil && !art.failed {
 			tint = art.tint
@@ -72,12 +75,12 @@ func (a *app) scoreSongCommentsView(c *ui.Context, browse *scoreSongComments) {
 			a.npTopButtons(c, true, false)
 			ui.Row(c).Grow(1).Padding(12, pad, npRowFoot, pad).Gap(npGapX(w)).AlignItems(ui.Stretch).Children(func() {
 				ui.Column(c).Width(side).Justify(ui.Center).Gap(12).Children(func() {
-					a.cover(c, tr.Album.PicURL, 600, side, 14).Label("专辑封面")
+					a.cover(c, tr.Album.ImageURL, 600, side, 14).Label("专辑封面")
 					ui.Text(c, tr.Name).FontSize(22).FontWeight(700).MaxLines(2)
 					a.artistLinks(c, tr, white.Alpha(.6), white.Alpha(.85), true).FontSize(15).SingleLine()
-					if tr.Playable() && pillButton(c.Key("play-song"), iconPlay, "播放这首歌", white.Alpha(.14), white).AlignSelf(ui.Start).Clicked() {
-						if a.pl.Current() == nil || a.pl.Current().ID != tr.ID || a.pl.Current().ProgramID != 0 {
-							a.pl.PlayQueue([]netease.Track{*tr}, 0)
+					if !tr.Unavailable && pillButton(c.Key("play-song"), iconPlay, "播放这首歌", white.Alpha(.14), white).AlignSelf(ui.Start).Clicked() {
+						if a.pl.Current() == nil || a.pl.Current().Ref() != tr.Ref() || a.pl.Current().IsEpisode() {
+							a.pl.PlayQueue([]music.Track{*tr}, 0)
 						} else if !a.pl.Playing() {
 							a.pl.TogglePlay()
 						}

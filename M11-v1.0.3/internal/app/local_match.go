@@ -5,11 +5,11 @@ import (
 	"strings"
 	"unicode"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 type localIndex struct {
-	ids    map[int64]string
+	ids    map[music.Ref]string
 	byName map[string][]localCandidate
 }
 
@@ -22,17 +22,17 @@ const localMatchSlack = 2000
 
 // noteLocalFiles publishes a snapshot for the playback loading goroutine.
 func (a *app) noteLocalFiles() {
-	idx := &localIndex{ids: map[int64]string{}}
+	idx := &localIndex{ids: map[music.Ref]string{}}
 	if a.settings.PreferLocal {
 		idx.byName = map[string][]localCandidate{}
 	}
-	add := func(tr netease.Track, id int64, path string) {
+	add := func(tr music.Track, ref music.Ref, path string) {
 		if path == "" {
 			return
 		}
-		if id > 0 {
-			if idx.ids[id] == "" {
-				idx.ids[id] = path
+		if !ref.IsZero() && ref.Source != music.Local {
+			if idx.ids[ref] == "" {
+				idx.ids[ref] = path
 			}
 			return
 		}
@@ -47,7 +47,7 @@ func (a *app) noteLocalFiles() {
 		items, _ = a.downloadStore().Load()
 	}
 	for _, it := range items {
-		add(it.Track, it.Track.ID, it.Path)
+		add(it.Track, it.Track.Ref(), it.Path)
 	}
 	for _, root := range a.localLibrary.roots {
 		for _, tr := range root.Tracks {
@@ -57,12 +57,12 @@ func (a *app) noteLocalFiles() {
 	a.localFiles.Store(idx)
 }
 
-func (a *app) localFileFor(tr netease.Track) string {
+func (a *app) localFileFor(tr music.Track) string {
 	idx := a.localFiles.Load()
 	if idx == nil {
 		return ""
 	}
-	if exact := idx.ids[tr.ID]; exact != "" && availableLocalFile(exact) {
+	if exact := idx.ids[tr.Ref()]; exact != "" && availableLocalFile(exact) {
 		return exact
 	}
 	if idx.byName == nil || tr.Duration <= 0 {
@@ -87,7 +87,7 @@ func availableLocalFile(path string) bool {
 // localMatchKey is a song's title and first artist, as a file's tags and
 // NetEase may each write them: in any case, full-width or not, spaced
 // anyhow. "" without either.
-func localMatchKey(t netease.Track) string {
+func localMatchKey(t music.Track) string {
 	artist := ""
 	if len(t.Artists) > 0 {
 		artist = t.Artists[0].Name

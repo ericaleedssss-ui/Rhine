@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/player"
 )
 
@@ -15,9 +15,9 @@ func TestAnalysisOpensLyricsComments(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.GlassPanels = false
-	tr := netease.Track{ID: 137, Name: "示例曲目", Duration: 200000}
-	a.pl.Restore(player.Session{Queue: []netease.Track{tr}, Order: []int{0}})
-	a.comments = commentState{track: tr.ID, loaded: true, hot: []netease.Comment{{ID: 1, Content: "抽屉里的评论"}}}
+	tr := fixtureTrack(137, music.Track{Name: "示例曲目", Duration: 200000})
+	a.pl.Restore(player.Session{Queue: []music.Track{tr}, Order: []int{0}})
+	a.comments = commentState{track: tr.Key(), source: tr.Source, thread: tr.Thread, loaded: true, hot: []music.Comment{{ID: "1", Text: "抽屉里的评论"}}}
 	a.nowPlaying = true
 	t.Cleanup(func() { player.SetAnalyzing(false) })
 	tt := ui.NewTester(a.view, 1200, 790)

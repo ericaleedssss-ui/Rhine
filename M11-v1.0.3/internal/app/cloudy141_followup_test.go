@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/download"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/player"
 )
 
@@ -26,12 +25,11 @@ func TestCloudy141LocalMatch(t *testing.T) {
 		}
 		return path
 	}
-	seed := netease.Track{ID: 37, Name: "Ｗｏｎｄｅｒ", Artists: []netease.Artist{{Name: "音乐人"}}, Duration: 200000}
+	seed := fixtureTrack(37, music.Track{Name: "Ｗｏｎｄｅｒ", Artists: []music.Artist{{Name: "音乐人"}}, Duration: 200000})
 	exact, match, live := file("exact"), file("match"), file("live")
-	first, second := seed, seed
-	first.ID, first.LocalPath, first.Name = -1, match, "Wonder"
-	second.ID, second.LocalPath, second.Duration = -2, live, 220000
-	a.localLibrary.roots = []musicRoot{{Tracks: []netease.Track{first, second}}}
+	first := fixtureTrack(-1, music.Track{Name: "Wonder", Artists: seed.Artists, Duration: seed.Duration, LocalPath: match})
+	second := fixtureTrack(-2, music.Track{Name: seed.Name, Artists: seed.Artists, Duration: 220000, LocalPath: live})
+	a.localLibrary.roots = []musicRoot{{Tracks: []music.Track{first, second}}}
 	a.noteLocalFiles()
 	if got := a.localFileFor(seed); got != "" {
 		t.Fatalf("matched by name with the option disabled: %q", got)
@@ -61,21 +59,22 @@ func TestCloudy141LocalMatch(t *testing.T) {
 // Cancelling the cloud dialog keeps the batch selected. Confirming submits the uploaded file's ID.
 func TestCloudy141CloudDeleteConfirmation(t *testing.T) {
 	a := testDownloadApp(t)
-	a.profile = &netease.Profile{UserID: 7}
+	a.profile = &music.Account{ID: "7"}
 	a.settings.Motion = "off"
 	a.route = route{page: pageCloud}
 	a.startSongsBatch()
-	a.batch.selected[900] = true
+	tr := fixtureTrack(99, music.Track{Name: "示例"})
+	a.batch.selected[tr.Key()] = true
 	open := func() {
 		a.cloud.deletion = cloudDelete{
-			open: true, ids: []int64{900},
-			tracks: []netease.Track{{ID: 99, CloudFileID: 900, Name: "示例"}},
+			open: true, ids: []string{"900"},
+			tracks: []music.Track{tr},
 		}
 	}
-	sent := make(chan []int64, 1)
+	sent := make(chan []string, 1)
 	old := deleteCloud
 	t.Cleanup(func() { deleteCloud = old })
-	deleteCloud = func(_ context.Context, ids []int64) ([]int64, error) {
+	deleteCloud = func(ids []string) ([]string, error) {
 		sent <- ids
 		return ids, nil
 	}
@@ -88,7 +87,7 @@ func TestCloudy141CloudDeleteConfirmation(t *testing.T) {
 	if err := tt.Click("取消"); err != nil {
 		t.Fatal(err)
 	}
-	if a.cloud.deletion.open || !a.batch.selected[900] || a.cloud.deletion.busy {
+	if a.cloud.deletion.open || !a.batch.selected[tr.Key()] || a.cloud.deletion.busy {
 		t.Fatal("cancel changed the selection or started deletion")
 	}
 	open()
@@ -96,7 +95,7 @@ func TestCloudy141CloudDeleteConfirmation(t *testing.T) {
 	if err := tt.Click("删除"); err != nil {
 		t.Fatal(err)
 	}
-	if got := wait(t, sent, "delete request"); !slices.Equal(got, []int64{900}) {
+	if got := wait(t, sent, "delete request"); !slices.Equal(got, []string{"900"}) {
 		t.Fatalf("sent %v", got)
 	}
 }
@@ -129,11 +128,11 @@ func TestCloudy141FollowupFrames(t *testing.T) {
 	a.settings.Motion = "off"
 	a.settings.HomeGlass = true
 	a.settings.DownloadDirs, a.settings.DownloadName = "{artist}/{album}", "{disc}-{track} {title}"
-	a.route = route{page: pageAlbum, id: 42}
+	a.route = route{page: pageAlbum, ref: accountRef("42")}
 	coverURL := "cover-followup"
 	sideExampleCover(a, coverURL, ui.Hex("#b27170"), ui.Hex("#252440"))
-	song := netease.Track{ID: 94, Name: "示例歌曲", Duration: 200000, Mark: 1 << 20, Artists: []netease.Artist{{Name: "示例歌手"}}, Album: netease.Album{ID: 42, PicURL: coverURL}}
-	a.albums[42] = &albumData{album: &netease.AlbumProfile{Album: netease.Album{ID: 42, Name: "示例专辑", PicURL: coverURL}, Songs: []netease.Track{song}}}
+	song := fixtureTrack(94, music.Track{Name: "示例歌曲", Duration: 200000, Explicit: true, Artists: []music.Artist{{Name: "示例歌手"}}, Album: music.Album{ID: "42", ImageURL: coverURL}})
+	a.albums[accountRef("42")] = &albumData{album: &music.AlbumPage{Album: music.Album{ID: "42", Name: "示例专辑", ImageURL: coverURL}, Tracks: []music.Track{song}}}
 	tt := ui.NewTester(a.view, 880, 580)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	save := func(name string) {
@@ -152,7 +151,7 @@ func TestCloudy141FollowupFrames(t *testing.T) {
 	a.settingsTab = settingsAbout
 	save("about-at-minimum")
 	a.settingsOpen = false
-	a.pl.Restore(player.Session{Queue: []netease.Track{song}, Order: []int{0}})
+	a.pl.Restore(player.Session{Queue: []music.Track{song}, Order: []int{0}})
 	a.npPane, a.nowPlaying = paneAnalysis, true
 	t.Cleanup(func() { player.SetAnalyzing(false) })
 	save("analysis-at-minimum")

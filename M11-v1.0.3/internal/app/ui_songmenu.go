@@ -11,7 +11,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/local"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
+	"netease-music-mygo/internal/player"
+	"netease-music-mygo/internal/store/legacy"
 )
 
 // copyText puts text on the clipboard; tests replace it.
@@ -25,74 +27,87 @@ var copyText = func(text string) error {
 }
 
 // songLinkAction is shared by the full song menu and the island toolbar.
-func songLinkAction(tr *netease.Track, done func(error)) menuAction {
+func songLinkAction(tr *music.Track, done func(error)) menuAction {
 	return menuAction{label: "复制链接", icon: iconLink, do: func() {
-		err := copyText(tr.URL())
+		err := copyText(tr.URL)
 		if done != nil {
 			done(err)
 		}
 	}}
 }
 
-// songActions lists what can be done with tr, in groups: copying its title,
-// its title with its artists, or the link to its page, opening its artists'
-// or album's, and, signed in, adding it to a playlist or taking it out of
-// pid, the playlist it is listed in, if set.
-func (a *app) songActions(tr *netease.Track, pid int64) [][]menuAction {
-	return a.trackMenuActions(tr, pid, false)
+// songActions lists what can be done with tr, in groups: playing it next
+// (or, playing, once more), copying its title, its title with its artists,
+// or the link to its page, opening its artists' or album's, and, signed in,
+// adding it to a playlist or taking it out of pid, the playlist it is
+// listed in, if set.
+func (a *app) songActions(tr *music.Track, pid music.Ref) [][]menuAction {
+	return a.songActionsNext(tr, pid, true)
 }
 
-func (a *app) trackMenuActions(tr *netease.Track, pid int64, detail bool) [][]menuAction {
+// songActionsNext is songActions with 下一首播放 or without it: the player
+// bar's menu has it under 音质 instead.
+func (a *app) songActionsNext(t *music.Track, pid music.Ref, withNext bool) [][]menuAction {
+	// The list can move under the menu; the song it names cannot.
+	var next []menuAction
+	if withNext {
+		next = a.nextActions(*t)
+	}
+	if !legacy.Storable(*t) {
+		return a.sourceSongActions(*t, next)
+	}
 	// A file put in the folder by hand is no NetEase song: only its file
 	// can be acted on. A downloaded song is still one, with its file too.
-	if tr.LocalPath != "" && tr.ID <= 0 {
-		return a.downloadedSongActions(tr)
+	if t.Source == music.Local {
+		groups := a.downloadedSongActions(t)
+		if len(next) > 0 {
+			groups = append([][]menuAction{next}, groups...)
+		}
+		return a.withCoverAction(groups, t)
 	}
-	// The list can move under the menu; the song it names cannot.
-	song := *tr
-	next := menuAction{label: "下一首播放", icon: iconNext, do: func() { a.playNext([]netease.Track{song}) }}
-	if tr.ProgramID != 0 {
-		return append([][]menuAction{{next}}, a.programActions(tr)...)
+	song := *t
+	if t.IsEpisode() {
+		groups := a.programActions(t)
+		if first := a.withComments(next, *t); len(first) > 0 {
+			groups = append([][]menuAction{first}, groups...)
+		}
+		return a.withCoverAction(groups, t)
 	}
 	a.loadDownloads(false)
 	save := menuAction{label: "下载到本机", icon: iconDownload, do: func() { a.startDownload(song) }}
-	if tr.LocalPath != "" && (!detail || local.PathWithin(a.downloadFolder(), tr.LocalPath)) || tr.LocalPath == "" && a.downloaded(tr.ID) {
-		save = menuAction{label: "从本地删除", icon: iconTrash, do: func() { a.confirmDeleteDownload(song) }}
+	if t.LocalPath != "" && local.PathWithin(a.downloadFolder(), t.LocalPath) || t.LocalPath == "" && a.downloaded(t.Ref()) {
+		save = menuAction{label: "从本地删除", icon: iconTrash, danger: true, do: func() { a.confirmDeleteDownload(song) }}
+	} else if t.LocalPath != "" {
+		// A file of the listener's own music, which NetEase knows.
+		save = menuAction{label: "下载到本机", icon: iconDownload, do: func() {
+			song.LocalPath = ""
+			a.startDownload(song)
+		}}
 	}
-	if detail && tr.LocalPath != "" && !local.PathWithin(a.downloadFolder(), tr.LocalPath) {
-		save.do = func() {
-			online := song
-			online.LocalPath = ""
-			a.startDownload(online)
-		}
-	}
-	playback := []menuAction{a.primaryTrackAction(song, next)}
-	if playback[0].label != next.label {
-		playback = append(playback, next)
-	}
-	if cur := a.pl.Current(); cur != nil && cur.ID == song.ID {
-		if again, ok := a.playAgainAction(song); ok {
-			playback = append(playback, again)
-		}
+	if cur := a.pl.Current(); cur != nil && cur.Ref() == song.Ref() {
 		if marks, _ := a.choruses(time.Now()); len(marks) > 0 && marks[0].Start < a.pl.Duration() {
 			start := marks[0].Start
-			playback = append(playback, menuAction{label: "跳到副歌", icon: iconNext, do: func() {
-				if current := a.pl.Current(); current != nil && current.ID == song.ID {
+			next = append(next, menuAction{label: "跳到副歌", icon: iconNext, do: func() {
+				if current := a.pl.Current(); current != nil && current.Ref() == song.Ref() {
 					a.pl.Seek(start)
 				}
 			}})
 		}
 	}
+	if a.profile != nil && song.Source == accountSource && accountExtensions().Together != nil {
+		next = append([]menuAction{a.togetherAction(*t)}, next...)
+	}
 	groups := [][]menuAction{
-		a.withComments(playback, song),
+		next,
 		{
-			{label: "复制歌名", icon: iconCopy, do: func() { copyText(tr.Name) }},
-			{label: "复制歌名和歌手", icon: iconCopy, do: func() { copyText(tr.Name + " - " + tr.ArtistNames()) }},
-			songLinkAction(tr, nil),
+			{label: "复制歌名", icon: iconCopy, do: func() { copyText(t.Name) }},
+			{label: "复制歌名和歌手", icon: iconCopy, do: func() { copyText(t.Name + " - " + t.ArtistNames()) }},
+			songLinkAction(t, nil),
 		},
 	}
-	if tr.LocalPath != "" {
-		groups = append(groups, a.coverActions(songCoverKey(song.LocalPath), song.LocalPath))
+	// 查看评论 beside the first (#245).
+	groups[0] = a.withComments(groups[0], *t)
+	if t.LocalPath != "" {
 		groups = append(groups, []menuAction{
 			{label: "在文件夹中显示", icon: iconFolder, do: func() { mygo.Shell.ShowItemInFolder(song.LocalPath) }},
 			{label: "复制文件路径", icon: iconCopy, do: func() { copyText(song.LocalPath) }},
@@ -103,59 +118,118 @@ func (a *app) trackMenuActions(tr *netease.Track, pid int64, detail bool) [][]me
 		files = append(files, menuAction{label: "下载歌词", icon: iconLyrics, do: func() { a.openLyricDownload(song) }})
 	}
 	files = append(files, a.ownLyricsActions(song)...)
-	if song.Album.PicURL != "" {
-		files = append(files, a.coverAction(tr))
+	if t.Album.ImageURL != "" {
+		files = append(files, a.coverAction(t))
 	}
 	groups = append(groups, files)
 	// Its artists' and album's pages, those NetEase has.
 	var pages []menuAction
-	for _, ar := range tr.Artists {
-		if ar.ID != 0 {
+	for _, ar := range t.Artists {
+		if ar.ID != "" {
+			ref := music.Ref{Source: t.Source, ID: ar.ID}
 			pages = append(pages, menuAction{label: "查看歌手：" + ar.Name, title: ar.Name, note: "歌手", icon: iconUser,
-				do: func() { a.openArtist(ar.ID) }})
+				do: func() { a.openArtist(ref) }})
 		}
 	}
-	if tr.Album.ID != 0 {
-		pages = append(pages, menuAction{label: "查看专辑：" + tr.Album.Name, title: tr.Album.Name, note: "专辑", icon: iconAlbum,
-			do: func() { a.openPage(route{page: pageAlbum, id: tr.Album.ID}) }})
+	if ref := albumRef(t); !ref.IsZero() {
+		pages = append(pages, menuAction{label: "查看专辑：" + t.Album.Name, title: t.Album.Name, note: "专辑", icon: iconAlbum,
+			do: func() { a.openPage(route{page: pageAlbum, ref: ref}) }})
 	}
 	if len(pages) > 0 {
 		groups = append(groups, pages)
 	}
-	if lists := a.playlistActions(tr, pid); len(lists) > 0 {
+	if lists := a.playlistActions(t, pid); len(lists) > 0 {
 		groups = append(groups, lists)
 	}
-	if label, do := a.dislikeKind(tr); do != nil {
+	if label, do := a.dislikeKind(t); do != nil {
 		groups = append(groups, []menuAction{{label: label, icon: iconTrash, do: do}})
 	}
-	if a.route.page == pageCloud && a.cloudHasTrack(song) {
-		groups = append(groups, []menuAction{{label: "从云盘删除", icon: iconTrash, do: func() {
-			a.confirmCloudDelete([]netease.Track{song})
-		}}})
+	// On the drive's page, a song of the drive can leave it (#75).
+	if a.route.page == pageCloud {
+		if _, ok := a.cloud.drive.File(*t); ok {
+			song := *t
+			groups = append(groups, []menuAction{{label: "从云盘删除", icon: iconTrash, danger: true, do: func() {
+				a.confirmCloudDelete([]music.Track{song})
+			}}})
+		}
 	}
 	return groups
 }
 
-// playNext puts tracks right after the song playing, and says so.
-func (a *app) primaryTrackAction(song netease.Track, fallback menuAction) menuAction {
-	if !shareable(&song) {
-		return fallback
+// sourceSongActions are what can be done with a song of a source other
+// than NetEase's and the listener's files: playing it next, copying its
+// title or link, and opening its artists' and album's pages there.
+func (a *app) sourceSongActions(song music.Track, next []menuAction) [][]menuAction {
+	var groups [][]menuAction
+	if len(next) > 0 {
+		groups = append(groups, next)
 	}
-	return a.togetherAction(song)
-}
-
-func (a *app) togetherAction(song netease.Track) menuAction {
-	label, note := "一起听…", ""
-	if a.inTogether() {
-		label = "一起听"
-		if a.together.room.Connected {
-			note = a.togetherPartnerName()
+	copies := []menuAction{
+		{label: "复制歌名", icon: iconCopy, do: func() { copyText(song.Name) }},
+		{label: "复制歌名和歌手", icon: iconCopy, do: func() { copyText(song.Name + " - " + song.ArtistNames()) }},
+	}
+	if song.URL != "" {
+		copies = append(copies, menuAction{label: "复制链接", icon: iconLink, do: func() { copyText(song.URL) }})
+	}
+	groups = append(groups, copies)
+	var pages []menuAction
+	for _, ar := range song.Artists {
+		if ar.ID != "" {
+			ref := music.Ref{Source: song.Source, ID: ar.ID}
+			pages = append(pages, menuAction{label: "查看歌手：" + ar.Name, title: ar.Name, note: "歌手", icon: iconUser,
+				do: func() { a.openPage(route{page: pageArtist, ref: ref}) }})
 		}
 	}
-	return menuAction{label: label, note: note, icon: iconTogether, do: func() { a.openTogether(&song) }}
+	if ref := albumRef(&song); !ref.IsZero() {
+		pages = append(pages, menuAction{label: "查看专辑：" + song.Album.Name, title: song.Album.Name, note: "专辑", icon: iconAlbum,
+			do: func() { a.openPage(route{page: pageAlbum, ref: ref}) }})
+	}
+	if len(pages) > 0 {
+		groups = append(groups, pages)
+	}
+	return groups
 }
 
-func (a *app) playNext(tracks []netease.Track) {
+// nextActions is 下一首播放 for song, under 一起听 (the user, 2026-12-03),
+// or, for the song playing, 再听一遍: it plays once more as it ends, and a
+// second press takes that back. In a room, where both hear the same, it
+// does not play again for one of them.
+func (a *app) nextActions(song music.Track) []menuAction {
+	cur := a.pl.Current()
+	if cur == nil || cur.Key() != song.Key() || cur.LocalPath != song.LocalPath {
+		return []menuAction{{label: "下一首播放", icon: iconNext, do: func() { a.playNext([]music.Track{song}) }}}
+	}
+	if a.together.in {
+		return nil
+	}
+	on := a.pl.Again()
+	return []menuAction{{label: "再听一遍", icon: iconRepeat1, checked: on, do: a.toggleAgain}}
+}
+
+// togetherAction is 一起听 in the menu of song: it opens the panel, to
+// listen to song with a friend, or, in a room, to see it.
+func (a *app) togetherAction(song music.Track) menuAction {
+	act := menuAction{label: "一起听…", icon: iconTogether, do: func() { a.openTogether(&song) }}
+	if t := &a.together; t.in {
+		act.label, act.note = "一起听", "等对方加入"
+		if t.room.Connected {
+			act.note = a.togetherPartnerName()
+		}
+	}
+	return act
+}
+
+// withCoverAction adds saving the cover, in a group of its own, to the
+// menus that have no download row to put it beside.
+func (a *app) withCoverAction(groups [][]menuAction, tr *music.Track) [][]menuAction {
+	if tr.Album.ImageURL == "" {
+		return groups
+	}
+	return append(groups, []menuAction{a.coverAction(tr)})
+}
+
+// playNext puts tracks right after the song playing, and says so.
+func (a *app) playNext(tracks []music.Track) {
 	n := a.pl.PlayNext(tracks)
 	switch {
 	case n == 0:
@@ -170,46 +244,52 @@ func (a *app) playNext(tracks []netease.Track) {
 
 // programActions lists what can be done with an episode: copying its title
 // or the link to its page, or opening its podcast's.
-func (a *app) programActions(tr *netease.Track) [][]menuAction {
+func (a *app) programActions(tr *music.Track) [][]menuAction {
 	return [][]menuAction{
 		{
 			{label: "复制节目名", icon: iconCopy, do: func() { copyText(tr.Name) }},
 			songLinkAction(tr, nil),
 		},
-		{{label: "查看播客", icon: iconPodcast, do: func() { a.openPage(route{page: pagePodcast, id: tr.PodcastID}) }}},
+		{{label: "查看播客", icon: iconPodcast, do: func() { a.openPage(route{page: pagePodcast, ref: music.Ref{Source: tr.Source, ID: tr.ShowID}}) }}},
 	}
 }
 
 // songHead heads the menu of tr with what it is about.
-func (a *app) songHead(tr *netease.Track) func(c *ui.Context, ink paneInk) {
+func (a *app) songHead(tr *music.Track) func(c *ui.Context, ink paneInk) {
+	return a.trackHead(tr.Name, tr.Album.ImageURL, tr.ArtistNames())
+}
+
+func (a *app) trackHead(name, cover, artists string) func(*ui.Context, paneInk) {
 	return func(c *ui.Context, ink paneInk) {
 		ui.Row(c).Height(58).Padding(0, 8, 0, 8).Gap(11).AlignItems(ui.Center).Children(func() {
-			a.cover(c, a.trackCover(tr), 96, 40, 8).Shrink(0)
+			a.cover(c, cover, 96, 40, 8).Shrink(0)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, tr.Name).FontSize(13.5).FontWeight(600).SingleLine()
-				ui.Text(c, tr.ArtistNames()).FontSize(12).TextColor(ink.muted).SingleLine()
+				ui.Text(c, name).FontSize(13.5).FontWeight(600).SingleLine()
+				ui.Text(c, artists).FontSize(12).TextColor(ink.muted).SingleLine()
 			})
 		})
 	}
 }
 
-// songMenu is three dots that open the menu of tr, over Now Playing.
-func (a *app) songMenu(c *ui.Context, tr *netease.Track, size float32, color ui.Color) ui.Element {
-	return a.songMenuLabeled(c, tr, size, color, "更多")
+// songMenu is three dots that open the menu of tr, over Now Playing. Its
+// menu takes the theme, as the player bar's does: a dark glass in a light
+// theme stood out (the user, 1.3.7-test.6).
+func (a *app) songMenu(c *ui.Context, tr *music.Track, size float32, color ui.Color) ui.Element {
+	return a.songMenuLabeled(c, tr, false, size, color, "更多")
 }
 
 // songMenuLabeled is songMenu with the name its button is known by: the
-// player bar calls it details.
-func (a *app) songMenuLabeled(c *ui.Context, tr *netease.Track, size float32, color ui.Color, label string) ui.Element {
-	var accent []ui.Color
-	if !a.nowPlaying {
-		accent = []ui.Color{a.pal.accent}
-	}
-	b := iconButton(c, crisp(iconMore), size, color, label, accent...)
+// player bar calls it details. onDark makes its menu dark whatever the
+// theme; both take the theme now.
+func (a *app) songMenuLabeled(c *ui.Context, tr *music.Track, onDark bool, size float32, color ui.Color, label string, extra ...[]menuAction) ui.Element {
+	b := iconButton(c, iconMore, size, color, label)
 	if b.Clicked() {
 		// The details of what plays, which the sound effects shape too.
 		fx := menuAction{label: "音效", icon: iconWave, note: a.effectsNote(), do: a.openEffects}
-		a.menuBelow(b, a.nowPlaying || a.pal.dark, append([][]menuAction{{fx, a.qualityAction(tr)}}, a.songActions(tr, 0)...), a.songHead(tr))
+		// 下一首播放, or 再听一遍, under 音质 (the user, 2026-12-03).
+		first := append([]menuAction{fx, a.qualityAction(tr)}, a.nextActions(*tr)...)
+		groups := append([][]menuAction{first}, extra...)
+		a.menuBelow(b, onDark, append(groups, a.songActionsNext(tr, music.Ref{}, false)...), a.songHead(tr))
 		if a.menu.open {
 			a.menu.songMenu = true
 		}
@@ -217,20 +297,12 @@ func (a *app) songMenuLabeled(c *ui.Context, tr *netease.Track, size float32, co
 	return b
 }
 
-// songContext opens the menu of tr, listed in pid if set, on a right click
-// on el, what shows it.
-func (a *app) songContext(el ui.Element, tr *netease.Track, pid int64) {
-	a.contextMenu(el, a.nowPlaying, func() [][]menuAction { return a.songActions(tr, pid) }, a.songHead(tr))
-	if a.menu.open && a.menu.sourceID == el.ID() {
-		a.menu.songMenu = true
-	}
-}
-
-func (a *app) npSongMenu(c *ui.Context, tr *netease.Track, size float32, color ui.Color) ui.Element {
+func (a *app) npSongMenu(c *ui.Context, tr *music.Track, size float32, color ui.Color) ui.Element {
 	b := iconButton(c, iconMore, size, color, "更多").Cursor(ui.CursorPointer)
 	if b.Clicked() {
 		fx := menuAction{label: "音效", icon: iconWave, note: a.effectsNote(), do: a.openEffects}
-		groups := append([][]menuAction{{fx, a.qualityAction(tr)}}, a.trackMenuActions(tr, 0, true)...)
+		first := append([]menuAction{fx, a.qualityAction(tr)}, a.nextActions(*tr)...)
+		groups := append([][]menuAction{first}, a.songActionsNext(tr, music.Ref{}, false)...)
 		a.menuBelow(b, a.pal.dark, groups, a.songHead(tr))
 		if a.menu.open {
 			a.menu.nowPlaying = true
@@ -239,26 +311,68 @@ func (a *app) npSongMenu(c *ui.Context, tr *netease.Track, size float32, color u
 	return b
 }
 
-// qualityAction exposes online stream levels from either player menu.
-func (a *app) qualityAction(tr *netease.Track) menuAction {
-	if tr != nil && (tr.LocalPath != "" || tr.ProgramID != 0) {
+// compactPlayerActions keeps the tools omitted from a narrow bar in its
+// existing menu, including the playback mode and floating windows.
+func (a *app) compactPlayerActions(tr *music.Track) []menuAction {
+	var modes []menuAction
+	for _, mode := range []player.PlayMode{player.ModeOrder, player.ModeLoop, player.ModeOne, player.ModeShuffle} {
+		modes = append(modes, menuAction{label: mode.Name(), icon: modeIcon(mode), checked: a.pl.Mode() == mode, do: func() {
+			a.pl.SetMode(mode)
+			a.say("mode", mode.Name())
+		}})
+	}
+	actions := []menuAction{
+		{label: "播放模式", icon: modeIcon(a.pl.Mode()), note: a.pl.Mode().Name(), sub: [][]menuAction{modes}},
+		{label: "桌面歌词", icon: iconSubtitles, checked: a.settings.DeskLyrics, do: a.toggleDeskLyrics},
+		{label: "迷你窗口", icon: iconMiniWin, do: a.showMini},
+	}
+	// Signed in, the song actions already have the playlist submenu.
+	if a.profile == nil && tr.Source == music.NetEase && !tr.IsEpisode() {
+		actions = append(actions, menuAction{label: "添加到歌单", icon: iconListPlus, do: func() {
+			a.toast = "登录后才能添加到歌单"
+			a.openLogin()
+		}})
+	}
+	return actions
+}
+
+// songContext opens the menu of tr, listed in pid if set, on a right click
+// on el, what shows it.
+func (a *app) songContext(el ui.Element, tr *music.Track, pid music.Ref) {
+	a.contextMenu(el, false, func() [][]menuAction { return a.songActions(tr, pid) }, a.songHead(tr))
+	if a.menu.open && a.menu.sourceID == el.ID() {
+		a.menu.songMenu = true
+	}
+}
+
+// qualityAction is 音质 in the menu of tr, what plays: its levels, the one
+// chosen checked, each taking at once (#60). A song of the listener's cloud
+// drive streams as uploaded whatever their membership, so nothing of it is
+// locked or tagged (#253).
+func (a *app) qualityAction(tr *music.Track) menuAction {
+	if tr != nil && (tr.LocalPath != "" || tr.IsEpisode()) {
 		return menuAction{label: "音质", icon: iconHeadset, locked: "当前音源使用原有音质"}
 	}
-	levels := make([]menuAction, 0, len(qualityLevels))
+	cloud := tr != nil && tr.HasBadge(music.BadgeCloud)
+	var levels []menuAction
 	note := ""
 	for _, q := range qualityLevels {
 		on := q.level == a.settings.Quality
 		if on {
 			note = qualityShort(q.label)
 		}
-		levels = append(levels, menuAction{label: q.label, checked: on, tag: levelNeeds(q.level),
-			locked: a.trackLevelLocked(tr, q.level), do: func() { a.setQuality(q.level) }})
+		tag, locked := levelNeeds(q.level), a.trackLevelLocked(tr, q.level)
+		if cloud {
+			tag, locked = "", ""
+		}
+		levels = append(levels, menuAction{label: q.label, checked: on, tag: tag,
+			locked: locked, do: func() { a.setQuality(q.level) }})
 	}
 	return menuAction{label: "音质", icon: iconHeadset, note: note, sub: [][]menuAction{levels}}
 }
 
-func (a *app) trackLevelLocked(tr *netease.Track, level string) string {
-	if tr != nil && a.cloudHasTrack(*tr) {
+func (a *app) trackLevelLocked(tr *music.Track, level string) string {
+	if tr != nil && tr.HasBadge(music.BadgeCloud) {
 		return ""
 	}
 	return a.levelLocked(level)
@@ -289,11 +403,10 @@ func (a *app) setQuality(level string) {
 }
 
 // playAgainAction schedules one more play of the current song.
-func (a *app) playAgainAction(song netease.Track) (menuAction, bool) {
+func (a *app) playAgainAction(song music.Track) (menuAction, bool) {
 	current := func() bool {
 		tr := a.pl.Current()
-		return tr != nil && tr.ID == song.ID && tr.LocalPath == song.LocalPath &&
-			tr.ProgramID == song.ProgramID && !a.inTogether()
+		return tr != nil && tr.Key() == song.Key() && tr.LocalPath == song.LocalPath && !a.inTogether()
 	}
 	if !current() {
 		return menuAction{}, false

@@ -60,3 +60,11 @@ func (p *Player) CycleMode() PlayMode {
 	p.SetMode(m)
 	return m
 }
+
+// normalizeMode makes a shuffle and repeat set apart, as before the one
+// button, one of its modes: shuffled always goes round.
+func (p *Player) normalizeMode() {
+	if p.shuffle && p.repeat == RepeatOff {
+		p.repeat = RepeatAll
+	}
+}

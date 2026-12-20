@@ -13,7 +13,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/audio"
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 type testTrayPopup struct {
@@ -69,7 +69,7 @@ func TestTrayPopupQuitVisibleWithoutScrolling(t *testing.T) {
 	for _, height := range []int{trayPopupHeight, 320} {
 		a := newTestApp()
 		a.settings = defaultSettings()
-		a.pl.Cue([]netease.Track{{ID: 7, Name: "宝船"}})
+		a.pl.Cue([]music.Track{{ID: 7, Name: "宝船"}})
 		a.notch = &notch{a: a}
 		tt := ui.NewTester(a.trayPopupView, trayPopupWidth, height)
 		tt.Frame()
@@ -89,8 +89,8 @@ func TestTrayPopupQuitVisibleWithoutScrolling(t *testing.T) {
 // Tray clicks must close before dispatching playback, queue, like and lyrics actions.
 func TestTrayPopupCommands(t *testing.T) {
 	a, tt, windows := trayPopupFixture(t)
-	a.pl.Cue([]netease.Track{{ID: 7, Name: "宝船"}})
-	a.profile = &netease.Profile{UserID: 1}
+	a.pl.Cue([]music.Track{{ID: 7, Name: "宝船"}})
+	a.profile = &netease.Profile{ID: 1}
 	out := audio.NewPlayer(&silence{})
 	out.SetVolume(0)
 	out.Play()
@@ -190,7 +190,7 @@ func TestTrayPopupCommands(t *testing.T) {
 	// Missing local fixtures keep queue dispatch offline; the current track
 	// changes synchronously before any decoder result is posted.
 	missing := filepath.Join(t.TempDir(), "absent.mp3")
-	a.pl.Cue([]netease.Track{{ID: 1, Name: "first", LocalPath: missing}, {ID: 2, Name: "second", LocalPath: missing}})
+	a.pl.Cue([]music.Track{{ID: 1, Name: "first", LocalPath: missing}, {ID: 2, Name: "second", LocalPath: missing}})
 	a.toggleTrayPopup()
 	tt.Frame()
 	press("下一首")
@@ -542,7 +542,7 @@ func TestTrayPopupFrames(t *testing.T) {
 		dark, glass bool
 	}{{name: "tray-light"}, {name: "tray-dark", dark: true}, {name: "tray-glass", glass: true}} {
 		a, tt, _ := trayPopupFixture(t)
-		a.pl.Cue([]netease.Track{{ID: 7, Name: "宝船"}})
+		a.pl.Cue([]music.Track{{ID: 7, Name: "宝船"}})
 		a.settings.DeskLyrics = true
 		tt.SetDark(scene.dark)
 		defer a.closeTrayPopup()

@@ -611,7 +611,7 @@ func (a *app) sideToolRow(id string) sideRowSpec {
 		r.count = sideCount(n)
 	case pageCloud:
 		if d := a.cloud.drive; d != nil {
-			r.count = sideCount(len(d.Songs))
+			r.count = sideCount(len(d.Tracks))
 		}
 	}
 	return r

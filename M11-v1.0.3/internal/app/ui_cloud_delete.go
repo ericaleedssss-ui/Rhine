@@ -1,41 +1,49 @@
 package app
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
-// deleteCloud deletes files from the cloud drive; tests replace it.
-var deleteCloud = netease.CloudDelete
+// deleteCloud deletes files, by their IDs, from the drive of the account's
+// source; tests replace it.
+var deleteCloud = func(ids []string) ([]string, error) {
+	cloud := accountExtensions().Cloud
+	if cloud == nil {
+		return nil, music.ErrUnsupported
+	}
+	ctx, cancel := sourceContext()
+	defer cancel()
+	return cloud.Delete(ctx, ids)
+}
 
 // cloudDelete is the dialog that asks before songs leave the cloud drive
 // for good (#75): from a song's menu on the drive's page, or its batch.
 type cloudDelete struct {
 	open   bool
-	tracks []netease.Track
-	ids    []int64
+	tracks []music.Track
+	ids    []string
 	size   int64 // the bytes of their files
-	busy   bool  // NetEase is deleting them
+	busy   bool  // the source is deleting them
 }
 
 // confirmCloudDelete asks before the files of tracks, those of them in the
 // drive, are deleted from it.
-func (a *app) confirmCloudDelete(tracks []netease.Track) {
+func (a *app) confirmCloudDelete(tracks []music.Track) {
 	if a.cloud.deletion.busy || a.profile == nil {
 		return
 	}
 	d := cloudDelete{open: true}
-	seen := make(map[int64]bool, len(tracks))
+	seen := make(map[string]bool, len(tracks))
 	for _, tr := range tracks {
-		if id, size := a.cloud.drive.File(tr); id > 0 && !seen[id] {
-			seen[id] = true
-			d.ids = append(d.ids, id)
+		if f, ok := a.cloud.drive.File(tr); ok && f.ID != "" && !seen[f.ID] {
+			seen[f.ID] = true
+			d.ids = append(d.ids, f.ID)
 			d.tracks = append(d.tracks, tr)
-			d.size += size
+			d.size += f.Size
 		}
 	}
 	if len(d.tracks) == 0 {
@@ -55,12 +63,11 @@ func (a *app) cloudDeleteConfirmed() {
 		return
 	}
 	ids := d.ids
-	ctx := netease.CloudUploadSession()(context.Background())
 	remove := deleteCloud
 	d.busy = true
 	gen := a.accountScope.Current()
 	go func() {
-		done, err := remove(ctx, ids)
+		done, err := remove(ids)
 		a.post(func() {
 			if a.accountScope.Current() != gen {
 				return

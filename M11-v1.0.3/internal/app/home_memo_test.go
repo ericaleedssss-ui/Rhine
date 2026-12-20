@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Scrolled artwork must be covered by the home navigation wash in either material mode.
@@ -46,7 +46,7 @@ func TestHomeMemoImport(t *testing.T) {
 	defer func() { historyPath = oldPath }()
 	a := newTestApp()
 	a.homeMemo = homeMemoState{}
-	a.profile = &netease.Profile{UserID: 42}
+	a.profile = &music.Account{ID: "42"}
 	key := fmt.Sprintf("listening-score-v1-%x", sha256.Sum256([]byte("netease:42")))
 	now := time.Date(2026, 11, 15, 3, 0, 0, 0, time.UTC)
 	first := now.Add(-30 * time.Minute).UnixMilli()
@@ -61,10 +61,10 @@ func TestHomeMemoImport(t *testing.T) {
 	if got := m.week(now); got != [7]int64{6: 60000} {
 		t.Fatalf("week = %v", got)
 	}
-	if len(m.Recent) != 1 || m.Recent[0].Track.ID != 52 || m.Recent[0].Position != 25000 {
+	if len(m.Recent) != 1 || m.Recent[0].Track.ID != "52" || m.Recent[0].Position != 25000 {
 		t.Fatalf("recent = %v", m.Recent)
 	}
-	a.profile = &netease.Profile{UserID: 43}
+	a.profile = &music.Account{ID: "43"}
 	if other := a.homeMemoAccount(); len(other.Listens) != 0 || len(other.Recent) != 0 {
 		t.Fatal("the next account inherited a memo")
 	}
@@ -93,27 +93,27 @@ func homeFixture(t *testing.T) *app {
 	t.Helper()
 	a := newTestApp()
 	accentHome(a)
-	a.profile = &netease.Profile{UserID: 42, Nickname: "Rhine"}
-	a.style = styleState{loaded: true, songs: netease.StyleSongs{
-		Picked: netease.StyleCategory{Tags: []netease.StyleTag{{Name: "独立流行"}, {Name: "民谣"}}},
-		Songs:  append([]netease.Track(nil), a.daily...),
+	a.profile = &music.Account{ID: "42", Name: "Rhine"}
+	a.style = styleState{loaded: true, songs: music.StyleSongs{
+		Picked: music.StyleCategory{Tags: []music.StyleTag{{Name: "独立流行"}, {Name: "民谣"}}},
+		Tracks: append([]music.Track(nil), a.daily...),
 	}}
 	for i := range 24 {
-		a.featured = append(a.featured, netease.Playlist{ID: int64(200 + i), Name: fmt.Sprintf("推荐精选 %d", i+1)})
+		a.featured = append(a.featured, music.Playlist{ID: fmt.Sprintf("%d", 200+i), Name: fmt.Sprintf("推荐精选 %d", i+1)})
 	}
 	for i := range 6 {
-		a.recPlaylists = append(a.recPlaylists, netease.Playlist{ID: int64(300 + i), Name: fmt.Sprintf("私人推荐 %d", i+1)})
-		a.homeSections.modes.items = append(a.homeSections.modes.items, netease.HomeRecommendation{
-			ID: int64(300 + i), Key: fmt.Sprintf("radar:%d", 300+i), Title: netease.RadarNames[i], Tracks: a.daily,
+		a.recPlaylists = append(a.recPlaylists, music.Playlist{ID: fmt.Sprintf("%d", 300+i), Name: fmt.Sprintf("私人推荐 %d", i+1)})
+		a.homeSections.modes.items = append(a.homeSections.modes.items, homeRecommendation{
+			ID: fmt.Sprintf("%d", 300+i), Key: fmt.Sprintf("radar:%d", 300+i), Title: radarNames[i], Tracks: a.daily,
 		})
 	}
-	a.charts[0].Name, a.charts[0].UpdateFreq = "飙升榜", "每天更新"
+	a.charts[0].Name, a.charts[0].Updates = "飙升榜", "每天更新"
 	a.homeRank.id = a.charts[0].ID
 	for i := range 8 {
 		tr := a.daily[i%len(a.daily)]
-		tr.ID = int64(600 + i)
+		tr.ID = fmt.Sprintf("%d", 600+i)
 		tr.Name = fmt.Sprintf("榜单曲目 %d", i+1)
-		a.homeRank.rows = append(a.homeRank.rows, netease.ChartTrack{Track: tr, Previous: i * 3, Ranked: true})
+		a.homeRank.rows = append(a.homeRank.rows, chartTrack{Track: tr, Previous: i * 3, Ranked: true})
 	}
 	m := a.homeMemoAccount()
 	now := time.Now()
@@ -229,7 +229,7 @@ func TestHomeRankHoverAndPlay(t *testing.T) {
 	if err := tt.Click(row); err != nil {
 		t.Fatal(err)
 	}
-	if track := a.pl.Current(); track == nil || track.ID != 601 {
+	if track := a.pl.Current(); track == nil || track.ID != "601" {
 		t.Fatalf("rank playback = %v", track)
 	}
 	if err := tt.Click("全部榜单"); err != nil {
@@ -300,13 +300,13 @@ func TestHomeDailyNextStartsAtSelectedSong(t *testing.T) {
 // song until the fade swaps them, even when only one NEXT entry fits.
 func TestHomeDailyNarrowRapidTrackChanges(t *testing.T) {
 	a := homeFixture(t)
-	songs := []netease.Track{
-		{ID: 701, Name: "很长很长的标题，窄窗口中仍要给右侧的时长标签留出空间", Duration: 61999,
-			Artists: []netease.Artist{{ID: 71, Name: "乐手甲"}, {ID: 72, Name: "乐手乙"}}},
-		{ID: 702, Name: "很长很长的下一首，悬停后仍要给时长留出空间", Duration: 121999,
-			Artists: []netease.Artist{{ID: 73, Name: "乐手丙"}, {ID: 74, Name: "乐手丁"}}},
-		{ID: 703, Name: "第三首", Duration: 181999, Artists: []netease.Artist{{ID: 75, Name: "乐手戊"}}},
-		{ID: 704, Name: "第四首", Duration: 241999, Artists: []netease.Artist{{ID: 76, Name: "乐手己"}}},
+	songs := []music.Track{
+		fixtureTrack(701, music.Track{Name: "很长很长的标题，窄窗口中仍要给右侧的时长标签留出空间", Duration: 61999,
+			Artists: []music.Artist{{ID: "71", Name: "乐手甲"}, {ID: "72", Name: "乐手乙"}}}),
+		fixtureTrack(702, music.Track{Name: "很长很长的下一首，悬停后仍要给时长留出空间", Duration: 121999,
+			Artists: []music.Artist{{ID: "73", Name: "乐手丙"}, {ID: "74", Name: "乐手丁"}}}),
+		fixtureTrack(703, music.Track{Name: "第三首", Duration: 181999, Artists: []music.Artist{{ID: "75", Name: "乐手戊"}}}),
+		fixtureTrack(704, music.Track{Name: "第四首", Duration: 241999, Artists: []music.Artist{{ID: "76", Name: "乐手己"}}}),
 	}
 	a.daily = songs
 	a.pl.Cue(songs)
@@ -368,10 +368,10 @@ func TestHomeDailyNarrowRapidTrackChanges(t *testing.T) {
 // Credits distinguish artist IDs and start the first matching daily song.
 func TestHomeDailyArtistUsesFirstQueueMatch(t *testing.T) {
 	a := homeFixture(t)
-	songs := []netease.Track{
-		{ID: 711, Name: "第一首", Artists: []netease.Artist{{ID: 1, Name: "同名乐手"}}},
-		{ID: 712, Name: "第二首", Artists: []netease.Artist{{ID: 2, Name: "同名乐手"}}},
-		{ID: 713, Name: "第三首", Artists: []netease.Artist{{ID: 1, Name: "更名的乐手"}}},
+	songs := []music.Track{
+		fixtureTrack(711, music.Track{Name: "第一首", Artists: []music.Artist{{ID: "1", Name: "同名乐手"}}}),
+		fixtureTrack(712, music.Track{Name: "第二首", Artists: []music.Artist{{ID: "2", Name: "同名乐手"}}}),
+		fixtureTrack(713, music.Track{Name: "第三首", Artists: []music.Artist{{ID: "1", Name: "更名的乐手"}}}),
 	}
 	a.daily = songs
 	a.pl.Cue(songs[2:])
@@ -398,7 +398,7 @@ func TestHomeFMShortcut(t *testing.T) {
 	a := homeFixture(t)
 	old := personalFM
 	called := make(chan string, 1)
-	personalFM = func(mode string) ([]netease.Track, error) {
+	personalFM = func(mode string) ([]music.Track, error) {
 		called <- mode
 		return a.daily[:1], nil
 	}
@@ -479,7 +479,7 @@ func TestHomeFMNextHoverNudge(t *testing.T) {
 // A bookmark starts the selected track at its saved time.
 func TestHomeMemoResume(t *testing.T) {
 	a := homeFixture(t)
-	tr := netease.Track{Name: "本地样本", LocalPath: filepath.Join(t.TempDir(), "sample.flac"), Duration: 120000}
+	tr := fixtureTrack(0, music.Track{Name: "本地样本", LocalPath: filepath.Join(t.TempDir(), "sample.flac"), Duration: 120000})
 	a.homeMemoAccount().Recent = []memoBookmark{{Track: tr, Position: 34000}}
 	tt := ui.NewTester(a.view, 1280, 1300)
 	tt.Frame()
@@ -495,9 +495,9 @@ func TestHomeMemoResume(t *testing.T) {
 // choosing within another category replaces the earlier draft.
 func TestHomeStyleSelection(t *testing.T) {
 	a := homeFixture(t)
-	a.style.cats = []netease.StyleCategory{
-		{ID: 1, Name: "曲风", Tags: []netease.StyleTag{{ID: 11, Name: "独立流行"}, {ID: 12, Name: "民谣"}}},
-		{ID: 2, Name: "情绪", Tags: []netease.StyleTag{{ID: 21, Name: "安静"}}},
+	a.style.cats = []music.StyleCategory{
+		{ID: "1", Name: "曲风", Tags: []music.StyleTag{{ID: "11", Name: "独立流行"}, {ID: "12", Name: "民谣"}}},
+		{ID: "2", Name: "情绪", Tags: []music.StyleTag{{ID: "21", Name: "安静"}}},
 	}
 	tt := ui.NewTester(a.view, 1280, 1440)
 	a.openStylePicker()
@@ -505,13 +505,13 @@ func TestHomeStyleSelection(t *testing.T) {
 	if err := chooseItem(tt, "风格：独立流行", "风格：民谣"); err != nil {
 		t.Fatal(err)
 	}
-	if a.style.cat != 1 || len(a.style.picked) != 2 {
+	if a.style.cat != "1" || len(a.style.picked) != 2 {
 		t.Fatalf("draft = %v", a.style.picked)
 	}
 	if err := chooseItem(tt, "风格分类：情绪", "风格：安静"); err != nil {
 		t.Fatal(err)
 	}
-	if a.style.cat != 2 || len(a.style.picked) != 1 || a.style.picked[0] != 21 {
+	if a.style.cat != "2" || len(a.style.picked) != 1 || a.style.picked[0] != "21" {
 		t.Fatalf("switched draft = %v", a.style.picked)
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -583,7 +583,7 @@ func paintHomeFixture(a *app) {
 		}
 		bmp := ui.NewBitmap(img)
 		for _, width := range []int{96, 120, 192, 200, 256, 320, 400, 512, 600, 640} {
-			sized := netease.Sized(url, width)
+			sized := sizedImage(url, width)
 			art := &artwork{bmp: bmp, tint: ui.RGB(tint.R, tint.G, tint.B), used: time.Now(), size: 16384}
 			a.art.add(sized, art)
 			a.art.add(sized+"#backdrop", art)
@@ -592,27 +592,27 @@ func paintHomeFixture(a *app) {
 	}
 	for i := range a.daily {
 		url := add(i)
-		a.daily[i].Album.PicURL = url
-		a.style.songs.Songs[i].Album.PicURL = url
+		a.daily[i].Album.ImageURL = url
+		a.style.songs.Tracks[i].Album.ImageURL = url
 	}
 	for i := range a.recPlaylists {
-		a.recPlaylists[i].CoverURL = add(i + 2)
+		a.recPlaylists[i].ImageURL = add(i + 2)
 	}
 	for i := range a.homeSections.modes.items {
-		a.homeSections.modes.items[i].Cover = a.recPlaylists[i].CoverURL
+		a.homeSections.modes.items[i].Cover = a.recPlaylists[i].ImageURL
 	}
 	for i := range a.homeRank.rows {
-		a.homeRank.rows[i].Album.PicURL = a.recPlaylists[i+5].CoverURL
+		a.homeRank.rows[i].Album.ImageURL = a.recPlaylists[i+5].ImageURL
 	}
 	for i := range 8 {
-		a.homeSections.recent.items = append(a.homeSections.recent.items, netease.RecentlyPlayedPlaylist{
+		a.homeSections.recent.items = append(a.homeSections.recent.items, recentlyPlayedPlaylist{
 			Playlist: a.recPlaylists[i], At: time.Now().Add(time.Duration(-i-1) * time.Hour),
 		})
 	}
 	for i := range a.featured {
-		a.featured[i].CoverURL = a.recPlaylists[i%len(a.recPlaylists)].CoverURL
+		a.featured[i].ImageURL = a.recPlaylists[i%len(a.recPlaylists)].ImageURL
 	}
-	a.charts[0].CoverURL = a.recPlaylists[4].CoverURL
+	a.charts[0].ImageURL = a.recPlaylists[4].ImageURL
 }
 
 // Playing across midnight splits the score without counting time spent paused.
@@ -620,7 +620,7 @@ func TestHomeProgressAcrossMidnight(t *testing.T) {
 	a := newTestApp()
 	midnight := time.Date(2026, 11, 16, 0, 0, 0, 0, time.FixedZone("CST", 8*60*60))
 	a.homeMemo.saved = midnight
-	track := netease.Track{ID: 42, Name: "Track"}
+	track := fixtureTrack(42, music.Track{Name: "Track"})
 	account := a.homeMemoAccount()
 	for i := -19; i <= 0; i++ {
 		a.recordHomeProgress(track, 1, time.Second*time.Duration(i+20), time.Second, midnight.Add(time.Second*time.Duration(i)))
@@ -666,11 +666,11 @@ func TestHomeMemoWritesNewProfile(t *testing.T) {
 func TestHomeStylePickerScroll(t *testing.T) {
 	a := homeFixture(t)
 	a.motion = motionOff
-	tags := make([]netease.StyleTag, 60)
+	tags := make([]music.StyleTag, 60)
 	for i := range tags {
-		tags[i] = netease.StyleTag{ID: int64(i + 1), Name: fmt.Sprintf("标签 %d", i+1)}
+		tags[i] = music.StyleTag{ID: fmt.Sprintf("%d", i+1), Name: fmt.Sprintf("标签 %d", i+1)}
 	}
-	a.style.cats = []netease.StyleCategory{{ID: 1, Name: "曲风", Tags: tags}}
+	a.style.cats = []music.StyleCategory{{ID: "1", Name: "曲风", Tags: tags}}
 	a.openStylePicker()
 	tt := ui.NewTester(a.view, 960, 540)
 	tt.Frame()
@@ -690,7 +690,7 @@ func TestHomeStylePickerScroll(t *testing.T) {
 	if err := tt.Click("风格：标签 60"); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.style.picked) != 1 || a.style.picked[0] != 60 {
+	if len(a.style.picked) != 1 || a.style.picked[0] != "60" {
 		t.Fatalf("draft = %v", a.style.picked)
 	}
 }

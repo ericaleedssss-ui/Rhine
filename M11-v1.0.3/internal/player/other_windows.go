@@ -1,4 +1,3 @@
-// Adapted from Cloudy v1.3.3 (AGPL-3.0).
 package player
 
 // openOther opens audio in format, which the player's own decoders do not

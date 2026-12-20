@@ -11,7 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 var (
@@ -176,7 +176,7 @@ func (a *app) magazineHeader(c *ui.Context, width float32) {
 			}
 		} else {
 			a.magazineSort(c.Key("order"))
-			if s.playlist > 0 && iconButton(c.Key("collectors"), iconUser, 13, p.muted, "收藏者").Clicked() {
+			if !s.playlist.IsZero() && iconButton(c.Key("collectors"), iconUser, 13, p.muted, "收藏者").Clicked() {
 				a.pickMagazineView(c, magazineCollectors)
 			}
 		}
@@ -234,17 +234,17 @@ func (a *app) magazineCollectorList(c *ui.Context) {
 			a.empty(c, "暂无收藏者")
 		}
 		for _, u := range d.rows {
-			b := ui.ButtonBase(c.Key(u.UserID)).AlignItems(ui.Center).Gap(10).Padding(6).Radius(9).Label(u.Nickname)
+			b := ui.ButtonBase(c.Key(u.ID)).AlignItems(ui.Center).Gap(10).Padding(6).Radius(9).Label(u.Name)
 			if b.Hovered() {
 				b.Background(p.hover)
 			}
 			b.Children(func() {
-				a.cover(c, u.AvatarURL, 96, 32, 16)
-				ui.Text(c, u.Nickname).SingleLine().Grow(1).MinWidth(0)
+				a.cover(c, u.ImageURL, 96, 32, 16)
+				ui.Text(c, u.Name).SingleLine().Grow(1).MinWidth(0)
 			})
 			if b.Clicked() {
 				s.open = false
-				a.open(route{page: pageUser, id: u.UserID})
+				a.open(route{page: pageUser, ref: accountRef(u.ID)})
 			}
 		}
 		if d.more || d.err != "" {
@@ -264,7 +264,7 @@ func (a *app) magazineFeed(c *ui.Context, width float32) {
 	}
 	d.indexConversations()
 	rows := d.roots
-	var cards [3]netease.Comment
+	var cards [3]music.Comment
 	featured := 0
 	if order == magazineHot {
 		featured = min(3, len(rows))
@@ -354,7 +354,7 @@ func (a *app) magazineHeading(c *ui.Context, title string, at time.Time) {
 	})
 }
 
-func (a *app) magazineFeatured(c *ui.Context, rows []netease.Comment, total int, width float32) {
+func (a *app) magazineFeatured(c *ui.Context, rows []music.Comment, total int, width float32) {
 	p, s := a.pal, &a.collectionSocial
 	scroll := &s.mag.gallery
 	cardW := min(236, (width-28)*.78)
@@ -405,7 +405,7 @@ func (a *app) magazineFeatured(c *ui.Context, rows []netease.Comment, total int,
 	})
 }
 
-func (a *app) magazineCard(c *ui.Context, cm netease.Comment, width float32, index int) {
+func (a *app) magazineCard(c *ui.Context, cm music.Comment, width float32, index int) {
 	s := &a.collectionSocial
 	card := ui.Column(c).Width(width).Shrink(0).Gap(5)
 	at := s.mag.arrival
@@ -419,11 +419,11 @@ func (a *app) magazineCard(c *ui.Context, cm netease.Comment, width float32, ind
 			ui.Box(c).Grow(1).Height(1).Background(a.pal.hairline)
 		})
 		ui.Column(c).Height(147).Padding(13).Gap(4).Radius(18).Background(magazineCard).TextColor(magazineCardText).Children(func() {
-			ui.Text(c, cm.Content).FontSize(15).FontWeight(700).LineHeight(1.28).MaxLines(4).AlignSelf(ui.Stretch)
+			ui.Text(c, cm.Text).FontSize(15).FontWeight(700).LineHeight(1.28).MaxLines(4).AlignSelf(ui.Stretch)
 			ui.Box(c).Grow(1).MinHeight(0)
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				a.cover(c, cm.User.AvatarURL, 48, 21, 10.5)
-				ui.Text(c, cm.User.Nickname).FontSize(12).TextColor(magazineCardMuted).SingleLine().Grow(1).Basis(0).MinWidth(0)
+				a.cover(c, cm.AvatarURL, 48, 21, 10.5)
+				ui.Text(c, cm.Author).FontSize(12).TextColor(magazineCardMuted).SingleLine().Grow(1).Basis(0).MinWidth(0)
 				a.magazineLike(c.Key("like"), cm, magazineOrange)
 				if iconButton(c.Key("reply"), iconComment, 12, magazineCardMuted, "精彩评论的回复").Clicked() {
 					if s.mag.featuredThread != cm.ID {
@@ -439,9 +439,9 @@ func (a *app) magazineCard(c *ui.Context, cm netease.Comment, width float32, ind
 	})
 }
 
-func (a *app) magazineConversation(c *ui.Context, cm netease.Comment, d *magazinePage) {
+func (a *app) magazineConversation(c *ui.Context, cm music.Comment, d *magazinePage) {
 	p, s := a.pal, &a.collectionSocial
-	count := max(cm.ReplyCount, cm.Floor.ReplyCount, len(d.previews[cm.ID]))
+	count := len(d.previews[cm.ID])
 	if f := s.mag.floors[cm.ID]; f != nil {
 		count = max(count, f.total)
 	}
@@ -449,36 +449,36 @@ func (a *app) magazineConversation(c *ui.Context, cm netease.Comment, d *magazin
 		row := ui.Row(c.Key("root")).Gap(10).Padding(10, 0, 7, 0).AlignItems(ui.Start)
 		hover := row.Hovered()
 		row.Children(func() {
-			avatar := ui.ButtonBase(c.Key("avatar")).Size(30, 30).Radius(15).FocusRing(false).Label("查看 " + cm.User.Nickname + " 的主页").Disabled(cm.User.ID <= 0)
-			avatar.Children(func() { a.cover(c, cm.User.AvatarURL, 72, 30, 15) })
+			avatar := ui.ButtonBase(c.Key("avatar")).Size(30, 30).Radius(15).FocusRing(false).Label("查看 " + cm.Author + " 的主页").Disabled(cm.AuthorID == "")
+			avatar.Children(func() { a.cover(c, cm.AvatarURL, 72, 30, 15) })
 			if avatar.Clicked() {
 				s.open = false
-				a.open(route{page: pageUser, id: cm.User.ID})
+				a.open(route{page: pageUser, ref: accountRef(cm.AuthorID)})
 			}
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c).Height(19).Gap(6).AlignItems(ui.Center).Children(func() {
-					name := cm.User.Nickname
+					name := cm.Author
 					if name == "" {
 						name = "匿名用户"
 					}
-					nameButton := ui.ButtonBase(c.Key("author")).Grow(1).Basis(0).MinWidth(0).Justify(ui.Start).FocusRing(false).Label(name).Disabled(cm.User.ID <= 0)
+					nameButton := ui.ButtonBase(c.Key("author")).Grow(1).Basis(0).MinWidth(0).Justify(ui.Start).FocusRing(false).Label(name).Disabled(cm.AuthorID == "")
 					ink := p.text
-					if nameButton.Hovered() && cm.User.ID > 0 {
+					if nameButton.Hovered() && cm.AuthorID != "" {
 						ink = magazineOrange
 					}
 					nameButton.Children(func() { ui.Text(c, name).FontSize(13).FontWeight(600).SingleLine().MinWidth(0).TextColor(ink) })
 					if nameButton.Clicked() {
 						s.open = false
-						a.open(route{page: pageUser, id: cm.User.ID})
+						a.open(route{page: pageUser, ref: accountRef(cm.AuthorID)})
 					}
-					location, stamp := strings.TrimSpace(cm.IPLocation.Location), magazineAge(cm.Time, c.Now())
+					location, stamp := strings.TrimSpace(cm.Location), magazineAge(cm.Time, c.Now())
 					meta := location + stamp
 					if location != "" && stamp != "" {
 						meta = location + " · " + stamp
 					}
 					ui.Text(c, meta).Font("Consolas").FontSize(10.5).TextColor(magazineQuiet(p)).SingleLine().Shrink(1).MinWidth(0)
 				})
-				ui.RichText(c, magazineBody(cm.Content)...).FontSize(13.5).LineHeight(1.3).AlignSelf(ui.Stretch)
+				ui.RichText(c, magazineBody(cm.Text)...).FontSize(13.5).LineHeight(1.3).AlignSelf(ui.Stretch)
 				ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
 					a.magazineLike(c.Key("like"), cm, magazineQuiet(p))
 					label := "回复"
@@ -506,7 +506,7 @@ func (a *app) magazineConversation(c *ui.Context, cm netease.Comment, d *magazin
 							if s.isAlbumMagazine() {
 								kind = "album"
 							}
-							c.WriteClipboard(fmt.Sprintf("%s：%s\nhttps://music.163.com/#/%s?id=%d", cm.User.Nickname, cm.Content, kind, a.route.id))
+							c.WriteClipboard(fmt.Sprintf("%s：%s\nhttps://music.163.com/#/%s?id=%s", cm.Author, cm.Text, kind, a.route.ref.ID))
 							s.mag.sharedUntil = c.Now().Add(2 * time.Second)
 						}
 					}
@@ -555,11 +555,11 @@ func magazineQuiet(p palette) ui.Color {
 	return ui.Hex("#858793")
 }
 
-func (a *app) magazineFloor(c *ui.Context, root netease.Comment, d *magazinePage, featured bool) {
+func (a *app) magazineFloor(c *ui.Context, root music.Comment, d *magazinePage, featured bool) {
 	p, s := a.pal, &a.collectionSocial
 	f := s.mag.floors[root.ID]
 	preview := d.previews[root.ID]
-	count := max(root.ReplyCount, root.Floor.ReplyCount, len(preview))
+	count := len(preview)
 	expanded := f != nil && f.open
 	if f != nil {
 		count = max(count, f.total)
@@ -633,21 +633,21 @@ func (a *app) magazineFloor(c *ui.Context, root netease.Comment, d *magazinePage
 	})
 }
 
-func (a *app) magazineInlineReply(c *ui.Context, root, cm netease.Comment) {
+func (a *app) magazineInlineReply(c *ui.Context, root, cm music.Comment) {
 	p := a.pal
-	name := cm.User.Nickname
+	name := cm.Author
 	if name == "" {
 		name = "匿名用户"
 	}
 	spans := []ui.Span{{Text: name, Weight: 700}}
-	if cm.User.ID > 0 && cm.User.ID == root.User.ID {
+	if cm.AuthorID != "" && cm.AuthorID == root.AuthorID {
 		spans = append(spans, ui.Span{Text: " 〔楼主〕", Color: magazineQuiet(p)})
 	}
-	if len(cm.BeReplied) > 0 && cm.BeReplied[0].ID > 0 && cm.BeReplied[0].ID != root.ID {
-		spans = append(spans, ui.Span{Text: " 回复 @" + cm.BeReplied[0].User.Nickname, Color: magazineQuiet(p)})
+	if len(cm.Replied) > 0 && cm.Replied[0].Author != "" {
+		spans = append(spans, ui.Span{Text: " 回复 @" + cm.Replied[0].Author, Color: magazineQuiet(p)})
 	}
 	spans = append(spans, ui.Span{Text: "："})
-	spans = append(spans, magazineBody(cm.Content)...)
+	spans = append(spans, magazineBody(cm.Text)...)
 	b := ui.ButtonBase(c).MinWidth(0).Justify(ui.Start).Label("回复 " + name).FocusRing(false)
 	b.Children(func() { ui.RichText(c, spans...).FontSize(12.5).LineHeight(1.22).MinWidth(0).Grow(1) })
 	if b.Clicked() {
@@ -655,13 +655,13 @@ func (a *app) magazineInlineReply(c *ui.Context, root, cm netease.Comment) {
 	}
 }
 
-func (a *app) magazineReplyTo(cm netease.Comment) {
+func (a *app) magazineReplyTo(cm music.Comment) {
 	if a.profile == nil {
 		a.openLogin()
 		return
 	}
 	s := &a.collectionSocial
-	s.reply, s.replyName, s.mag.focusDraft = cm.ID, cm.User.Nickname, true
+	s.reply, s.replyName, s.mag.focusDraft = cm.ID, cm.Author, true
 }
 
 func (a *app) magazineComposer(c *ui.Context) {
@@ -675,12 +675,12 @@ func (a *app) magazineComposer(c *ui.Context) {
 			ui.Text(c, "评论和链接已复制").FontSize(12).TextColor(magazineOrange)
 			c.After(m.sharedUntil.Sub(c.Now()))
 		}
-		if s.reply != 0 && a.magazineAction(c.Key("clear"), "回复 @"+s.replyName+" ×", magazineQuiet(p), false) {
-			s.reply, s.replyName = 0, ""
+		if s.reply != "" && a.magazineAction(c.Key("clear"), "回复 @"+s.replyName+" ×", magazineQuiet(p), false) {
+			s.reply, s.replyName = "", ""
 		}
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			if a.profile != nil && a.profile.AvatarURL != "" {
-				a.cover(c, a.profile.AvatarURL, 72, 28, 14)
+			if a.profile != nil && a.profile.ImageURL != "" {
+				a.cover(c, a.profile.ImageURL, 72, 28, 14)
 			} else {
 				ui.Box(c).Size(28, 28).Radius(14).Background(magazineOrange)
 			}
@@ -700,7 +700,7 @@ func (a *app) magazineComposer(c *ui.Context) {
 				if s.isAlbumMagazine() {
 					placeholder = "这张专辑让你想起了什么？"
 				}
-				if s.reply != 0 {
+				if s.reply != "" {
 					placeholder = "回复 @" + s.replyName
 				}
 				editing := m.editing || m.focusDraft || m.picker != 0
@@ -783,13 +783,13 @@ func (a *app) magazineComposer(c *ui.Context) {
 	ui.Box(c).Height(1).Shrink(0).Background(p.hairline)
 }
 
-func (a *app) magazineLike(c *ui.Context, cm netease.Comment, color ui.Color) {
+func (a *app) magazineLike(c *ui.Context, cm music.Comment, color ui.Color) {
 	s := &a.collectionSocial
 	icon, label, on := iconHeart, "点赞", float32(0)
 	if cm.Liked {
 		icon, label, color, on = iconHeartFill, "取消赞", magazineOrange, 1
 	}
-	b := ui.ButtonBase(c).Label(fmt.Sprintf("%s %d", label, cm.LikedCount)).Disabled(a.profile == nil || s.pending[cm.ID]).Gap(3).Height(22).AlignItems(ui.Center).FocusRing(false)
+	b := ui.ButtonBase(c).Label(fmt.Sprintf("%s %d", label, cm.Likes)).Disabled(a.profile == nil || s.pending[cm.ID]).Gap(3).Height(22).AlignItems(ui.Center).FocusRing(false)
 	bounce := b.AnimateTo("liked", on, ui.Animation{Spring: ui.SpringOptions{Duration: 350 * time.Millisecond, Bounce: .42}})
 	b.Children(func() {
 		glyph := ui.Icon(c, icon).Size(14, 14).TextColor(color)
@@ -797,7 +797,7 @@ func (a *app) magazineLike(c *ui.Context, cm netease.Comment, color ui.Color) {
 			scale := min(1.22, 1+(bounce-1)*2)
 			glyph.Scale(scale, scale)
 		}
-		ui.Text(c, magazineNumber(cm.LikedCount)).Font("Consolas").FontSize(11).FontFeatures("tnum").TextColor(color)
+		ui.Text(c, magazineNumber(cm.Likes)).Font("Consolas").FontSize(11).FontFeatures("tnum").TextColor(color)
 	})
 	if b.Clicked() {
 		a.collectionLike(cm)

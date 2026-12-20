@@ -11,7 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Clicking the account row drops its menu, which takes the focus so the
@@ -19,24 +19,26 @@ import (
 func TestAccountMenu(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.profile = &netease.Profile{UserID: 1, Nickname: "小明"}
-	tt := ui.NewTester(a.view, 1000, 1000)
+	a.profile = &music.Account{ID: "1", Name: "小明"}
+	tt := ui.NewTester(a.view, 1000, 700)
 	tt.Frame()
 
-	if err := tt.Click("我的账号"); err != nil {
+	if err := tt.Click("小明"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.accountOpen || !tt.HasText("RHINE / 个人音乐档案") {
+	if !a.accountOpen || !tt.HasText("退出登录") {
 		t.Fatalf("menu not open: %v", a.accountOpen)
 	}
-	if !tt.Focused("播放历史") {
+	if !tt.Focused("我的主页") {
 		t.Fatal("the first item has no focus")
 	}
 	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyDown)
 	tt.Frame()
-	if !tt.Focused("私信") {
-		t.Fatal("Down did not move to private messages")
+	if !tt.Focused("退出登录…") {
+		t.Fatal("Down did not move to signing out")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
@@ -44,35 +46,36 @@ func TestAccountMenu(t *testing.T) {
 		t.Fatal("Escape left the menu open")
 	}
 
-	tt.Click("我的账号")
+	tt.Click("小明")
 	tt.Frame()
-	tt.Click("我的账号")
+	tt.Click("小明")
 	tt.Frame()
 	if a.accountOpen {
 		t.Fatal("a second click left the menu open")
 	}
 }
 
-// 个人主页 in the account menu opens the page of who is signed in and puts
+// 我的主页 in the account menu opens the page of who is signed in and puts
 // the menu away.
 func TestAccountMenuOpensOwnPage(t *testing.T) {
 	detail, playlists := userDetail, userPlaylists
 	defer func() { userDetail, userPlaylists = detail, playlists }()
-	userDetail = func(id int64) (*netease.User, error) { return &netease.User{UserID: id, Nickname: "小明"}, nil }
-	userPlaylists = func(int64) ([]netease.Playlist, []netease.Playlist, error) { return nil, nil, nil }
+	userDetail = func(ref music.Ref) (*music.User, error) { return &music.User{ID: ref.ID, Name: "小明"}, nil }
+	userPlaylists = func(music.Ref) ([]music.Playlist, []music.Playlist, error) { return nil, nil, nil }
 
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.profile = &netease.Profile{UserID: 42, Nickname: "小明"}
-	tt := ui.NewTester(a.view, 1000, 1000)
+	a.profile = &music.Account{ID: "42", Name: "小明"}
+	tt := ui.NewTester(a.view, 1000, 700)
 	tt.Frame()
-	tt.Click("我的账号")
+	tt.Click("小明")
 	tt.Frame()
-	if err := tt.Click("个人主页"); err != nil {
+	tt.Advance(time.Second)
+	if err := tt.Click("我的主页"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.route.page != pageUser || a.route.id != 42 {
+	if a.route.page != pageUser || a.route.neteaseID() != 42 {
 		t.Fatalf("route = %+v, want the page of user 42", a.route)
 	}
 	if a.accountOpen {
@@ -86,8 +89,8 @@ func fakeSubscriptions(t *testing.T) chan struct{} {
 	asked := make(chan struct{}, 8)
 	ars, pods := followedArtists, subscribedPodcasts
 	t.Cleanup(func() { followedArtists, subscribedPodcasts = ars, pods })
-	followedArtists = func() ([]netease.ArtistProfile, error) { asked <- struct{}{}; return nil, nil }
-	subscribedPodcasts = func() ([]netease.Podcast, error) { return nil, nil }
+	followedArtists = func() ([]music.Artist, error) { asked <- struct{}{}; return nil, nil }
+	subscribedPodcasts = func() ([]music.Show, error) { return nil, nil }
 	return asked
 }
 
@@ -95,15 +98,15 @@ func fakeSubscriptions(t *testing.T) chan struct{} {
 func ownPageApp() *app {
 	a := newTestApp()
 	a.settings = defaultSettings()
-	a.profile = &netease.Profile{UserID: 9, Nickname: "听歌的人"}
-	user := netease.User{UserID: 9, Nickname: "听歌的人", Signature: "在音乐里，寻找同路的人。", Follows: 12, Followeds: 24}
-	a.users[9] = &userData{
-		user:      &user,
-		playlists: []netease.Playlist{{ID: 30, Name: "通勤路上", TrackCount: 40}},
-		artists:   []netease.ArtistProfile{{Artist: netease.Artist{ID: 7, Name: "MyGO!!!!!"}}, {Artist: netease.Artist{ID: 10, Name: "Ave Mujica"}}},
-		podcasts: []netease.Podcast{
-			{ID: 5, Name: "夜航电台", DJ: netease.User{Nickname: "主播"}, ProgramCount: 120, Description: "每晚陪你说说话。"},
-			{ID: 6, Name: "通勤十分钟", ProgramCount: 48},
+	a.profile = &music.Account{ID: "9", Name: "听歌的人"}
+	user := music.User{ID: "9", Signature: "在音乐里，寻找同路的人。", Follows: 12, Name: "听歌的人", Followers: 24, System: true}
+	a.users[neteaseRef(9)] = &userData{
+		user:      new(user),
+		playlists: []music.Playlist{fixtureList(music.Playlist{ID: "30", Name: "通勤路上", TrackCount: 40})},
+		artists:   []music.Artist{{ID: "7", Name: "MyGO!!!!!"}, {ID: "10", Name: "Ave Mujica"}},
+		podcasts: []music.Show{
+			fixtureShow(music.Show{ID: "5", Name: "夜航电台", Description: "每晚陪你说说话。", Publisher: "主播", EpisodeCount: 120}),
+			fixtureShow(music.Show{ID: "6", Name: "通勤十分钟", EpisodeCount: 48}),
 		},
 		artistsShown: true, podcastsShown: true,
 	}
@@ -116,17 +119,17 @@ func ownPageApp() *app {
 func TestOwnPageFollows(t *testing.T) {
 	asked := fakeSubscriptions(t)
 	a := ownPageApp()
-	a.open(route{page: pageUser, id: 9})
+	a.open(route{page: pageUser, ref: neteaseRef(9)})
 	wait(t, asked, "the artists followed")
 	tt := ui.NewTester(a.view, 1200, 1200)
 	tt.Frame()
 	if err := tt.Click("Ave Mujica"); err != nil {
 		t.Fatal(err)
 	}
-	if a.route.page != pageArtist || a.route.id != 10 {
+	if a.route.page != pageArtist || a.route.neteaseID() != 10 {
 		t.Fatalf("route = %+v, want the page of artist 10", a.route)
 	}
-	a.users[9].subsLoading = 0 // what was asked for has landed
+	a.users[neteaseRef(9)].subsLoading = 0 // what was asked for has landed
 	a.back()
 	wait(t, asked, "the artists followed, again")
 }
@@ -136,8 +139,8 @@ func TestOwnPageFollows(t *testing.T) {
 func TestOthersPageHidesFollows(t *testing.T) {
 	asked := fakeSubscriptions(t)
 	a := ownPageApp()
-	a.profile = &netease.Profile{UserID: 1}
-	a.open(route{page: pageUser, id: 9})
+	a.profile = &music.Account{ID: "1"}
+	a.open(route{page: pageUser, ref: neteaseRef(9)})
 	tt := ui.NewTester(a.view, 1200, 1200)
 	tt.Frame()
 	if len(asked) > 0 {
@@ -152,7 +155,7 @@ func TestOthersPageHidesFollows(t *testing.T) {
 func TestOwnPageFrameBudget(t *testing.T) {
 	fakeSubscriptions(t)
 	a := ownPageApp()
-	a.open(route{page: pageUser, id: 9})
+	a.open(route{page: pageUser, ref: neteaseRef(9)})
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -172,7 +175,7 @@ func TestOwnPageFrames(t *testing.T) {
 	fakeSubscriptions(t)
 	for _, dark := range []bool{false, true} {
 		a := ownPageApp()
-		a.open(route{page: pageUser, id: 9})
+		a.open(route{page: pageUser, ref: neteaseRef(9)})
 		tt := ui.NewTester(a.view, 1200, 1200)
 		tt.SetDark(dark)
 		tt.Advance(time.Second)
@@ -187,7 +190,7 @@ func TestOwnPageFrames(t *testing.T) {
 	}
 }
 
-// With NM_FRAMES set, saves the header and its account panel
+// With NM_FRAMES set, saves the foot of the sidebar with the account menu
 // open, light and dark.
 func TestAccountMenuFrames(t *testing.T) {
 	dir := os.Getenv("NM_FRAMES")
@@ -197,20 +200,16 @@ func TestAccountMenuFrames(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		a := newTestApp()
 		a.settings = defaultSettings()
-		a.profile = &netease.Profile{UserID: 1, Nickname: "小明"}
-		level, notes := 10, 5
-		a.users[1] = &userData{user: &netease.User{UserID: 1, Signature: "愿好音乐留下痕迹。", EventCount: &notes, Follows: 31, Followeds: 8}}
-		a.accountPanel.level = netease.AccountLevel{Level: &level, Progress: 1, Full: true}
-		a.accountPanel.member = netease.AccountMembership{Label: "SVIP", Expires: time.Date(2027, 5, 23, 0, 0, 0, 0, time.Local)}
-		tt := ui.NewTester(a.view, 1280, 1000)
+		a.profile = &music.Account{ID: "1", Name: "小明"}
+		tt := ui.NewTester(a.view, 1000, 600)
 		tt.SetDark(dark)
 		tt.Frame()
-		tt.Click("我的账号")
+		tt.Click("小明")
 		tt.Advance(time.Second)
 		tt.Frame()
 		img := tt.Image()
-		s := float32(img.Bounds().Dx()) / 1280
-		crop := image.Rect(int(710*s), 0, img.Bounds().Dx(), img.Bounds().Dy())
+		s := float32(img.Bounds().Dx()) / 1000
+		crop := image.Rect(0, int(400*s), int((sidebarWidth+20)*s), img.Bounds().Dy())
 		out := image.NewRGBA(image.Rect(0, 0, crop.Dx(), crop.Dy()))
 		draw.Draw(out, out.Bounds(), img, crop.Min, draw.Src)
 		name := "account-light.png"

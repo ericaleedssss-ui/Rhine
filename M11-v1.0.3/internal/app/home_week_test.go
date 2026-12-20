@@ -11,7 +11,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
+	"netease-music-mygo/internal/store/legacy"
 )
 
 // The rolling score switches dates at Beijing midnight even on a device in another time zone.
@@ -30,12 +31,12 @@ func TestHomeScoreBeijingBoundary(t *testing.T) {
 // The rolling score counts today and the preceding six days.
 func TestHomeScoreRollingDates(t *testing.T) {
 	a := newTestApp()
-	a.profile = &netease.Profile{UserID: 42}
+	a.profile = &music.Account{ID: "42"}
 	cloud := a.scoreCloud()
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, beijing)
 	for day := 11; day <= 24; day++ {
 		at := time.Date(2026, 11, day, 9, 0, 0, 0, beijing)
-		cloud.plays = append(cloud.plays, listenEntry{Track: netease.Track{ID: 52, Name: "Morning"}, At: at.UnixMilli(), Secs: day * 60})
+		cloud.plays = append(cloud.plays, listenEntry{Track: legacy.Saved{Track: fixtureTrack(52, music.Track{Name: "Morning"})}, At: at.UnixMilli(), Secs: day * 60})
 	}
 	if got := a.cachedHomeScore(now); !got.online || got.days[0].date.Day() != 18 || got.minutes != 147 {
 		t.Fatalf("incorrect dates or totals: %+v", got)
@@ -44,9 +45,9 @@ func TestHomeScoreRollingDates(t *testing.T) {
 
 // The score notation must preserve both the staff and the orange highlight.
 func TestHomeScoreKeepsInks(t *testing.T) {
-	w := scoreWeek{top: netease.ScoreRank{Track: netease.Track{ID: 1}}}
+	w := scoreWeek{top: scoreRank{Track: legacy.Saved{Track: fixtureSong(1)}}}
 	w.days[0].minutes = 25
-	w.days[0].sessions = []scoreSession{{track: netease.Track{ID: 1}, weight: 1}}
+	w.days[0].sessions = []scoreSession{{Track: legacy.Saved{Track: fixtureSong(1)}, weight: 1}}
 	bars := layoutScoreBars(w, 1200)
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Box(c).Size(1200, 174).Draw(func(p *ui.Painter, r ui.Rect) {
@@ -76,21 +77,21 @@ func TestHomeScoreKeepsCloudHistory(t *testing.T) {
 	t.Cleanup(func() { listenDir = oldListenDir })
 
 	a := newTestApp()
-	a.profile = &netease.Profile{UserID: 42}
+	a.profile = &music.Account{ID: "42"}
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, beijing)
 	at := now.AddDate(0, 0, -2)
-	song := netease.Track{ID: 52, Name: "晨光", Duration: 180000}
+	song := fixtureTrack(52, music.Track{Name: "晨光", Duration: 180000})
 	memo := a.homeMemoAccount()
 	memo.Listens = []memoListen{{"52", now.UnixMilli(), now.UnixMilli(), 360000}}
 	l := a.ledger()
 	l.plays = []listenEntry{
-		{Track: song, At: at.UnixMilli(), Secs: 180},
-		{Track: song, At: now.AddDate(0, 0, -4).UnixMilli(), Secs: 180, Dev: "iphone"},
+		{Track: legacy.Saved{Track: song}, At: at.UnixMilli(), Secs: 180},
+		{Track: legacy.Saved{Track: song}, At: now.AddDate(0, 0, -4).UnixMilli(), Secs: 180, Dev: "iphone"},
 	}
 	sortPlays(l.plays)
-	var recent []netease.Play
+	var recent []music.Play
 	for i := range 60 {
-		recent = append(recent, netease.Play{Track: song, At: at.Add(time.Duration(i) * 3 * time.Minute), Device: "android"})
+		recent = append(recent, music.Play{Track: legacy.Saved{Track: song}, At: at.Add(time.Duration(i) * 3 * time.Minute).UnixMilli(), Device: "android"})
 	}
 	a.finishListeningSync(recent, nil, now)
 	a.finishListeningSync(recent[59:], nil, now.Add(time.Minute))
@@ -106,7 +107,7 @@ func TestHomeScoreKeepsCloudHistory(t *testing.T) {
 			t.Fatalf("cloud history was lost, doubled or mixed with local counts: %+v", got)
 		}
 	}
-	reopened.profile = &netease.Profile{UserID: 43}
+	reopened.profile = &music.Account{ID: "43"}
 	if reopened.homeScore(now).online {
 		t.Fatal("the other account saw the first account's cloud records")
 	}
@@ -122,22 +123,22 @@ func TestHomeScoreSyncsFromNetEasePlayRecord(t *testing.T) {
 	t.Cleanup(func() { listenDir = oldListenDir })
 
 	a := newTestApp()
-	a.profile = &netease.Profile{UserID: 42}
+	a.profile = &music.Account{ID: "42"}
 	now := time.Date(2026, 12, 14, 12, 0, 0, 0, beijing)
-	songOld := netease.Track{ID: 1, Name: "Old", Duration: 180000}
-	songNew := netease.Track{ID: 2, Name: "New", Duration: 240000}
-	songSkip := netease.Track{ID: 3, Name: "Skipped", Duration: 300000}
-	songLocal := netease.Track{ID: 4, Name: "LocalOnly", Duration: 300000}
+	songOld := fixtureTrack(1, music.Track{Name: "Old", Duration: 180000})
+	songNew := fixtureTrack(2, music.Track{Name: "New", Duration: 240000})
+	songSkip := fixtureTrack(3, music.Track{Name: "Skipped", Duration: 300000})
+	songLocal := fixtureTrack(4, music.Track{Name: "LocalOnly", Duration: 300000})
 
 	// Seed an existing score-recent cache from 4 days ago (len(old) > 0), while
 	// the ledger already has a newer other-device entry from 2 days ago.
 	oldAt := now.AddDate(0, 0, -4)
-	a.keepHomeScorePlays(nil, []netease.Play{{Track: songOld, At: oldAt, Device: "pc"}}, now)
+	a.keepHomeScorePlays(nil, []music.Play{{Track: legacy.Saved{Track: songOld}, At: oldAt.UnixMilli(), Device: "pc"}}, now)
 	a.listen.uid = 42
 	a.listen.plays = []listenEntry{
-		{Track: songOld, At: now.AddDate(0, 0, -2).UnixMilli(), Secs: 180, Dev: "iphone", DevID: "dev-1"},
-		{Track: songNew, At: now.Add(-2*time.Hour - 3*time.Minute).UnixMilli(), Secs: 240, Told: true},
-		{Track: songLocal, At: now.Add(-time.Hour).UnixMilli(), Secs: 300},
+		{Track: legacy.Saved{Track: songOld}, At: now.AddDate(0, 0, -2).UnixMilli(), Secs: 180, Dev: "iphone", DevID: "dev-1"},
+		{Track: legacy.Saved{Track: songNew}, At: now.Add(-2*time.Hour - 3*time.Minute).UnixMilli(), Secs: 240, Told: true},
+		{Track: legacy.Saved{Track: songLocal}, At: now.Add(-time.Hour).UnixMilli(), Secs: 300},
 	}
 	sortPlays(a.listen.plays)
 
@@ -148,10 +149,10 @@ func TestHomeScoreSyncsFromNetEasePlayRecord(t *testing.T) {
 
 	// NetEase play record returns the effective play (with NetEase's timestamp)
 	// and an ineffective skip; local ledger entries must not double-count or leak.
-	listens := []netease.Listen{
-		{Track: songNew, At: now.Add(-2 * time.Hour), Kind: "pc", DeviceID: "dev-2", Effective: true},
-		{Track: songSkip, At: now.Add(-90 * time.Minute), Kind: "pc", DeviceID: "dev-2", Effective: false},
-		{Track: songNew, At: now.AddDate(0, 0, -1), Kind: "iphone", DeviceID: "dev-1", Effective: true},
+	listens := []music.Listen{
+		{Track: legacy.Saved{Track: songNew}, At: now.Add(-2 * time.Hour).UnixMilli(), Kind: "pc", DeviceID: "dev-2", Effective: true},
+		{Track: songSkip, At: now.Add(-90 * time.Minute).UnixMilli(), Kind: "pc", DeviceID: "dev-2", Effective: false},
+		{Track: legacy.Saved{Track: songNew}, At: now.AddDate(0, 0, -1).UnixMilli(), Kind: "iphone", DeviceID: "dev-1", Effective: true},
 	}
 	a.mergeListens(listens)
 	a.finishListeningSyncWith(listensToPlays(listens), nil, nil, now)
@@ -169,23 +170,23 @@ func TestHomeScoreSyncsFromNetEasePlayRecord(t *testing.T) {
 // A partial recent-play list cannot replace NetEase's weekly leader or count.
 func TestHomeScoreUsesOfficialWeekRank(t *testing.T) {
 	a := newTestApp()
-	a.profile = &netease.Profile{UserID: 42}
+	a.profile = &music.Account{ID: "42"}
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, beijing)
 	a.scoreCloud().plays = []listenEntry{
-		{Track: netease.Track{ID: 1, Name: "What It Is?"}, At: now.Add(-time.Hour).UnixMilli(), Secs: 180},
-		{Track: netease.Track{ID: 1, Name: "What It Is?"}, At: now.UnixMilli(), Secs: 180},
+		{Track: legacy.Saved{Track: fixtureTrack(1, music.Track{Name: "What It Is?"})}, At: now.Add(-time.Hour).UnixMilli(), Secs: 180},
+		{Track: legacy.Saved{Track: fixtureTrack(1, music.Track{Name: "What It Is?"})}, At: now.UnixMilli(), Secs: 180},
 	}
-	if got := a.cachedHomeScore(now); got.top.Track.ID != 0 || got.minutes != 6 {
+	if got := a.cachedHomeScore(now); got.top.Track.ID != "" || got.minutes != 6 {
 		t.Fatalf("recent plays set the ranking or lost their timeline: %+v", got)
 	}
-	leader := netease.Track{ID: 2, Name: "Flower In A Hurricane"}
-	a.finishHomeScoreRank([]netease.Ranked{{Track: leader, Plays: 17}}, nil, now)
+	leader := fixtureTrack(2, music.Track{Name: "Flower In A Hurricane"})
+	a.finishHomeScoreRank([]music.Ranked{{Track: leader, Plays: 17}}, nil, now)
 	a.finishHomeScoreRank(nil, fmt.Errorf("offline"), now)
 	if got := a.cachedHomeScore(now); got.top.Track.ID != leader.ID || got.top.PlayCount != 17 || got.minutes != 6 {
 		t.Fatalf("weekly rank or timeline changed after the failed refresh: %+v", got)
 	}
 	a.finishHomeScoreRank(nil, nil, now)
-	if got := a.cachedHomeScore(now); got.top.Track.ID != 0 || got.minutes != 6 {
+	if got := a.cachedHomeScore(now); got.top.Track.ID != "" || got.minutes != 6 {
 		t.Fatalf("an empty official rank must clear the leader without changing the timeline: %+v", got)
 	}
 }
@@ -238,10 +239,10 @@ func TestHomeScoreSparseBars(t *testing.T) {
 
 // Quoted comments stay whole and exclude replies, links, and long stories.
 func TestHomeScoreQuote(t *testing.T) {
-	rows := []netease.Comment{{Content: "这是完整的一条短评", LikedCount: 8}, {Content: "http://example.com", LikedCount: 90}, {Content: "回复 @朋友：你好", LikedCount: 99}, {Content: "这是一段很长很长的故事我们不能把它截断后冒充为作者写下的短评", LikedCount: 100}}
+	rows := []music.Comment{{Text: "这是完整的一条短评", Likes: 8}, {Text: "http://example.com", Likes: 90}, {Text: "回复 @朋友：你好", Likes: 99}, {Text: "这是一段很长很长的故事我们不能把它截断后冒充为作者写下的短评", Likes: 100}}
 	got := scoreQuote(rows, "42:2026-11-09:52")
-	if got.Content != rows[0].Content {
-		t.Fatalf("quote = %q", got.Content)
+	if got.Text != rows[0].Text {
+		t.Fatalf("quote = %q", got.Text)
 	}
 }
 
@@ -280,14 +281,14 @@ func TestHomeCopyInterrupt(t *testing.T) {
 // A weekly quote opens the quoted song's playback comments without replacing the current queue.
 func TestHomeScoreQuoteOpensPlaybackComments(t *testing.T) {
 	asked := make(chan string, 2)
-	details := make(chan int64, 1)
+	details := make(chan string, 1)
 	savedComments, savedDetails := threadComments, trackDetails
 	defer func() { threadComments, trackDetails = savedComments, savedDetails }()
-	threadComments = func(thread string, _, _ int) (*netease.Comments, error) {
+	threadComments = func(_, thread string, _, _ int) (*music.CommentPage, error) {
 		asked <- thread
-		return &netease.Comments{}, nil
+		return &music.CommentPage{}, nil
 	}
-	trackDetails = func(ids []int64) ([]netease.Track, error) {
+	trackDetails = func(_ string, ids []string) ([]music.Track, error) {
 		details <- ids[0]
 		return nil, nil
 	}
@@ -295,15 +296,15 @@ func TestHomeScoreQuoteOpensPlaybackComments(t *testing.T) {
 		a := newTestApp()
 		a.settings = defaultSettings()
 		if hasCurrent {
-			a.pl.Cue([]netease.Track{{ID: 10, Name: "原来的歌"}, {ID: 11, Name: "下一首"}})
-			a.comments = commentState{track: 10, loaded: true, total: 88}
+			a.pl.Cue([]music.Track{namedSong(10, "原来的歌"), namedSong(11, "下一首")})
+			a.comments = commentState{track: neteaseKey(10), loaded: true, total: 88}
 		}
 		current, queued := a.pl.Current(), len(a.pl.Queue())
 		now := dayStartOf(time.Now()).AddDate(0, 0, 2).Add(12 * time.Hour)
-		a.profile = &netease.Profile{UserID: 42}
-		track := netease.Track{ID: 42, Name: "短评所属的歌", Duration: 180000}
-		a.scoreCloud().plays = []listenEntry{{Track: track, At: now.UnixMilli(), Secs: 180}}
-		a.homeSections.weekly.rank = netease.ScoreRank{Track: track, PlayCount: 1}
+		a.profile = &music.Account{ID: "42"}
+		track := fixtureTrack(42, music.Track{Name: "短评所属的歌", Duration: 180000})
+		a.scoreCloud().plays = []listenEntry{{Track: legacy.Saved{Track: track}, At: now.UnixMilli(), Secs: 180}}
+		a.homeSections.weekly.rank = scoreRank{Track: legacy.Saved{Track: track}, PlayCount: 1}
 		a.homeSections.weekly.quote = memoScoreQuote{Content: "窗外刚好落起了雨。"}
 		a.publishHomeScore(now)
 		tt := ui.NewTester(func(c *ui.Context) {
@@ -334,8 +335,8 @@ func TestHomeScoreQuoteOpensPlaybackComments(t *testing.T) {
 		if got := wait(t, asked, "the quoted song's comments"); got != "R_SO_4_42" {
 			t.Fatalf("requested the wrong comments: %s", got)
 		}
-		if got := wait(t, details, "the quoted song's details"); got != 42 {
-			t.Fatalf("requested the wrong song: %d", got)
+		if got := wait(t, details, "the quoted song's details"); got != "42" {
+			t.Fatalf("requested the wrong song: %s", got)
 		}
 		if a.pl.Current() != current || len(a.pl.Queue()) != queued || a.pl.Playing() || hasCurrent && a.comments.total != 88 {
 			t.Fatal("browsing the quote changed the playback or its comment cache")
@@ -356,12 +357,12 @@ func TestHomeScoreTopTrackPlayback(t *testing.T) {
 	a := newTestApp()
 	now := dayStartOf(time.Now()).AddDate(0, 0, 2).Add(12 * time.Hour)
 	dir := t.TempDir()
-	full := netease.Track{
-		ID: -52, Name: "试听", Duration: 184000, LocalPath: filepath.Join(dir, "song.mp3"),
-		Album: netease.Album{PicURL: filepath.Join(dir, "cover.png")}, Artists: []netease.Artist{{Name: "样本歌手"}},
-	}
-	a.profile = &netease.Profile{UserID: 42}
-	a.homeSections.weekly.rank = netease.ScoreRank{Track: full, PlayCount: 17}
+	full := fixtureTrack(-52, music.Track{
+		Name: "试听", Duration: 184000, LocalPath: filepath.Join(dir, "song.mp3"),
+		Album: music.Album{ImageURL: filepath.Join(dir, "cover.png")}, Artists: []music.Artist{{Name: "样本歌手"}},
+	})
+	a.profile = &music.Account{ID: "42"}
+	a.homeSections.weekly.rank = scoreRank{Track: full, PlayCount: 17}
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.pal = paletteFor(c.Theme())
 		a.rhineWeekly(c, 960, 1)
@@ -372,7 +373,7 @@ func TestHomeScoreTopTrackPlayback(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := a.pl.Current(); got == nil || got.ID != full.ID || got.Duration != full.Duration ||
-		got.Album.PicURL != full.Album.PicURL || got.ArtistNames() != full.ArtistNames() {
+		got.Album.ImageURL != full.Album.ImageURL || got.ArtistNames() != full.ArtistNames() {
 		t.Fatalf("playback track lost metadata: %+v", got)
 	}
 }
@@ -392,23 +393,23 @@ func TestHomeScoreFrames(t *testing.T) {
 	}
 	for i, width := range []int{960, 1280, 1600, 1920, 2560} {
 		a := newTestApp()
-		a.profile = &netease.Profile{UserID: 42}
+		a.profile = &music.Account{ID: "42"}
 		start := dayStartOf(time.Now()).AddDate(0, 0, 2)
 		now := start.AddDate(0, 0, scoreDays-1).Add(12 * time.Hour)
 		cloud := a.scoreCloud()
 		for day, minutes := range []int{34, 15, 68, 0, 20, 0, 190} {
 			date := start.AddDate(0, 0, day).Add(8 * time.Hour)
-			track := netease.Track{ID: int64(day + 1), Name: []string{"起风了", "Morning Light", "晴天", "", "First Love", "", "Daybreak"}[day], Duration: 180000}
-			cloud.plays = append(cloud.plays, listenEntry{Track: track, At: date.AddDate(0, 0, -scoreDays).UnixMilli(), Secs: (minutes + 15) * 60})
+			track := fixtureTrack(int64(day+1), music.Track{Name: []string{"起风了", "Morning Light", "晴天", "", "First Love", "", "Daybreak"}[day], Duration: 180000})
+			cloud.plays = append(cloud.plays, listenEntry{Track: legacy.Saved{Track: track}, At: date.AddDate(0, 0, -scoreDays).UnixMilli(), Secs: (minutes + 15) * 60})
 			for remaining, i := minutes, 0; remaining > 0; i++ {
 				span := min(remaining, 4)
-				cloud.plays = append(cloud.plays, listenEntry{Track: track, At: date.Add(time.Duration(i*4) * time.Minute).UnixMilli(), Secs: span * 60})
+				cloud.plays = append(cloud.plays, listenEntry{Track: legacy.Saved{Track: track}, At: date.Add(time.Duration(i*4) * time.Minute).UnixMilli(), Secs: span * 60})
 				remaining -= span
 			}
 		}
 		sortPlays(cloud.plays)
-		a.homeSections.weekly.rank = netease.ScoreRank{
-			Track: netease.Track{ID: 7, Name: "Flower In A Hurricane", Duration: 180000}, PlayCount: 17,
+		a.homeSections.weekly.rank = scoreRank{
+			Track: legacy.Saved{Track: fixtureTrack(7, music.Track{Name: "Flower In A Hurricane", Duration: 180000})}, PlayCount: 17,
 		}
 		a.homeSections.weekly.quote = memoScoreQuote{Content: "夕阳落下的时候，耳机里恰好响起这首歌。", Author: "Rhine"}
 		a.homeMemoAccount().ScoreLayouts = map[string]int{start.Format("2006-01-02"): i % 4}
@@ -448,13 +449,13 @@ func TestHomeScoreFrames(t *testing.T) {
 // Listening records accumulate without changing the visible score until a refresh.
 func TestHomeScoreKeepsSnapshotBetweenRefreshes(t *testing.T) {
 	a := newTestApp()
-	a.profile = &netease.Profile{UserID: 42}
+	a.profile = &music.Account{ID: "42"}
 	now := time.Date(2026, 11, 16, 12, 0, 0, 0, beijing)
 	if score := a.cachedHomeScore(now); score.minutes != 0 {
 		t.Fatalf("unexpected initial minutes: %g", score.minutes)
 	}
 	at := now.Add(-time.Hour)
-	a.scoreCloud().plays = []listenEntry{{Track: netease.Track{ID: 52}, At: at.UnixMilli(), Secs: 60}}
+	a.scoreCloud().plays = []listenEntry{{Track: legacy.Saved{Track: fixtureSong(52)}, At: at.UnixMilli(), Secs: 60}}
 	a.homeSections.weekly.drawingKey = "same-width"
 	if score := a.cachedHomeScore(now.Add(time.Hour)); score.minutes != 0 || a.homeSections.weekly.drawingKey != "same-width" {
 		t.Fatal("a read rebuilt the score after a listen")

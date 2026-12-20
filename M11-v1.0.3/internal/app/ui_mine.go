@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The listener's own page is where they keep what they keep: the playlists
@@ -20,10 +20,11 @@ import (
 // mineView is the search on the listener's page and the kinds opened on
 // it, kept while it is away.
 type mineView struct {
-	query  string
-	box    ui.Handle
-	open   map[string]bool // by the key of the kind
-	reveal string          // section requested from the collection sidebar
+	query       string
+	box         ui.Handle
+	open        map[string]bool // by the key of the kind
+	reveal      string          // section requested from the collection sidebar
+	locateSaved bool
 	// only is the kind the page is narrowed to, of mineFilters: 0 for all.
 	only int
 }
@@ -78,8 +79,26 @@ func (a *app) openMine(kind string) {
 	if v.open == nil {
 		v.open = map[string]bool{}
 	}
-	v.open[kind], v.query = true, ""
-	a.open(route{page: pageUser, id: a.profile.UserID})
+	v.open[kind], v.query, v.only = true, "", mineOnly(kind)
+	v.locateSaved = kind == mineSaved
+	r := route{page: pageUser, ref: a.ownRef()}
+	if a.route == r && !v.locateSaved {
+		a.pageScroll.Y = 0
+	}
+	a.open(r)
+}
+
+// mineOnly is the filter tab for a kind opened from the sidebar.
+func mineOnly(kind string) int {
+	switch kind {
+	case mineMade, mineSaved:
+		return onlyPlaylists
+	case mineAlbums:
+		return onlyAlbums
+	case mineArtists:
+		return onlyArtists
+	}
+	return onlyAll
 }
 
 // openSideCollection brings the requested group into view from its sidebar heading.
@@ -92,9 +111,6 @@ func (a *app) openSideCollection(kind string) {
 	if !v.shown(kind) {
 		v.only = onlyAll
 	}
-	if d := a.users[a.profile.UserID]; d != nil {
-		d.tab = 0
-	}
 	a.openMine(kind)
 }
 
@@ -104,13 +120,13 @@ func mineQuery(q string) string {
 }
 
 // filterPlaylists returns the playlists whose name or creator has q in it.
-func filterPlaylists(lists []netease.Playlist, q string) []netease.Playlist {
+func filterPlaylists(lists []music.Playlist, q string) []music.Playlist {
 	if q == "" {
 		return lists
 	}
-	var out []netease.Playlist
+	var out []music.Playlist
 	for _, pl := range lists {
-		if strings.Contains(strings.ToLower(pl.Name), q) || strings.Contains(strings.ToLower(pl.Creator.Nickname), q) {
+		if strings.Contains(strings.ToLower(pl.Name), q) || strings.Contains(strings.ToLower(pl.Owner), q) {
 			out = append(out, pl)
 		}
 	}
@@ -119,13 +135,13 @@ func filterPlaylists(lists []netease.Playlist, q string) []netease.Playlist {
 
 // sortPlaylists returns the playlists in the order by, the liked songs
 // first whatever it is, as NetEase lists them.
-func sortPlaylists(lists []netease.Playlist, by string) []netease.Playlist {
+func sortPlaylists(lists []music.Playlist, by string) []music.Playlist {
 	if by == "" {
 		return lists
 	}
 	out := slices.Clone(lists)
-	slices.SortStableFunc(out, func(x, y netease.Playlist) int {
-		if lx, ly := x.SpecialType == 5, y.SpecialType == 5; lx != ly {
+	slices.SortStableFunc(out, func(x, y music.Playlist) int {
+		if lx, ly := x.Fixed, y.Fixed; lx != ly {
 			if lx {
 				return -1
 			}
@@ -142,14 +158,14 @@ func sortPlaylists(lists []netease.Playlist, by string) []netease.Playlist {
 // filterAlbums returns the albums q is in: those of an artist it is in
 // first, as one searching an artist looks for theirs, then those by their
 // own name, each in the order they come.
-func filterAlbums(albums []netease.AlbumProfile, q string) []netease.AlbumProfile {
+func filterAlbums(albums []music.Album, q string) []music.Album {
 	if q == "" {
 		return albums
 	}
-	var byArtist, byName []netease.AlbumProfile
+	var byArtist, byName []music.Album
 	for _, al := range albums {
 		switch {
-		case slices.ContainsFunc(al.Artists, func(ar netease.Artist) bool { return strings.Contains(strings.ToLower(ar.Name), q) }):
+		case slices.ContainsFunc(al.Artists, func(ar music.Artist) bool { return strings.Contains(strings.ToLower(ar.Name), q) }):
 			byArtist = append(byArtist, al)
 		case strings.Contains(strings.ToLower(al.Name), q):
 			byName = append(byName, al)
@@ -160,11 +176,11 @@ func filterAlbums(albums []netease.AlbumProfile, q string) []netease.AlbumProfil
 
 // filterArtists returns the artists whose name, or a name they go by, has
 // q in it.
-func filterArtists(artists []netease.ArtistProfile, q string) []netease.ArtistProfile {
+func filterArtists(artists []music.Artist, q string) []music.Artist {
 	if q == "" {
 		return artists
 	}
-	var out []netease.ArtistProfile
+	var out []music.Artist
 	for _, ar := range artists {
 		names := append([]string{ar.Name, ar.Trans}, ar.Alias...)
 		if slices.ContainsFunc(names, func(n string) bool { return n != "" && strings.Contains(strings.ToLower(n), q) }) {
@@ -175,13 +191,13 @@ func filterArtists(artists []netease.ArtistProfile, q string) []netease.ArtistPr
 }
 
 // filterPodcasts returns the podcasts whose name or host has q in it.
-func filterPodcasts(pods []netease.Podcast, q string) []netease.Podcast {
+func filterPodcasts(pods []music.Show, q string) []music.Show {
 	if q == "" {
 		return pods
 	}
-	var out []netease.Podcast
+	var out []music.Show
 	for _, pod := range pods {
-		if strings.Contains(strings.ToLower(pod.Name), q) || strings.Contains(strings.ToLower(pod.DJ.Nickname), q) {
+		if strings.Contains(strings.ToLower(pod.Name), q) || strings.Contains(strings.ToLower(pod.Publisher), q) {
 			out = append(out, pod)
 		}
 	}
@@ -429,24 +445,28 @@ func (a *app) minePage(c *ui.Context, d *userData) {
 
 // minePlaylistCard is a playlist on the listener's page, with the menu the
 // sidebar has for it.
-func (a *app) minePlaylistCard(c *ui.Context, pl *netease.Playlist, mine bool) {
+func (a *app) minePlaylistCard(c *ui.Context, pl *music.Playlist, mine bool) {
 	sub := fmt.Sprintf("%d 首", pl.TrackCount)
-	if !mine && pl.Creator.Nickname != "" {
-		sub = pl.Creator.Nickname + " · " + sub
+	if !mine && pl.Owner != "" {
+		sub = pl.Owner + " · " + sub
 	}
-	card, clicked := a.coverCardOf(c.Key(pl.ID), pl.Name, a.playlistCover(pl), pl.PlayCount, sub, func() { a.loadPlaylist(pl.ID, true) })
+	ref := listRef(pl)
+	card, clicked := a.coverCardOf(c.Key(pl.ID), pl.Name, a.playlistCover(pl), pl.PlayCount, sub, func() { a.loadPlaylist(ref, true) })
 	switch {
-	case mine && pl.SpecialType != 5:
-		a.contextMenu(card, false, func() [][]menuAction { return a.playlistMenu(pl) }, nil)
+	case mine && !pl.Fixed:
+		a.contextMenu(card, false, func() [][]menuAction { return a.playlistMenu(pl) }, a.playlistDetailsHead(ref, pl))
 	case !mine:
 		a.contextMenu(card, false, func() [][]menuAction {
-			return [][]menuAction{
-				a.coverActions(a.playlistCoverKey(pl.ID), ""),
-				{{label: "取消收藏", do: func() { a.toggleSaved(*pl) }}},
-			}
-		}, nil)
+			return [][]menuAction{{{label: "取消收藏", icon: iconX, do: func() { a.toggleSaved(ref, *pl) }}, a.shareAction(pl)}}
+		}, a.playlistDetailsHead(ref, pl))
 	}
 	if clicked {
-		a.open(route{page: pagePlaylist, id: pl.ID})
+		a.open(route{page: pagePlaylist, ref: ref})
 	}
+}
+
+// artistCard is an artist's round photo over their name, opening their page.
+// ar is of the account's source, as those the listener follows are.
+func (a *app) artistCard(c *ui.Context, ar *music.Artist) {
+	a.artistTile(c, accountRef(ar.ID), ar.Name, ar.ImageURL)
 }

@@ -5,12 +5,14 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+
+	"netease-music-mygo/internal/music"
 )
 
 var radarFontOnce sync.Once
@@ -69,6 +71,7 @@ func radarLuminance(c ui.Color) float64 {
 	}
 	return .2126*channel(c.R) + .7152*channel(c.G) + .0722*channel(c.B)
 }
+
 func radarReadable(c ui.Color) ui.Color {
 	paper := ui.Hex("#efece5")
 	for range 40 {
@@ -90,7 +93,7 @@ func (a *app) homeRadarAccent() ui.Color {
 
 func (a *app) playingCoverAccent() ui.Color {
 	if tr := a.pl.Current(); tr != nil {
-		if art := a.art.peek(netease.Sized(tr.Album.PicURL, 96)); art != nil {
+		if art := a.art.peek(sizedImage(tr.Album.ImageURL, 96)); art != nil {
 			return art.tint
 		}
 	}
@@ -125,7 +128,7 @@ func (a *app) rhineRadar(c *ui.Context, width, u float32) {
 		}
 	}
 	state.modeKeyboard = ""
-	if len(items) > 0 && netease.RadarKind(items[0].Title) != 0 {
+	if len(items) > 0 && radarKind(items[0].Title) != 0 {
 		items = nil
 	}
 	outer.Children(func() {
@@ -181,7 +184,7 @@ func (a *app) rhineRadar(c *ui.Context, width, u float32) {
 				if i == active {
 					w *= radarExpandRatio
 				}
-				item := netease.HomeRecommendation{Title: netease.RadarNames[i]}
+				item := homeRecommendation{Title: radarNames[i]}
 				if len(items) > 0 {
 					item = items[i]
 				}
@@ -198,8 +201,8 @@ func (a *app) rhineRadar(c *ui.Context, width, u float32) {
 	})
 }
 
-func (a *app) radarCard(c *ui.Context, item netease.HomeRecommendation, position int, expanded bool, x, width, u float32, loading bool) {
-	kind := netease.RadarKind(item.Title)
+func (a *app) radarCard(c *ui.Context, item homeRecommendation, position int, expanded bool, x, width, u float32, loading bool) {
+	kind := radarKind(item.Title)
 	if kind < 0 {
 		return
 	}
@@ -360,4 +363,154 @@ func (a *app) radarCard(c *ui.Context, item netease.HomeRecommendation, position
 	if !loading && !played && card.Clicked() {
 		a.openHomeRecommendation(item, false)
 	}
+}
+
+// radar is one of NetEase's radar playlists.
+type radar struct {
+	id   string
+	name string
+	desc string
+}
+
+// radars are NetEase's radars, 私人雷达 first. Their ids are the same for
+// everyone; their songs are picked for whoever opens them.
+var radars = []radar{
+	{"3136952023", "私人雷达", "按你的口味挑选"},
+	{"5320167908", "时光雷达", "重温听过的老歌"},
+	{"5362359247", "宝藏雷达", "小众好歌"},
+	{"5300458264", "新歌雷达", "常听歌手的新歌"},
+	{"5327906368", "乐迷雷达", "常听歌手的更多作品"},
+	{"5341776086", "神秘雷达", "意想不到的好歌"},
+	{"8819359201", "热点雷达", "正在流行的歌"},
+	{"8402996200", "会员雷达", "黑胶会员专属推荐"},
+	{"2829883282", "华语私人雷达", "最懂你的华语推荐"},
+	{"2829816518", "欧美私人雷达", "最懂你的欧美推荐"},
+	{"2829896389", "日系私人雷达", "最懂你的日系推荐"},
+	{"2829920189", "韩系私人雷达", "最懂你的韩系推荐"},
+}
+
+// isRadar reports whether id is one of the radars.
+func isRadar(id string) bool {
+	for _, r := range radars {
+		if r.id == id {
+			return true
+		}
+	}
+	return false
+}
+
+// radarState is what the home page shows of the radars: their covers and
+// the day's titles, as NetEase made them for the listener, and whether the
+// section is unfolded.
+type radarState struct {
+	lists   map[string]music.Playlist
+	loading bool
+	open    bool
+}
+
+// playlistSummary is a playlist's head from its source's library; tests
+// replace it.
+var playlistSummary = func(ref music.Ref) (*music.Playlist, error) {
+	lib := sourceExtensions(ref).Library
+	if lib == nil {
+		return nil, music.ErrUnsupported
+	}
+	ctx, cancel := sourceContext()
+	defer cancel()
+	return lib.Summary(ctx, ref.ID)
+}
+
+// hasRadars reports whether the account's source has the radars' playlists
+// a head at a time.
+func hasRadars() bool { return accountExtensions().Library != nil }
+
+var radarStates = map[*app]*radarState{}
+
+func (a *app) radarState() *radarState {
+	st := radarStates[a]
+	if st == nil {
+		st = &radarState{}
+		radarStates[a] = st
+	}
+	return st
+}
+
+// loadRadars loads the radars' covers and titles for whoever is signed in.
+func (a *app) loadRadars() {
+	rs := a.radarState()
+	if a.profile == nil || !hasRadars() {
+		*rs = radarState{open: rs.open}
+		return
+	}
+	rs.loading = true
+	gen := a.accountScope.Current()
+	go func() {
+		lists := map[string]music.Playlist{}
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		for _, r := range radars {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if pl, err := playlistSummary(accountRef(r.id)); err == nil && pl != nil {
+					mu.Lock()
+					lists[r.id] = *pl
+					mu.Unlock()
+				}
+			}()
+		}
+		wg.Wait()
+		a.post(func() {
+			if gen != a.accountScope.Current() {
+				return
+			}
+			rs := a.radarState()
+			rs.loading, rs.lists = false, lists
+		})
+	}()
+}
+
+// radarCover is a radar's cover, as the day's playlist has it.
+func (a *app) radarCover(r radar) string {
+	pl := a.radarState().lists[r.id]
+	return a.playlistCover(&pl)
+}
+
+// radarTitle is the day's title NetEase gave a radar, as "今天从《喵》听起"
+// of "今天从《喵》听起|私人雷达", or what the radar is about.
+func radarTitle(r radar, pl music.Playlist) string {
+	if t, _, ok := strings.Cut(pl.Name, "|"); ok && strings.TrimSpace(t) != "" {
+		return strings.TrimSpace(t)
+	}
+	return r.desc
+}
+
+// radarSection is the radars' section: a row of them, unfolding to all.
+func (a *app) radarSection(c *ui.Context) {
+	if a.profile == nil || !hasRadars() {
+		return
+	}
+	p := a.pal
+	cols := a.columns(c, 168)
+	rs := a.radarState()
+	open := rs.open
+	ui.Row(c.Key("radar-head")).AlignItems(ui.Center).Gap(10).Margin(34, 0, 14, 0).Children(func() {
+		ui.Text(c, "私人雷达").FontSize(19).FontWeight(700).LetterSpacing(-0.3)
+		ui.Text(c, "每天更新").FontSize(13).FontWeight(600).TextColor(p.faint).Margin(3, 0, 0, 0)
+		ui.Box(c).Grow(1)
+		if len(radars) <= cols {
+			return
+		}
+		if a.foldButton(c, open, len(radars)) {
+			rs.open = !open
+		}
+	})
+	grid := func(c *ui.Context) ui.Element { return ui.Grid(c).Columns(cols).GapX(20).GapY(28) }
+	a.foldGrid(c, "radars", open, len(radars), cols, 28, grid, func(c *ui.Context, i int) {
+		r := radars[i]
+		ref := accountRef(r.id)
+		if a.coverCard(c.Key(r.id), r.name, a.radarCover(r), 0, radarTitle(r, rs.lists[r.id]), func() { a.loadPlaylist(ref, true) }) {
+			a.open(route{page: pagePlaylist, ref: ref})
+		}
+	})
 }

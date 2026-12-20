@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 type guestScoreNote struct {
@@ -16,43 +16,43 @@ type guestScoreNote struct {
 // The score is illustrative, but its titles play tracks from a public chart.
 var guestScoreDays = [...]struct {
 	day, duration, dynamic string
-	track                  netease.Track
+	track                  music.Track
 	notes                  []guestScoreNote
 }{
-	{"周二", "1h15", "p", netease.Track{
-		ID: 3463691189, Name: "Pale Moonlight", Duration: 136793,
-		Artists: []netease.Artist{{ID: 131125359, Name: "宋骏宇"}, {ID: 100647665, Name: "S1ent"}},
-		Album:   netease.Album{ID: 411032888, Name: "Pale Moonlight（清浅月光）", PicURL: "https://p2.music.126.net/PljGIWHoYG6wZmtlaeg0UQ==/109951174317525441.jpg"},
+	{"周二", "1h15", "p", music.Track{
+		ID: "3463691189", Source: music.NetEase, Name: "Pale Moonlight", Duration: 136793,
+		Artists: []music.Artist{{ID: "131125359", Name: "宋骏宇"}, {ID: "100647665", Name: "S1ent"}},
+		Album:   music.Album{ID: "411032888", Name: "Pale Moonlight（清浅月光）", ImageURL: "https://p2.music.126.net/PljGIWHoYG6wZmtlaeg0UQ==/109951174317525441.jpg"},
 	}, []guestScoreNote{{4, 2}, {4, 4}, {2, 5}, {2, 6}, {4, 5}}},
-	{"周三", "1h48", "", netease.Track{
-		ID: 3462453916, Name: "渡铃", Duration: 109500,
-		Artists: []netease.Artist{{ID: 12610529, Name: "鬼面P"}, {ID: 906118, Name: "洛天依Official"}},
-		Album:   netease.Album{ID: 410387599, Name: "渡铃", PicURL: "https://p2.music.126.net/97feD2NHgIpCeiBP2ceanA==/109951174300109679.jpg"},
+	{"周三", "1h48", "", music.Track{
+		ID: "3462453916", Source: music.NetEase, Name: "渡铃", Duration: 109500,
+		Artists: []music.Artist{{ID: "12610529", Name: "鬼面P"}, {ID: "906118", Name: "洛天依Official"}},
+		Album:   music.Album{ID: "410387599", Name: "渡铃", ImageURL: "https://p2.music.126.net/97feD2NHgIpCeiBP2ceanA==/109951174300109679.jpg"},
 	}, []guestScoreNote{{8, 7}, {4, 6}, {4, 4}}},
-	{"周四", "0h52", "", netease.Track{
-		ID: 3465977477, Name: "ON调", Duration: 181113,
-		Artists: []netease.Artist{{ID: 30443363, Name: "吉他张"}, {ID: 12730273, Name: "TOYOKI"}},
-		Album:   netease.Album{ID: 412179292, Name: "ON调", PicURL: "https://p2.music.126.net/2V3RFJhaBm0l4WoH_jnYUg==/109951174350198817.jpg"},
+	{"周四", "0h52", "", music.Track{
+		ID: "3465977477", Source: music.NetEase, Name: "ON调", Duration: 181113,
+		Artists: []music.Artist{{ID: "30443363", Name: "吉他张"}, {ID: "12730273", Name: "TOYOKI"}},
+		Album:   music.Album{ID: "412179292", Name: "ON调", ImageURL: "https://p2.music.126.net/2V3RFJhaBm0l4WoH_jnYUg==/109951174350198817.jpg"},
 	}, []guestScoreNote{{2, 3}, {2, 4}, {2, 5}, {2, 4}, {8, 3}}},
-	{"周五", "1h30", "mf", netease.Track{
-		ID: 3343666266, Name: "破茧（running to the top）", Duration: 154474,
-		Artists: []netease.Artist{{ID: 94827594, Name: "ONE YANG"}},
-		Album:   netease.Album{ID: 359892292, Name: "破茧（钢琴版）", PicURL: "https://p2.music.126.net/fUgrhWMAjzjvKXlD2Fjx1Q==/109951172651520858.jpg"},
+	{"周五", "1h30", "mf", music.Track{
+		ID: "3343666266", Source: music.NetEase, Name: "破茧（running to the top）", Duration: 154474,
+		Artists: []music.Artist{{ID: "94827594", Name: "ONE YANG"}},
+		Album:   music.Album{ID: "359892292", Name: "破茧（钢琴版）", ImageURL: "https://p2.music.126.net/fUgrhWMAjzjvKXlD2Fjx1Q==/109951172651520858.jpg"},
 	}, []guestScoreNote{{0, 4}, {4, 2}, {4, 4}, {4, 6}}},
-	{"周六", "2h21", "", netease.Track{
-		ID: 3448795260, Name: "Gasolina (Slap House)", Duration: 133130,
-		Artists: []netease.Artist{{ID: 128371066, Name: "诅咒之翼·Cursewing"}},
-		Album:   netease.Album{ID: 404133120, Name: "Gasolina (Slap House)", PicURL: "https://p2.music.126.net/hXrZfdsZmQxi8GmQuutnPA==/109951174112954691.jpg"},
+	{"周六", "2h21", "", music.Track{
+		ID: "3448795260", Source: music.NetEase, Name: "Gasolina (Slap House)", Duration: 133130,
+		Artists: []music.Artist{{ID: "128371066", Name: "诅咒之翼·Cursewing"}},
+		Album:   music.Album{ID: "404133120", Name: "Gasolina (Slap House)", ImageURL: "https://p2.music.126.net/hXrZfdsZmQxi8GmQuutnPA==/109951174112954691.jpg"},
 	}, []guestScoreNote{{12, 7}, {4, 8}}},
-	{"周日", "3h05", "f", netease.Track{
-		ID: 3453304463, Name: "降温", Duration: 199229,
-		Artists: []netease.Artist{{ID: 33914460, Name: "Zzh"}},
-		Album:   netease.Album{ID: 405816956, Name: "降温", PicURL: "https://p2.music.126.net/pbHcu5WSuWqOYOMdpkKaPg==/109951174163337450.jpg"},
+	{"周日", "3h05", "f", music.Track{
+		ID: "3453304463", Source: music.NetEase, Name: "降温", Duration: 199229,
+		Artists: []music.Artist{{ID: "33914460", Name: "Zzh"}},
+		Album:   music.Album{ID: "405816956", Name: "降温", ImageURL: "https://p2.music.126.net/pbHcu5WSuWqOYOMdpkKaPg==/109951174163337450.jpg"},
 	}, []guestScoreNote{{16, 9}}},
-	{"今天", "1h45", "", netease.Track{
-		ID: 3372052257, Name: "学功夫练武术", Duration: 98844,
-		Artists: []netease.Artist{{ID: 31165554, Name: "概念黁"}},
-		Album:   netease.Album{ID: 371884642, Name: "Kung Fu Jumpstyle", PicURL: "https://p2.music.126.net/KliaeKISrdtzwpIHWjcIuA==/109951173089315216.jpg"},
+	{"今天", "1h45", "", music.Track{
+		ID: "3372052257", Source: music.NetEase, Name: "学功夫练武术", Duration: 98844,
+		Artists: []music.Artist{{ID: "31165554", Name: "概念黁"}},
+		Album:   music.Album{ID: "371884642", Name: "Kung Fu Jumpstyle", ImageURL: "https://p2.music.126.net/KliaeKISrdtzwpIHWjcIuA==/109951173089315216.jpg"},
 	}, []guestScoreNote{{4, 7}, {4, 5}, {8, 2}}},
 }
 
@@ -155,7 +155,7 @@ func (a *app) rhineGuestScore(c *ui.Context, width, u float32, reveal func()) {
 	})
 }
 
-func (a *app) guestScoreSong(c *ui.Context, day int, track netease.Track, span, u float32, ink ui.Color) {
+func (a *app) guestScoreSong(c *ui.Context, day int, track music.Track, span, u float32, ink ui.Color) {
 	top, angle, size, weight := float32(231), float32(0), 13.5*u, 600
 	family := ""
 	if day == 0 || day == 2 || day == 5 {
@@ -197,7 +197,7 @@ func (a *app) guestScoreSong(c *ui.Context, day int, track netease.Track, span, 
 		})
 		a.scoreLinkCircle(c, link, .6*u, 3*u)
 		if link.Clicked() {
-			a.pl.PlayQueue([]netease.Track{track}, 0)
+			a.pl.PlayQueue([]music.Track{track}, 0)
 		}
 	})
 }

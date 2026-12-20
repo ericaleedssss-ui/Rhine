@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The queue as the listener edits it: in play order, as Now Playing lists
@@ -13,7 +13,7 @@ import (
 // PlayNext puts tracks right after the one playing, in their order: those
 // already queued move there, the others join the queue. With nothing
 // playing, the first of them starts. It returns how many it placed.
-func (p *Player) PlayNext(tracks []netease.Track) int {
+func (p *Player) PlayNext(tracks []music.Track) int {
 	placed := p.placeNext(tracks)
 	if placed > 0 {
 		if p.track == nil {
@@ -26,23 +26,23 @@ func (p *Player) PlayNext(tracks []netease.Track) int {
 }
 
 // placeNext puts tracks in the queue without starting playback.
-func (p *Player) placeNext(tracks []netease.Track) int {
+func (p *Player) placeNext(tracks []music.Track) int {
 	if len(tracks) == 0 {
 		return 0
 	}
-	cur := int64(0)
+	var cur music.Ref
 	if p.track != nil {
-		cur = p.track.ID
+		cur = p.track.Ref()
 	}
 	placed := 0
 	var picked []int // queue indices, in the order asked
-	seen := map[int64]bool{}
+	seen := map[music.Ref]bool{}
 	for _, t := range tracks {
-		if t.ID == cur || seen[t.ID] {
+		if t.Ref() == cur || seen[t.Ref()] {
 			continue
 		}
-		seen[t.ID] = true
-		k := slices.IndexFunc(p.queue, func(q netease.Track) bool { return q.ID == t.ID })
+		seen[t.Ref()] = true
+		k := slices.IndexFunc(p.queue, func(q music.Track) bool { return q.Ref() == t.Ref() })
 		if k < 0 {
 			p.queue = append(p.queue, t)
 			k = len(p.queue) - 1
@@ -67,32 +67,40 @@ func (p *Player) placeNext(tracks []netease.Track) int {
 // heard now without the queue being replaced by the search's results. A
 // radio playing ends, as a queue of its own does. t playing already goes
 // on, from where it is.
-func (p *Player) PlayNow(t netease.Track) {
+func (p *Player) PlayNow(t music.Track) {
 	p.playNow(t, -1)
 }
 
-// PlayNowAt starts t at from including when it is already current.
-func (p *Player) PlayNowAt(t netease.Track, from time.Duration) {
+// PlayNowAt plays t from an explicit point, including when it is already current.
+func (p *Player) PlayNowAt(t music.Track, from time.Duration) {
 	p.playNow(t, max(from, 0))
 }
 
-func (p *Player) playNow(t netease.Track, from time.Duration) {
-	p.choice++
+func (p *Player) playNow(t music.Track, from time.Duration) {
+	p.choose()
 	p.endRadio()
 	if len(p.order) == 0 {
-		p.PlayQueueFrom([]netease.Track{t}, 0, max(from, 0))
+		p.playQueue([]music.Track{t}, 0, max(from, 0))
 		return
 	}
-	if p.track != nil && p.track.ID == t.ID {
+	if p.track != nil && p.track.Ref() == t.Ref() {
 		if from >= 0 {
+			if !p.playing && !p.loading && p.out == nil {
+				p.loadSkipping(p.at, 0, true, from, 1)
+				return
+			}
 			p.Seek(from)
+			if !p.playing && p.out != nil {
+				p.resume(false)
+				return
+			}
 		}
 		if !p.playing {
 			p.TogglePlay()
 		}
 		return
 	}
-	if p.placeNext([]netease.Track{t}) > 0 {
+	if p.placeNext([]music.Track{t}) > 0 {
 		p.loadSkipping(p.at+1, 0, true, max(from, 0), 1)
 	}
 }
@@ -170,12 +178,17 @@ func (p *Player) ClearUpcoming() {
 		p.sync()
 		return
 	}
-	p.queue = []netease.Track{p.queue[p.order[p.at]]}
+	p.queue = []music.Track{p.queue[p.order[p.at]]}
 	p.order, p.at = []int{0}, 0
 	p.sync()
 }
 
+// Clear empties the queue, the track playing too: the music stops, and
+// nothing is left to play until something is chosen again. A radio ends.
 func (p *Player) Clear() {
+	if p.Leaving != nil && p.track != nil {
+		p.Leaving()
+	}
 	if p.radio != "" || p.feed != nil {
 		p.endRadio()
 	}
@@ -184,9 +197,18 @@ func (p *Player) Clear() {
 	p.queue, p.order, p.at = nil, nil, -1
 	p.track, p.playing, p.err, p.awaiting = nil, false, "", false
 	p.lyrics, p.lyricsLoaded = nil, false
-	p.lyricsLoading = false
-	p.wordLyrics.base = nil
-	p.wordLyrics.own = false
-	p.cover, p.coverOf = nil, 0
+	p.cover, p.coverOf = nil, music.Ref{}
 	p.sync()
+}
+
+// Retrack lets fix bring what is known of the queued tracks up to date:
+// what the listener may play changes with their membership, and a queue
+// kept from an earlier run says what was so then.
+func (p *Player) Retrack(fix func(*music.Track)) {
+	for i := range p.queue {
+		fix(&p.queue[i])
+	}
+	if p.track != nil {
+		fix(p.track)
+	}
 }

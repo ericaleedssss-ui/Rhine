@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"netease-music-mygo/internal/local"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // LoadFolder reads the active view. An absent or unreadable index is rebuilt
@@ -54,8 +54,8 @@ func ScanFolder(dir string, indexed []Item, artDir string) ([]Item, error) {
 		changed := statErr == nil && !it.ModTime.IsZero() && !it.ModTime.Equal(info.ModTime())
 		if !ok || changed && it.Level == "" && !it.ReadOnly {
 			it = Item{Track: FileTrack(s, artDir), Path: s.Path, At: it.At}
-			// Downloaded by Cloudy, it says which song it is.
-			it.Tagged = s.NeteaseID > 0
+			// Downloaded by the app, it says which song it is.
+			it.Tagged = !s.Ref.IsZero()
 		} else {
 			it.Path = s.Path
 			it.Track = downloadDetails(it.Track, s)
@@ -87,12 +87,12 @@ func ScanFolder(dir string, indexed []Item, artDir string) ([]Item, error) {
 }
 
 // downloadDetails fills what an index entry left empty from the file's tags.
-func downloadDetails(tr netease.Track, s local.Song) netease.Track {
+func downloadDetails(tr music.Track, s local.Song) music.Track {
 	if s.Track > 0 {
-		tr.No = netease.Num(s.Track)
+		tr.No = s.Track
 	}
 	if s.Disc > 0 {
-		tr.Cd = netease.Num(s.Disc)
+		tr.Disc = s.Disc
 	}
 	if tr.Name == "" {
 		tr.Name = s.Title
@@ -102,7 +102,7 @@ func downloadDetails(tr netease.Track, s local.Song) netease.Track {
 		if artist == "" {
 			artist = "未知歌手"
 		}
-		tr.Artists = []netease.Artist{{Name: artist}}
+		tr.Artists = []music.Artist{{Name: artist}}
 	}
 	if tr.Album.Name == "" {
 		tr.Album.Name = s.Album

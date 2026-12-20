@@ -11,7 +11,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Measure real Windows renderer memory at the same window size and DPI.
@@ -81,12 +81,12 @@ func TestNativeHomeIslandMemory(t *testing.T) {
 		cover := coverTestImage()
 		art := &artwork{bmp: ui.NewBitmap(cover), backdrop: ui.NewBitmap(blurImage(cover)), tint: ui.RGB(60, 120, 220)}
 		for _, size := range []int{48, 96, 128, 200, 256, 400, 600} {
-			key := netease.Sized(url, size)
+			key := sizedImage(url, size)
 			a.art.add(key, art)
 			a.art.add(key+"#backdrop", art)
 		}
-		a.pl.Cue([]netease.Track{{ID: 1, Name: "Native QA", Album: netease.Album{PicURL: url}, Artists: []netease.Artist{{Name: "Rhine"}}}})
-		a.comments = commentState{track: 1, loaded: true}
+		a.pl.Cue([]music.Track{fixtureTrack(1, music.Track{Name: "Native QA", Album: music.Album{ImageURL: url}, Artists: []music.Artist{{Name: "Rhine"}}})})
+		a.comments = commentState{track: neteaseKey(1), loaded: true}
 		a.win.Invalidate()
 	})
 	stage("playlist, island off")

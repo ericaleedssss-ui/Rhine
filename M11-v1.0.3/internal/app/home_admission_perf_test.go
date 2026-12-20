@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"rsc.io/qr"
 )
 
@@ -15,7 +15,7 @@ func BenchmarkHomeAdmissionSwap(b *testing.B) {
 	a := newTestApp()
 	accentHome(a)
 	a.motion = motionFull
-	a.profile = &netease.Profile{UserID: 42}
+	a.profile = &netease.Profile{ID: 42}
 	code, err := qr.Encode("https://music.163.com/login?code=rhine-benchmark-not-a-session", qr.M)
 	if err != nil {
 		b.Fatal(err)

@@ -1,13 +1,14 @@
 package app
 
 import (
+	"context"
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/accountscope"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 var playlistFilters = [...]struct {
@@ -24,13 +25,23 @@ var playlistFilters = [...]struct {
 	{"运动", "运动", false},
 }
 
+// These ask the account's source for playlists of a category and its
+// best; tests replace them.
 var (
-	categoryPlaylists = netease.CategoryPlaylists
-	qualityPlaylists  = netease.HighQualityPlaylists
+	categoryPlaylists = func(category string, limit int) ([]music.Playlist, error) {
+		return discoverPlaylists(func(ctx context.Context, d music.Discover) ([]music.Playlist, error) {
+			return d.Category(ctx, category, limit)
+		})
+	}
+	qualityPlaylists = func(limit int) ([]music.Playlist, error) {
+		return discoverPlaylists(func(ctx context.Context, d music.Discover) ([]music.Playlist, error) {
+			return d.HighQuality(ctx, limit)
+		})
+	}
 )
 
 type playlistBrowseData struct {
-	lists   []netease.Playlist
+	lists   []music.Playlist
 	loading bool
 	err     string
 }
@@ -106,15 +117,21 @@ func (a *app) loadPlaylistFilter(filter int) {
 	}
 	data := &playlistBrowseData{loading: true}
 	a.filteredPlaylists[filter] = data
+	pick := playlistFilters[filter]
 	gen := a.accountScope.Current()
-	fetch := playlistPageRequest(filter, 0, 0)
 	go func() {
-		page, err := fetch()
-		a.post(func() { a.playlistFilterAnswered(gen, filter, data, page.Playlists, err) })
+		var lists []music.Playlist
+		var err error
+		if pick.quality {
+			lists, err = qualityPlaylists(30)
+		} else {
+			lists, err = categoryPlaylists(pick.category, 30)
+		}
+		a.post(func() { a.playlistFilterAnswered(gen, filter, data, lists, err) })
 	}()
 }
 
-func (a *app) playlistFilterAnswered(gen accountscope.Token, filter int, data *playlistBrowseData, lists []netease.Playlist, err error) {
+func (a *app) playlistFilterAnswered(gen accountscope.Token, filter int, data *playlistBrowseData, lists []music.Playlist, err error) {
 	if gen != a.accountScope.Current() || a.filteredPlaylists[filter] != data {
 		return
 	}
@@ -161,7 +178,7 @@ func (a *app) recommendedPlaylistsGrid(c *ui.Context, cols int, scale float32) {
 	a.playlistBrowseGrid(c.Key(filter), lists, cols, scale)
 }
 
-func (a *app) playlistBrowseGrid(c *ui.Context, lists []netease.Playlist, cols int, scale float32) {
+func (a *app) playlistBrowseGrid(c *ui.Context, lists []music.Playlist, cols int, scale float32) {
 	ui.Grid(c).Columns(cols).GapX(20 * scale).GapY(28 * scale).Children(func() {
 		for i := range lists {
 			a.playlistCard(c.Key(lists[i].ID), &lists[i])
@@ -194,18 +211,18 @@ type playlistSquarePage struct {
 
 const playlistPageSize = 30
 
-func playlistPageRequest(filter, offset int, lastTime int64) func() (netease.PlaylistPage, error) {
+func playlistPageRequest(filter int) func() ([]music.Playlist, error) {
 	pick := playlistFilters[filter]
 	if pick.quality {
 		fetch := qualityPlaylists
-		return func() (netease.PlaylistPage, error) { return fetch(playlistPageSize, lastTime) }
+		return func() ([]music.Playlist, error) { return fetch(playlistPageSize) }
 	}
 	category := pick.category
 	if category == "" {
 		category = "全部"
 	}
 	fetch := categoryPlaylists
-	return func() (netease.PlaylistPage, error) { return fetch(category, playlistPageSize, offset) }
+	return func() ([]music.Playlist, error) { return fetch(category, playlistPageSize) }
 }
 
 func (a *app) loadPlaylistSquare(filter int) {
@@ -219,14 +236,14 @@ func (a *app) loadPlaylistSquare(filter int) {
 	}
 	data.loading, data.err = true, ""
 	gen := a.accountScope.Current()
-	fetch := playlistPageRequest(filter, data.offset, data.lastTime)
+	fetch := playlistPageRequest(filter)
 	go func() {
-		page, err := fetch()
-		a.post(func() { a.playlistSquareAnswered(gen, filter, data, page, err) })
+		lists, err := fetch()
+		a.post(func() { a.playlistSquareAnswered(gen, filter, data, lists, err) })
 	}()
 }
 
-func (a *app) playlistSquareAnswered(gen accountscope.Token, filter int, data *playlistSquarePage, page netease.PlaylistPage, err error) {
+func (a *app) playlistSquareAnswered(gen accountscope.Token, filter int, data *playlistSquarePage, lists []music.Playlist, err error) {
 	if gen != a.accountScope.Current() || a.playlistSquare.pages[filter] != data {
 		return
 	}
@@ -235,24 +252,18 @@ func (a *app) playlistSquareAnswered(gen accountscope.Token, filter int, data *p
 		data.err = "歌单加载失败，请重试"
 		return
 	}
-	data.offset += len(page.Playlists)
-	seen := make(map[int64]bool, len(data.lists))
+	data.offset += len(lists)
+	seen := make(map[string]bool, len(data.lists))
 	for _, list := range data.lists {
 		seen[list.ID] = true
 	}
-	before := len(data.lists)
-	for _, list := range page.Playlists {
+	for _, list := range lists {
 		if !seen[list.ID] {
 			seen[list.ID] = true
 			data.lists = append(data.lists, list)
 		}
 	}
-	data.more = page.More && len(data.lists) > before
-	if data.more && playlistFilters[filter].quality {
-		next := page.Playlists[len(page.Playlists)-1].UpdateTime
-		data.more = next > 0 && (data.lastTime == 0 || next < data.lastTime)
-		data.lastTime = next
-	}
+	data.more = false
 }
 
 func (a *app) playlistsPage(c *ui.Context) {

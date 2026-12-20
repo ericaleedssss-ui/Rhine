@@ -29,10 +29,10 @@ func (a *app) downloadsPage(c *ui.Context) {
 func (a *app) downloadArtURL() string {
 	if len(a.downloads) > 0 {
 		it := &a.downloads[0]
-		return a.localCover(it.Path, it.Track.Album.PicURL)
+		return a.localCover(it.Path, it.Track.Album.ImageURL)
 	}
 	if a.downloadJob != nil {
-		return a.downloadJob.track.Album.PicURL
+		return a.downloadJob.track.Album.ImageURL
 	}
 	return ""
 }
@@ -42,7 +42,7 @@ func (a *app) downloadCovers() []string {
 	urls := make([]string, 0, 3)
 	seen := map[string]bool{}
 	for _, it := range a.downloads {
-		url := a.localCover(it.Path, it.Track.Album.PicURL)
+		url := a.localCover(it.Path, it.Track.Album.ImageURL)
 		if url != "" && !seen[url] {
 			seen[url] = true
 			urls = append(urls, url)

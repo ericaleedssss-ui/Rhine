@@ -88,8 +88,8 @@ func newAnalyzer(rate int) *analyzer {
 	for i := 1; i < len(an.edges); i++ {
 		an.edges[i] = max(an.edges[i], an.edges[i-1]+1)
 	}
-	an.kPre, an.kRLB = loudCoefficients(rate)
-	an.rate = rate
+	km := newLoudMeter(rate, 2)
+	an.kPre, an.kRLB, an.rate = km.preB, km.rlbB, rate
 	an.key = newPitchMeter(rate)
 	return an
 }

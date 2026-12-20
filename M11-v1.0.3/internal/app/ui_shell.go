@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"runtime"
 	"time"
@@ -8,7 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/accountscope"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The header and player have separate width responses in RhineTheme.qml.
@@ -235,8 +236,8 @@ func (a *app) shellAccount(c *ui.Context, size float32) ui.Element {
 	button := ui.ButtonBase(c.Key("rhine-account")).Size(size, size).Radius(size / 2).
 		Center().Background(a.pal.hover).Label("我的账号").Expanded(a.accountOpen)
 	button.Children(func() {
-		if a.profile != nil && a.profile.AvatarURL != "" {
-			a.avatar(c, a.profile.AvatarURL, size, a.pal.press)
+		if a.profile != nil && a.profile.ImageURL != "" {
+			a.avatar(c, a.profile.ImageURL, size, a.pal.press)
 		} else {
 			ui.Icon(c, iconUser).Size(18, 18).TextColor(a.pal.text)
 		}
@@ -265,8 +266,8 @@ func (a *app) shellAccount(c *ui.Context, size float32) ui.Element {
 		a.accountOpen = true
 		state.revealAt = time.Time{}
 	}
-	if a.accountOpen && a.profile != nil && a.users[a.profile.UserID] == nil {
-		a.loadUser(a.profile.UserID)
+	if a.accountOpen && a.profile != nil && a.users[accountRef(a.profile.ID)] == nil {
+		a.loadUser(accountRef(a.profile.ID))
 	}
 	if a.accountOpen && a.profile != nil {
 		a.loadAccountPanelDetails()
@@ -279,6 +280,16 @@ func (a *app) shellAccount(c *ui.Context, size float32) ui.Element {
 	return button
 }
 
+type accountLevel struct {
+	Level *int
+	Full  bool
+}
+
+type accountMembership struct {
+	Label   string
+	Expires time.Time
+}
+
 type shellAccountState struct {
 	captionOpen, captionHeld      bool
 	captionHideAt                 time.Time
@@ -286,8 +297,8 @@ type shellAccountState struct {
 	overAvatar, pinned, switching bool
 	detailsGen                    accountscope.Token
 	detailsRequested              bool
-	level                         netease.AccountLevel
-	member                        netease.AccountMembership
+	level                         accountLevel
+	member                        accountMembership
 }
 
 func (a *app) shellWindowControls(c *ui.Context, hotZone, avatar ui.Element, u float32) {
@@ -374,7 +385,7 @@ func (a *app) loadAccountPanelDetails() {
 	state := &a.accountPanel
 	if state.detailsGen != a.accountScope.Current() {
 		state.detailsGen, state.detailsRequested = a.accountScope.Current(), false
-		state.level = netease.AccountLevel{}
+		state.level = accountLevel{}
 	}
 	if state.detailsRequested || a.win == nil {
 		return
@@ -382,11 +393,22 @@ func (a *app) loadAccountPanelDetails() {
 	state.detailsRequested = true
 	gen := a.accountScope.Current()
 	go func() {
-		level, err := netease.ReadAccountLevel()
-		if err == nil {
+		mem := accountExtensions().Membership
+		if mem == nil {
+			return
+		}
+		ctx, cancel := sourceContext()
+		defer cancel()
+		plans, err := mem.Memberships(ctx)
+		if err == nil && len(plans) > 0 {
+			p := plans[0]
+			var expires time.Time
+			if p.Expires > 0 {
+				expires = time.UnixMilli(p.Expires)
+			}
 			a.post(func() {
 				if a.accountScope.Current() == gen {
-					a.accountPanel.level = level
+					a.accountPanel.member = accountMembership{Label: p.Name, Expires: expires}
 				}
 			})
 		}
@@ -479,11 +501,11 @@ func (a *app) shellAccountIdentity(c *ui.Context, u float32) {
 	if a.pal.dark {
 		ink, muted, surface = ui.Hex("#eceee4"), ui.Hex("#c5ccbd"), ui.Hex("#464e3c")
 	}
-	var person *netease.User
+	var person *music.User
 	avatar, name := "", "欢迎来到 Rhine"
 	if a.profile != nil {
-		avatar, name = a.profile.AvatarURL, a.profile.Nickname
-		if d := a.users[a.profile.UserID]; d != nil {
+		avatar, name = a.profile.ImageURL, a.profile.Name
+		if d := a.users[accountRef(a.profile.ID)]; d != nil {
 			person = d.user
 		}
 	}
@@ -491,13 +513,6 @@ func (a *app) shellAccountIdentity(c *ui.Context, u float32) {
 	if person != nil {
 		if person.Signature != "" {
 			signature = person.Signature
-		}
-		if person.Level != nil {
-			levelHeader = fmt.Sprintf("LV %d", *person.Level)
-			levelLabel = fmt.Sprintf("Lv.%d", *person.Level)
-			if *person.Level >= 10 {
-				levelLabel = "MAX / 满级"
-			}
 		}
 	}
 	level := a.accountPanel.level
@@ -515,7 +530,7 @@ func (a *app) shellAccountIdentity(c *ui.Context, u float32) {
 	ui.Box(c).Height(110 * u).Radius(14 * u).Clip().Background(surface).Center().Children(func() {
 		if avatar != "" {
 			bg := ui.Box(c.Key("identity-backdrop")).Absolute().Top(-18 * u).Right(-18 * u).Bottom(-18 * u).Left(-18 * u).Opacity(.78).Blur(16 * u)
-			bmp := bitmap(a.art.get(netease.Sized(avatar, 192), false))
+			bmp := bitmap(a.art.get(music.SizedImage(avatar, 192), false))
 			in := artIn(bg, bmp)
 			bg.Children(func() {
 				artImage(c, bmp, 14*u, in)
@@ -553,8 +568,8 @@ func (a *app) shellAccountIdentity(c *ui.Context, u float32) {
 		ui.Text(c, levelLabel).FontSize(11 * u).TextColor(muted)
 	})
 	progress := ui.Box(c).Height(4 * u).Radius(2 * u).Background(surface)
-	fraction := float32(min(1, max(0, level.Progress)))
-	if level.Full || person != nil && person.Level != nil && *person.Level >= 10 {
+	fraction := float32(0)
+	if level.Full || level.Level != nil && *level.Level >= 10 {
 		fraction = 1
 	}
 	progress.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -568,14 +583,10 @@ func (a *app) shellAccountIdentity(c *ui.Context, u float32) {
 			value := "—"
 			if person != nil {
 				switch i {
-				case 0:
-					if person.EventCount != nil {
-						value = fmt.Sprint(*person.EventCount)
-					}
 				case 1:
 					value = fmt.Sprint(person.Follows)
 				case 2:
-					value = fmt.Sprint(person.Followeds)
+					value = fmt.Sprint(person.Followers)
 				}
 			}
 			item := ui.ButtonBase(c.Key(label)).Grow(1).Basis(0).Radius(12 * u).Center().Label(label).
@@ -600,20 +611,12 @@ func (a *app) shellAccountIdentity(c *ui.Context, u float32) {
 	ui.Box(c).Height(u).Background(muted.Alpha(.18))
 }
 
-func (a *app) openAccountProfile(tab int) {
+func (a *app) openAccountProfile(_ int) {
 	if a.profile == nil {
 		a.openLogin()
 		return
 	}
-	id := a.profile.UserID
-	a.open(route{page: pageUser, id: id})
-	d := a.users[id]
-	if d != nil {
-		d.tab = tab
-		if tab > 0 && !d.connections[tab-1].loaded {
-			a.loadConnections(d, id, tab)
-		}
-	}
+	a.open(route{page: pageUser, ref: accountRef(a.profile.ID)})
 }
 
 func (a *app) shellAccountActions(c *ui.Context, u float32) {
@@ -646,8 +649,8 @@ func (a *app) shellAccountActions(c *ui.Context, u float32) {
 		{"听歌周报", iconHistory, true, auth(func() { a.open(route{page: pageWeek}) })},
 		{"音乐来源", iconFolder, true, func() { a.openSettingsAt(settingsAccount) }},
 		{"我喜欢的音乐", iconHeart, true, auth(func() {
-			if id := a.likedPlaylist(); id != 0 {
-				a.open(route{page: pagePlaylist, id: id})
+			if ref := a.likedPlaylist(); !ref.IsZero() {
+				a.open(route{page: pagePlaylist, ref: ref})
 			} else {
 				a.openMine(mineMade)
 			}
@@ -716,7 +719,9 @@ func (a *app) shellAccountSwitch(c *ui.Context) {
 				a.signedIn(nil)
 				gen := a.accountScope.Current()
 				go func() {
-					netease.Logout()
+					_ = sourceCall(accountRef(""), func(ctx context.Context, src music.Source) error {
+						return src.SignOut(ctx)
+					})
 					a.post(func() {
 						if a.accountScope.Current() == gen {
 							a.openLogin()

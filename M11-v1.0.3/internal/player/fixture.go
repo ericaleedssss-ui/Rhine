@@ -6,14 +6,14 @@ import (
 	"github.com/egoist/mygo/audio"
 
 	"netease-music-mygo/internal/lyrics"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // These set a player up as it would be after loading, without loading
 // anything, for the tests of the views that show it.
 
 // Cue makes tracks the queue, in order, with the first current.
-func (p *Player) Cue(tracks []netease.Track) {
+func (p *Player) Cue(tracks []music.Track) {
 	p.queue = tracks
 	p.order = make([]int, len(tracks))
 	for i := range p.order {
@@ -25,10 +25,7 @@ func (p *Player) Cue(tracks []netease.Track) {
 
 // SetLyrics gives the current track lines, as loaded.
 func (p *Player) SetLyrics(lines []lyrics.Line) {
-	p.wordLyrics.cancelLookup()
-	p.wordLyrics.base = lines
 	p.lyrics, p.lyricsLoaded = lines, true
-	p.findWordLyrics()
 }
 
 // Hold makes the player play at pos with nothing to play: its position
@@ -45,4 +42,4 @@ func (p *Player) Attach(out *audio.Player) {
 }
 
 // SetStream makes st what the current track streams.
-func (p *Player) SetStream(st *netease.Stream) { p.info = st }
+func (p *Player) SetStream(st *Stream) { p.info = st }

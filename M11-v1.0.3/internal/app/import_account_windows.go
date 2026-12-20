@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 func importLegacyAccount(path string) error {
@@ -42,5 +42,16 @@ func importLegacyAccount(path string) error {
 			return err
 		}
 	}
-	return netease.ImportLegacySession(login, csrf)
+	mem := accountExtensions().Membership
+	if mem == nil {
+		return music.ErrUnsupported
+	}
+	cookie := "MUSIC_U=" + login
+	if csrf != "" {
+		cookie += "; __csrf=" + csrf
+	}
+	ctx, cancel := sourceContext()
+	defer cancel()
+	_, err = mem.ImportCookie(ctx, cookie)
+	return err
 }

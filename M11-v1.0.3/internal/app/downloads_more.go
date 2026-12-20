@@ -9,7 +9,7 @@ import (
 
 	"netease-music-mygo/internal/download"
 	"netease-music-mygo/internal/local"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // downloadLevels are the levels the listener may download at, in the
@@ -45,35 +45,45 @@ func (a *app) downloadLevel() string {
 // off the main thread; what it cannot fetch it leaves out. Tests replace it.
 var tagDownload = func(item download.Item) bool {
 	tr := item.Track
-	tags := download.Tags{Title: tr.Name, Artist: tr.ArtistNames(), Album: tr.Album.Name, ID: tr.ID, Track: int(tr.No), Disc: int(tr.Cd)}
-	if pic := tr.Album.PicURL; pic != "" && strings.HasPrefix(pic, "http") {
-		if b, err := netease.Fetch(netease.Sized(pic, 800)); err == nil {
+	tags := download.Tags{Title: tr.Name, Artist: tr.ArtistNames(), Album: tr.Album.Name, Track: tr.No, Disc: tr.Disc}
+	if tr.Source != music.Local {
+		tags.Ref = tr.Ref()
+	}
+	if tr.Source == music.NetEase {
+		// And NETEASE_ID, which Cloudy before sources reads.
+		tags.Also = map[string]string{"NETEASE_ID": tags.Ref.ID}
+	}
+	if pic := tr.Album.ImageURL; pic != "" && strings.HasPrefix(pic, "http") {
+		if b, err := fetchPicture(sizedImage(pic, 800)); err == nil {
 			tags.Cover = b
 		}
 	}
-	if tr.ID > 0 {
-		if lrc, _, _, err := netease.Lyrics(tr.ID); err == nil && lrc != "" {
-			tags.Lyrics = lrc
-			os.WriteFile(download.LyricsPath(item.Path), []byte(lrc), 0o644)
+	if tr.Source != music.Local {
+		if l, err := sourceLyrics(tr.Ref()); err == nil && l.LRC != "" {
+			tags.Lyrics = l.LRC
+			os.WriteFile(download.LyricsPath(item.Path), []byte(l.LRC), 0o644)
 		}
 	}
 	return download.WriteTags(item.Path, tags) == nil
 }
 
-// searchSongs finds songs on NetEase; tests replace it.
-var searchSongs = netease.Search
+// searchSongs finds songs at the account's source; tests replace it.
+var searchSongs = func(query string, limit int) ([]music.Track, error) {
+	res, err := sourceSearch(route{ref: accountRef(""), query: query, kind: music.SearchTracks}, limit, 0)
+	return res.Tracks, err
+}
 
 // matchDownload finds the NetEase song a file put in the folder, or
 // downloaded before its tags were written, is: one of the same title, an
 // artist in common, and as long, within a few seconds.
-func matchDownload(tr netease.Track) (netease.Track, bool) {
+func matchDownload(tr music.Track) (music.Track, bool) {
 	artist := strings.TrimSpace(tr.ArtistNames())
 	if tr.Name == "" || artist == "" || artist == "未知歌手" {
-		return netease.Track{}, false
+		return music.Track{}, false
 	}
 	found, err := searchSongs(artist+" "+tr.Name, 10)
 	if err != nil {
-		return netease.Track{}, false
+		return music.Track{}, false
 	}
 	norm := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
 	for _, f := range found {
@@ -89,7 +99,7 @@ func matchDownload(tr netease.Track) (netease.Track, bool) {
 			}
 		}
 	}
-	return netease.Track{}, false
+	return music.Track{}, false
 }
 
 // fixDownloads repairs old downloads and identifies imported songs in the
@@ -101,7 +111,7 @@ func (a *app) fixDownloads() {
 	a.downloadsFixed = true
 	var todo []download.Item
 	for _, it := range a.downloads {
-		if !it.ReadOnly && !it.Tagged && (it.Track.ID <= 0 || it.Level != "") {
+		if !it.ReadOnly && !it.Tagged && (it.Track.Source == music.Local || it.Level != "") {
 			todo = append(todo, it)
 		}
 	}
@@ -118,7 +128,7 @@ func (a *app) fixDownloads() {
 				for i := range a.downloads {
 					current := &a.downloads[i]
 					if local.PathKey(current.Path) == local.PathKey(it.Path) &&
-						current.Track.ID == it.Track.ID && current.Level == it.Level && current.At.Equal(it.At) {
+						current.Track.Ref() == it.Track.Ref() && current.Level == it.Level && current.At.Equal(it.At) {
 						current.Track, current.Tagged = fixed.Track, fixed.Tagged
 						a.saveDownloads()
 						break
@@ -133,7 +143,7 @@ func repairDownload(it download.Item) (download.Item, bool) {
 	if it.ReadOnly || it.Tagged {
 		return it, false
 	}
-	if it.Track.ID > 0 {
+	if it.Track.Source != music.Local && it.Track.ID != "" {
 		// Only the download index's quality marks a file as written by the app.
 		if it.Level != "" {
 			it.Tagged = tagDownload(it)
@@ -141,18 +151,18 @@ func repairDownload(it download.Item) (download.Item, bool) {
 		return it, it.Tagged
 	}
 	remote, ok := matchDownload(it.Track)
-	if !ok || remote.ID <= 0 {
+	if !ok || remote.ID == "" {
 		return it, false
 	}
-	it.Track.ID = remote.ID
-	if it.Track.Album.ID == 0 {
+	it.Track.Source, it.Track.ID = remote.Source, remote.ID
+	if it.Track.Album.ID == "" {
 		it.Track.Album.ID = remote.Album.ID
 	}
 	if it.Track.Album.Name == "" {
 		it.Track.Album.Name = remote.Album.Name
 	}
-	if it.Track.Album.PicURL == "" {
-		it.Track.Album.PicURL = remote.Album.PicURL
+	if it.Track.Album.ImageURL == "" {
+		it.Track.Album.ImageURL = remote.Album.ImageURL
 	}
 	if it.Track.Duration <= 0 {
 		it.Track.Duration = remote.Duration
@@ -163,14 +173,14 @@ func repairDownload(it download.Item) (download.Item, bool) {
 // failedDownload is a song whose download failed, and why, kept for the
 // listener to try again from the queue's window.
 type failedDownload struct {
-	Track  netease.Track `json:"track"`
-	Reason string        `json:"reason"`
+	Track  music.Track `json:"track"`
+	Reason string      `json:"reason"`
 }
 
 // queuedDownloads is the download queue as it is kept across launches: the
 // song downloading first, then those waiting, and those that failed.
 type queuedDownloads struct {
-	Queue  []netease.Track  `json:"queue"`
+	Queue  []music.Track    `json:"queue"`
 	Failed []failedDownload `json:"failed,omitempty"`
 }
 
@@ -229,7 +239,7 @@ func (a *app) restoreDownloadQueue() {
 	}
 	a.downloadFailed = q.Failed
 	for _, tr := range q.Queue {
-		if !a.downloadPending(tr.ID) {
+		if !a.downloadPending(tr.Ref()) {
 			a.downloadQueue = append(a.downloadQueue, tr)
 		}
 	}
@@ -241,9 +251,9 @@ func (a *app) restoreDownloadQueue() {
 }
 
 // failDownload keeps a song that failed to download, for trying again.
-func (a *app) failDownload(tr netease.Track, reason string) {
+func (a *app) failDownload(tr music.Track, reason string) {
 	for i, f := range a.downloadFailed {
-		if f.Track.ID == tr.ID {
+		if f.Track.Ref() == tr.Ref() {
 			a.downloadFailed[i].Reason = reason
 			return
 		}
@@ -251,21 +261,21 @@ func (a *app) failDownload(tr netease.Track, reason string) {
 	a.downloadFailed = append(a.downloadFailed, failedDownload{Track: tr, Reason: reason})
 }
 
-// retryDownloads queues again the failed songs of ids, or all of them for
+// retryDownloads queues again the failed songs of refs, or all of them for
 // none.
-func (a *app) retryDownloads(ids ...int64) {
-	want := map[int64]bool{}
-	for _, id := range ids {
-		want[id] = true
+func (a *app) retryDownloads(refs ...music.Ref) {
+	want := map[music.Ref]bool{}
+	for _, ref := range refs {
+		want[ref] = true
 	}
 	keep := a.downloadFailed[:0]
 	n := 0
 	for _, f := range a.downloadFailed {
-		if len(ids) > 0 && !want[f.Track.ID] {
+		if len(refs) > 0 && !want[f.Track.Ref()] {
 			keep = append(keep, f)
 			continue
 		}
-		if !a.downloadPending(f.Track.ID) {
+		if !a.downloadPending(f.Track.Ref()) {
 			a.downloadQueue = append(a.downloadQueue, f.Track)
 			n++
 		}
@@ -279,15 +289,15 @@ func (a *app) retryDownloads(ids ...int64) {
 	a.redraw()
 }
 
-// dropFailedDownloads forgets the failed songs of ids, or all for none.
-func (a *app) dropFailedDownloads(ids ...int64) {
-	want := map[int64]bool{}
-	for _, id := range ids {
-		want[id] = true
+// dropFailedDownloads forgets the failed songs of refs, or all for none.
+func (a *app) dropFailedDownloads(refs ...music.Ref) {
+	want := map[music.Ref]bool{}
+	for _, ref := range refs {
+		want[ref] = true
 	}
 	keep := a.downloadFailed[:0]
 	for _, f := range a.downloadFailed {
-		if len(ids) > 0 && !want[f.Track.ID] {
+		if len(refs) > 0 && !want[f.Track.Ref()] {
 			keep = append(keep, f)
 		}
 	}
@@ -295,7 +305,6 @@ func (a *app) dropFailedDownloads(ids ...int64) {
 	a.saveDownloadQueue()
 	a.redraw()
 }
-
 // removeDownload deletes a downloaded song, and once it is gone what was
 // written beside it: its lyrics. A song in use by another program stays, and
 // its lyrics with it.

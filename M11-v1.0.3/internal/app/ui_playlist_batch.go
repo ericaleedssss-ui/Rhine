@@ -1,14 +1,14 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/download"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // batchLikePause spaces the likes of a playlist so that NetEase does not
@@ -18,13 +18,13 @@ var batchLikePause = 100 * time.Millisecond
 // playlistDetailsMenu is what a playlist's three dots opens: what to do with
 // its songs, then, for the listener's own, how it looks, the ways to share
 // it, and last what deletes it.
-func (a *app) playlistDetailsMenu(pl *netease.Playlist) [][]menuAction {
-	mine := a.editable(pl.ID)
+func (a *app) playlistDetailsMenu(ref music.Ref, pl *music.Playlist) [][]menuAction {
+	mine := a.editable(ref)
 	var songs []menuAction
-	if (mine != nil || a.profile != nil && a.isLikedPlaylist(pl.ID) && a.orderedHere(pl.ID)) && len(pl.Tracks) > 1 {
-		songs = append(songs, menuAction{label: "调整顺序", icon: iconHeaderGrip, do: func() { a.startOrder(pl) }})
+	if (mine != nil || a.profile != nil && a.isLikedPlaylist(ref) && a.orderedHere(ref)) && len(pl.Tracks) > 1 && sourceExtensions(ref).Library != nil {
+		songs = append(songs, menuAction{label: "调整顺序", icon: iconReorder, do: func() { a.startOrder(ref) }})
 	}
-	songs = append(songs, menuAction{label: "批量操作", icon: iconCheck, do: func() { a.startBatch(pl) }})
+	songs = append(songs, menuAction{label: "批量操作", icon: iconCheck, do: func() { a.startBatch(ref) }})
 	if mine != nil {
 		return append([][]menuAction{songs}, a.playlistMenu(mine)...)
 	}
@@ -32,29 +32,20 @@ func (a *app) playlistDetailsMenu(pl *netease.Playlist) [][]menuAction {
 }
 
 // shareAction is the ways to share pl.
-func (a *app) shareAction(pl *netease.Playlist) menuAction {
-	share := [][]menuAction{{
-		{label: "复制歌单链接", icon: iconLink, do: func() { a.copyCollectionLink(pl.URL()) }},
-		{label: "复制歌单名和链接", icon: iconCopy, do: func() { copyText(pl.Name + "\n" + pl.URL()) }},
-		{label: "在浏览器中打开", icon: iconLink, do: func() {
-			if err := mygo.Shell.OpenExternal(pl.URL()); err != nil {
-				a.toast = "无法打开浏览器"
-			}
-		}},
-	}}
-	return menuAction{label: "分享", icon: iconLink, sub: share}
+func (a *app) shareAction(pl *music.Playlist) menuAction {
+	return menuAction{label: "分享", icon: iconLink, sub: [][]menuAction{a.linkActions("歌单", pl.Name, pl.URL)}}
 }
 
 // playlistDetailsHead is the playlist the details menu acts on.
-func (a *app) playlistDetailsHead(pl *netease.Playlist) func(c *ui.Context, ink paneInk) {
+func (a *app) playlistDetailsHead(ref music.Ref, pl *music.Playlist) func(c *ui.Context, ink paneInk) {
 	return func(c *ui.Context, ink paneInk) {
 		ui.Row(c).Height(58).Padding(0, 8, 0, 8).Gap(11).AlignItems(ui.Center).Children(func() {
 			a.cover(c, a.playlistCover(pl), 96, 40, 8).Shrink(0)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Text(c, pl.Name).FontSize(13.5).FontWeight(600).SingleLine()
 				meta := "歌单"
-				if pl.Creator.Nickname != "" {
-					meta += " · " + pl.Creator.Nickname
+				if pl.Owner != "" {
+					meta += " · " + pl.Owner
 				}
 				if n := max(pl.TrackCount, len(pl.Tracks)); n > 0 {
 					meta += fmt.Sprintf(" · %d 首", n)
@@ -67,18 +58,26 @@ func (a *app) playlistDetailsHead(pl *netease.Playlist) func(c *ui.Context, ink 
 
 // downloadAll queues every song of tracks the listener may play and does
 // not have yet, in their order.
-func (a *app) downloadAll(tracks []netease.Track) {
+func (a *app) downloadAll(tracks []music.Track) {
 	a.loadDownloads(false)
-	queued, skipped := 0, 0
+	queued, skipped, have := 0, 0, 0
 	for _, tr := range tracks {
-		if tr.LocalPath != "" || tr.ProgramID != 0 || !tr.Playable() || a.downloaded(tr.ID) || a.downloadPending(tr.ID) {
+		if tr.LocalPath != "" || a.downloaded(tr.Ref()) {
+			skipped++
+			have++
+			continue
+		}
+		if tr.IsEpisode() || tr.Unavailable || a.downloadPending(tr.Ref()) {
 			skipped++
 			continue
 		}
 		a.downloadQueue = append(a.downloadQueue, tr)
+		a.dropFailedDownloads(tr.Ref())
 		queued++
 	}
 	switch {
+	case queued == 0 && have > 0 && have == len(tracks):
+		a.toast = "这些歌都已经下载过了"
 	case queued == 0:
 		a.toast = "没有可下载的歌曲"
 	case skipped > 0:
@@ -93,12 +92,12 @@ func (a *app) downloadAll(tracks []netease.Track) {
 
 // downloadPending reports whether the song is being saved or waits in the
 // download queue.
-func (a *app) downloadPending(id int64) bool {
-	if a.downloadJob != nil && a.downloadJob.track.ID == id {
+func (a *app) downloadPending(ref music.Ref) bool {
+	if a.downloadJob != nil && a.downloadJob.track.Ref() == ref {
 		return true
 	}
 	for _, tr := range a.downloadQueue {
-		if tr.ID == id {
+		if tr.Ref() == ref {
 			return true
 		}
 	}
@@ -107,31 +106,38 @@ func (a *app) downloadPending(id int64) bool {
 
 // likeAll likes every song of tracks not liked yet. The hearts fill at
 // once; the requests go one by one, and one NetEase refuses goes back.
-func (a *app) likeAll(tracks []netease.Track) {
+func (a *app) likeAll(tracks []music.Track) {
 	a.setLikedAll(tracks, true)
 }
 
-func (a *app) unlikeAll(tracks []netease.Track) {
+func (a *app) unlikeAll(tracks []music.Track) {
 	a.setLikedAll(tracks, false)
 }
 
 // setLikedAll likes or unlikes the songs of tracks that are not already in
 // that state. The hearts change at once; the requests go one by one, and
 // one NetEase refuses goes back.
-func (a *app) setLikedAll(tracks []netease.Track, like bool) {
+func (a *app) setLikedAll(tracks []music.Track, like bool) {
 	if a.profile == nil {
 		a.showMain()
 		a.openLogin()
 		return
 	}
-	seen := map[int64]bool{}
-	var ids []int64
-	for _, tr := range tracks {
-		if heartless(&tr) || tr.ProgramID != 0 || seen[tr.ID] || a.likePending[tr.ID] || a.liked[tr.ID] == like {
+	seen := map[music.Ref]bool{}
+	edits := map[music.Ref]*likeEdit{}
+	var ids []music.Ref
+	for i := range tracks {
+		tr := &tracks[i]
+		if heartless(tr) || tr.IsEpisode() {
 			continue
 		}
-		seen[tr.ID] = true
-		ids = append(ids, tr.ID)
+		id := tr.Ref()
+		if id.ID == "" || seen[id] || a.liked[id] == like {
+			continue
+		}
+		seen[id] = true
+		edits[id] = a.newLikeEdit(tr)
+		ids = append(ids, id)
 	}
 	if len(ids) == 0 {
 		if like {
@@ -142,23 +148,19 @@ func (a *app) setLikedAll(tracks []netease.Track, like bool) {
 		a.redraw()
 		return
 	}
-	if a.likePending == nil {
-		a.likePending = map[int64]bool{}
-	}
 	for _, id := range ids {
-		a.likePending[id] = true
-		a.setLiked(id, like)
+		a.applyLike(edits[id], like)
 	}
+	a.likeBatches++
 	doing, done := "正在喜欢 %d 首…", "已喜欢 %d 首"
 	if !like {
 		doing, done = "正在取消喜欢 %d 首…", "已取消喜欢 %d 首"
 	}
 	a.toast = fmt.Sprintf(doing, len(ids))
 	gen, ends := a.accountScope.Watch()
-	likeOne := bindAccountWrites().Like
 	go func() {
 		failed := 0
-		var refusal string
+		var reason string
 		for i, id := range ids {
 			// Another account's hearts are not to change.
 			select {
@@ -166,23 +168,24 @@ func (a *app) setLikedAll(tracks []netease.Track, like bool) {
 				return
 			default:
 			}
-			err := likeOne(id, like)
+			err := likeSong(id, like)
 			if err != nil {
 				failed++
-				if refusal == "" {
-					refusal = netease.Reason(err)
-				}
-			}
-			a.post(func() {
-				if gen == a.accountScope.Current() {
-					delete(a.likePending, id)
-					if err != nil {
-						a.setLiked(id, !like)
-					} else {
+				reason = cmp.Or(refusal(err), reason)
+				a.post(func() {
+					if gen == a.accountScope.Current() {
+						if a.likeEdits[id] == nil && a.liked[id] == like {
+							a.applyLike(edits[id], !like)
+						}
+					}
+				})
+			} else {
+				a.post(func() {
+					if gen == a.accountScope.Current() {
 						a.heartMade(id, like, time.Now())
 					}
-				}
-			})
+				})
+			}
 			if i+1 < len(ids) && batchLikePause > 0 {
 				select {
 				case <-ends:
@@ -195,12 +198,13 @@ func (a *app) setLikedAll(tracks []netease.Track, like bool) {
 			if gen != a.accountScope.Current() {
 				return
 			}
+			a.likeBatches = max(0, a.likeBatches-1)
 			if failed == 0 {
 				a.toast = fmt.Sprintf(done, len(ids))
 			} else {
 				a.toast = fmt.Sprintf("操作完成，%d 首失败", failed)
-				if refusal != "" {
-					a.toast += "：" + refusal
+				if reason != "" {
+					a.toast += "：" + reason
 				}
 			}
 		})
@@ -210,11 +214,11 @@ func (a *app) setLikedAll(tracks []netease.Track, like bool) {
 
 // addAllToQueue puts every playable song of tracks at the end of the play
 // queue, skipping the songs already there.
-func (a *app) addAllToQueue(tracks []netease.Track) {
-	var add []netease.Track
+func (a *app) addAllToQueue(tracks []music.Track) {
+	var add []music.Track
 	skipped := 0
 	for _, tr := range tracks {
-		if tr.Playable() && tr.LocalPath == "" && tr.ProgramID == 0 {
+		if !tr.Unavailable && tr.LocalPath == "" && tr.EpisodeID == "" {
 			add = append(add, tr)
 		} else {
 			skipped++
@@ -234,24 +238,26 @@ func (a *app) addAllToQueue(tracks []netease.Track) {
 
 type batchSelection struct {
 	on        bool
-	playlist  int64
+	playlist  music.Ref
 	songs     bool  // the songs a page other than a playlist lists
 	at        route // that page
 	downloads bool
 	order     bool // to change the playlist's order (ui_order_mode.go)
-	selected  map[int64]bool
-	anchor    int64
+	selected  map[music.TrackKey]bool
+	// anchor is the song last clicked without Shift: a Shift-click chooses
+	// the songs from it to the one clicked, as in Explorer.
+	anchor music.TrackKey
 }
 
 // startBatch enters selection in the playlist itself: no dialog, just the
 // songs, a check box each, and the actions that wait until songs are chosen.
-func (a *app) startBatch(pl *netease.Playlist) {
-	a.batch = batchSelection{on: true, playlist: pl.ID, selected: map[int64]bool{}}
+func (a *app) startBatch(ref music.Ref) {
+	a.batch = batchSelection{on: true, playlist: ref, selected: map[music.TrackKey]bool{}}
 	a.redraw()
 }
 
 func (a *app) startDownloadBatch() {
-	a.batch = batchSelection{on: true, downloads: true, selected: map[int64]bool{}}
+	a.batch = batchSelection{on: true, downloads: true, selected: map[music.TrackKey]bool{}}
 	a.redraw()
 }
 
@@ -263,10 +269,10 @@ func (a *app) cancelBatch() {
 	a.redraw()
 }
 
-func (a *app) removeDeletedCloudBatchTracks(done []int64) {
+func (a *app) removeDeletedCloudBatchTracks(done []string) {
 	if a.batch.songs && a.batch.at.page == pageCloud && len(done) > 0 {
 		for _, id := range done {
-			delete(a.batch.selected, id)
+			delete(a.batch.selected, music.TrackKey{Ref: music.Ref{Source: accountSource, ID: id}})
 		}
 		if len(a.batch.selected) == 0 {
 			a.batch = batchSelection{}
@@ -274,8 +280,8 @@ func (a *app) removeDeletedCloudBatchTracks(done []int64) {
 	}
 }
 
-func (a *app) batchActive(plID int64) bool {
-	return a.batch.on && !a.batch.downloads && a.route.page == pagePlaylist && a.route.id == plID && a.batch.playlist == plID
+func (a *app) batchActive(ref music.Ref) bool {
+	return a.batch.on && !a.batch.downloads && a.route.page == pagePlaylist && !ref.IsZero() && a.route.ref == ref && a.batch.playlist == ref
 }
 
 func (a *app) downloadBatchActive() bool {
@@ -292,14 +298,14 @@ func (a *app) rowsBatchActive() bool {
 	if a.batch.downloads {
 		return a.route.page == pageDownloads
 	}
-	return a.batchActive(a.route.id)
+	return a.batchActive(a.batch.playlist)
 }
 
 // startSongsBatch chooses among the songs the page lists, as a playlist's
 // batch does: an album's, an artist's, the daily songs, those found, those
 // played lately.
 func (a *app) startSongsBatch() {
-	a.batch = batchSelection{on: true, songs: true, at: a.route, selected: map[int64]bool{}}
+	a.batch = batchSelection{on: true, songs: true, at: a.route, selected: map[music.TrackKey]bool{}}
 	a.redraw()
 }
 
@@ -327,26 +333,18 @@ func (a *app) batchEntry(c *ui.Context) {
 	}
 }
 
-func (a *app) batchTrackID(tr *netease.Track) int64 {
-	if a.route.page == pageCloud && tr.CloudFileID > 0 {
-		return tr.CloudFileID
-	}
-	return tr.ID
-}
-
 // chosenOf returns those of tracks chosen.
-func (a *app) chosenOf(tracks []netease.Track) []netease.Track {
-	var out []netease.Track
-	for i := range tracks {
-		tr := &tracks[i]
-		if a.batch.selected[a.batchTrackID(tr)] {
-			out = append(out, *tr)
+func (a *app) chosenOf(tracks []music.Track) []music.Track {
+	var out []music.Track
+	for _, tr := range tracks {
+		if a.batch.selected[tr.Key()] {
+			out = append(out, tr)
 		}
 	}
 	return out
 }
 
-func (a *app) toggleBatch(id int64) {
+func (a *app) toggleBatch(id music.TrackKey) {
 	if !a.batch.on {
 		return
 	}
@@ -359,62 +357,78 @@ func (a *app) toggleBatch(id int64) {
 	a.redraw()
 }
 
-// clickBatch extends the anchor's selection state through the clicked track with Shift.
-func (a *app) clickBatch(tracks []netease.Track, at int, mods ui.Modifiers) {
-	id := a.batchTrackID(&tracks[at])
-	if mods&ui.Shift == 0 || a.batch.anchor == 0 {
-		a.toggleBatch(id)
+// clickBatch is a click on the at-th of tracks while they are chosen: with
+// Shift, every song from the anchor to it takes the anchor's state, chosen
+// or not; otherwise the song alone turns, and becomes the anchor.
+func (a *app) clickBatch(tracks []music.Track, at int, mods ui.Modifiers) {
+	if !a.batch.on || at < 0 || at >= len(tracks) {
 		return
 	}
-	for from := range tracks {
-		if a.batchTrackID(&tracks[from]) != a.batch.anchor {
-			continue
-		}
-		chosen := a.batch.selected[a.batch.anchor]
-		for i := min(from, at); i <= max(from, at); i++ {
-			key := a.batchTrackID(&tracks[i])
-			if chosen {
-				a.batch.selected[key] = true
-			} else {
-				delete(a.batch.selected, key)
+	from := -1
+	if mods&ui.Shift != 0 && a.batch.anchor != (music.TrackKey{}) {
+		for i := range tracks {
+			if tracks[i].Key() == a.batch.anchor {
+				from = i
+				break
 			}
 		}
-		a.redraw()
+	}
+	if from < 0 {
+		a.toggleBatch(tracks[at].Key())
 		return
 	}
-	a.toggleBatch(id)
-}
-
-func (a *app) batchCount(pl *netease.Playlist) int {
-	n := 0
-	for _, tr := range pl.Tracks {
-		if a.batch.selected[tr.ID] {
-			n++
-		}
-	}
-	return n
-}
-
-func (a *app) batchAll(pl *netease.Playlist) bool {
-	return len(pl.Tracks) > 0 && a.batchCount(pl) == len(pl.Tracks)
-}
-
-func (a *app) batchSelectAll(pl *netease.Playlist) {
-	if a.batchAll(pl) {
-		a.batch.selected = map[int64]bool{}
-	} else {
-		a.batch.selected = make(map[int64]bool, len(pl.Tracks))
-		for _, tr := range pl.Tracks {
-			a.batch.selected[tr.ID] = true
+	lo, hi := min(from, at), max(from, at)
+	choose := a.batch.selected[a.batch.anchor]
+	for i := lo; i <= hi; i++ {
+		if choose {
+			a.batch.selected[tracks[i].Key()] = true
+		} else {
+			delete(a.batch.selected, tracks[i].Key())
 		}
 	}
 	a.redraw()
 }
 
-func (a *app) batchTracks(pl *netease.Playlist) []netease.Track {
-	var out []netease.Track
+// Count without copying the selected songs each frame. NetEase actions
+// must never silently discard the part of a selection from another source.
+func (a *app) batchStats(tracks []music.Track) (count int, foreign bool) {
+	for i := range tracks {
+		tr := &tracks[i]
+		if a.batch.selected[tr.Key()] {
+			count++
+			if tr.Source != music.NetEase && tr.Source != music.Local {
+				foreign = true
+			}
+		}
+	}
+	return count, foreign
+}
+
+func (a *app) batchCount(pl *music.Playlist) int {
+	n, _ := a.batchStats(pl.Tracks)
+	return n
+}
+
+func (a *app) batchAll(pl *music.Playlist) bool {
+	return len(pl.Tracks) > 0 && a.batchCount(pl) == len(pl.Tracks)
+}
+
+func (a *app) batchSelectAll(pl *music.Playlist) {
+	if a.batchAll(pl) {
+		a.batch.selected = map[music.TrackKey]bool{}
+	} else {
+		a.batch.selected = make(map[music.TrackKey]bool, len(pl.Tracks))
+		for _, tr := range pl.Tracks {
+			a.batch.selected[tr.Key()] = true
+		}
+	}
+	a.redraw()
+}
+
+func (a *app) batchTracks(pl *music.Playlist) []music.Track {
+	var out []music.Track
 	for _, tr := range pl.Tracks {
-		if a.batch.selected[tr.ID] {
+		if a.batch.selected[tr.Key()] {
 			out = append(out, tr)
 		}
 	}
@@ -422,26 +436,23 @@ func (a *app) batchTracks(pl *netease.Playlist) []netease.Track {
 }
 
 func (a *app) downloadBatchCount() int {
-	n := 0
-	for _, it := range a.downloads {
-		if a.batch.selected[it.Track.ID] {
-			n++
-		}
-	}
+	n, _ := a.batchStats(a.downloadTracks())
 	return n
 }
 
 func (a *app) downloadBatchAll() bool {
-	return len(a.downloads) > 0 && a.downloadBatchCount() == len(a.downloads)
+	tracks := a.downloadTracks()
+	return len(tracks) > 0 && a.downloadBatchCount() == len(tracks)
 }
 
 func (a *app) downloadBatchSelectAll() {
 	if a.downloadBatchAll() {
-		a.batch.selected = map[int64]bool{}
+		a.batch.selected = map[music.TrackKey]bool{}
 	} else {
-		a.batch.selected = make(map[int64]bool, len(a.downloads))
-		for _, it := range a.downloads {
-			a.batch.selected[it.Track.ID] = true
+		tracks := a.downloadTracks()
+		a.batch.selected = make(map[music.TrackKey]bool, len(tracks))
+		for _, tr := range tracks {
+			a.batch.selected[tr.Key()] = true
 		}
 	}
 	a.redraw()
@@ -449,9 +460,9 @@ func (a *app) downloadBatchSelectAll() {
 
 func (a *app) downloadBatchItems() []download.Item {
 	var out []download.Item
-	for _, it := range a.downloads {
-		if a.batch.selected[it.Track.ID] {
-			out = append(out, it)
+	for i, tr := range a.downloadTracks() {
+		if a.batch.selected[tr.Key()] && i < len(a.downloads) {
+			out = append(out, a.downloads[i])
 		}
 	}
 	return out
@@ -482,33 +493,45 @@ func (a *app) batchBar(c *ui.Context) {
 		return
 	}
 	if a.songsBatchActive() {
-		a.songsBar(c, a.shownTracks, false)
+		a.songsBar(c, a.shownTracks, false, 1)
 		return
 	}
 	if a.route.page != pagePlaylist {
 		return
 	}
-	pl := a.playlists[a.route.id]
+	pl := a.playlists[a.route.ref]
 	if pl == nil {
 		return
 	}
-	if a.ordering(pl.ID) {
+	if a.ordering(a.route.ref) {
 		a.orderBar(c, pl, 1)
 		return
 	}
-	a.songsBar(c, pl.Tracks, pl.SpecialType == 5)
+	a.songsBar(c, pl.Tracks, pl.Fixed, 1)
 }
 
 // songsBar is the row over the player bar while songs of tracks are being
 // chosen: how many are chosen, Select All, what to do with them, and
 // Cancel. Those of the liked songs are unliked, the others liked.
-func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool) {
+func (a *app) songsBar(c *ui.Context, tracks []music.Track, liked bool, foreground float32) {
 	pal := a.pal
-	chosenN := len(a.chosenOf(tracks))
+	chosenN, foreign := a.batchStats(tracks)
 	all := len(tracks) > 0 && chosenN == len(tracks)
-	pid := a.route.id
-	canRemove := a.batchActive(pid) && a.profile != nil && a.editable(pid) != nil
-	bar := a.floatBar(c.Key("batch-bar"))
+	pid := a.openPlaylist()
+	canRemove := !foreign && a.batchActive(pid) && a.profile != nil && a.editable(pid) != nil
+	w, _ := c.Size()
+	page := w - a.sideWidth(w)
+	compact, narrow := canRemove && page < 960, canRemove && page < 740
+	bar := a.floatBar(c.Key("batch-bar")).Opacity(foreground)
+	if narrow {
+		bar.Gap(4)
+	}
+	pill := func(key string, icon *ui.SVG, label string, bg, fg ui.Color, small bool) ui.Element {
+		if small {
+			return pillIcon(c.Key(key), icon, label, bg, fg)
+		}
+		return pillButton(c.Key(key), icon, label, bg, fg)
+	}
 	bar.Children(func() {
 		ui.Icon(c, iconCheck).Size(15, 15).TextColor(pal.accent)
 		ui.Textf(c, "已选 %d 首", chosenN).FontSize(12.5).FontWeight(600).TextColor(pal.text).SingleLine()
@@ -518,28 +541,38 @@ func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool) {
 		}
 		if pillButton(c.Key("batch-all"), nil, label, pal.hover.Over(pal.bg), pal.text).Clicked() {
 			if all {
-				a.batch.selected = map[int64]bool{}
+				a.batch.selected = map[music.TrackKey]bool{}
 			} else {
-				a.batch.selected = make(map[int64]bool, len(tracks))
-				for i := range tracks {
-					a.batch.selected[a.batchTrackID(&tracks[i])] = true
+				a.batch.selected = make(map[music.TrackKey]bool, len(tracks))
+				for _, tr := range tracks {
+					a.batch.selected[tr.Key()] = true
 				}
 			}
 		}
 		ui.Spacer(c)
-		download := pillButton(c.Key("batch-download"), iconDownload, "下载", pal.accent, pal.onAccent)
-		// 喜欢, as the heart says everywhere else: 收藏 is for playlists
-		// and albums.
-		likeLabel, likeIcon := "喜欢", iconHeart
-		if liked {
-			likeLabel, likeIcon = "取消喜欢", iconHeartFill
+		var download, like, toList ui.Element
+		var buttons []ui.Element
+		if !foreign {
+			download = pill("batch-download", iconDownload, "下载", pal.accent, pal.onAccent, narrow)
+			// 喜欢, as the heart says everywhere else: 收藏 is for playlists
+			// and albums.
+			likeLabel, likeIcon := "喜欢", iconHeart
+			if liked {
+				likeLabel, likeIcon = "取消喜欢", iconHeartFill
+			}
+			like = pill("batch-like", likeIcon, likeLabel, pal.hover.Over(pal.bg), pal.text, narrow)
+			buttons = append(buttons, download, like)
 		}
-		like := pillButton(c.Key("batch-like"), likeIcon, likeLabel, pal.hover.Over(pal.bg), pal.text)
-		next := pillButton(c.Key("batch-next"), iconNext, "下一首播放", pal.hover.Over(pal.bg), pal.text)
-		queue := pillButton(c.Key("batch-queue"), iconQueue, "加入队列", pal.hover.Over(pal.bg), pal.text)
-		buttons := []ui.Element{download, like, next, queue}
+		next := pill("batch-next", iconNext, "下一首播放", pal.hover.Over(pal.bg), pal.text, compact)
+		queue := pill("batch-queue", iconQueue, "加入队列", pal.hover.Over(pal.bg), pal.text, compact)
+		buttons = append(buttons, next, queue)
+		if !foreign {
+			toList = pill("batch-playlist", iconPlus, "加入歌单", pal.hover.Over(pal.bg), pal.text, compact)
+			buttons = append(buttons, toList)
+		}
+		// Songs leave the drive or the listener's playlist after a dialog.
 		var cloudDel, remove ui.Element
-		onCloud := a.route.page == pageCloud
+		onCloud := !foreign && a.route.page == pageCloud
 		if onCloud {
 			cloudDel = pillButton(c.Key("batch-cloud-delete"), iconTrash, "删除", pal.hover.Over(pal.bg), dangerColor)
 			buttons = append(buttons, cloudDel)
@@ -553,15 +586,17 @@ func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool) {
 				b.Disabled(true).Opacity(0.5)
 			}
 		}
-		take := func() []netease.Track {
+		take := func() []music.Track {
 			chosen := a.chosenOf(tracks)
 			a.batch = batchSelection{}
 			return chosen
 		}
 		switch {
-		case download.Clicked():
-			a.confirmBatchDownload(a.chosenOf(tracks), true)
-		case like.Clicked():
+		case !foreign && download.Clicked():
+			// The choice stays until the dialog says which of the songs
+			// are downloaded already and the listener confirms (#86).
+			a.confirmBatchDownload(a.chosenOf(tracks))
+		case !foreign && like.Clicked():
 			if liked {
 				a.unlikeAll(take())
 			} else {
@@ -571,12 +606,18 @@ func (a *app) songsBar(c *ui.Context, tracks []netease.Track, liked bool) {
 			a.playNext(take())
 		case queue.Clicked():
 			a.addAllToQueue(take())
+		case !foreign && toList.Clicked():
+			// The choice stays until a playlist is picked: the menu may
+			// be closed without one.
+			a.addAllMenu(toList, false, a.chosenOf(tracks))
 		case onCloud && cloudDel.Clicked():
 			a.confirmCloudDelete(a.chosenOf(tracks))
 		case canRemove && remove.Clicked():
-			ids := make([]int64, 0, chosenN)
+			ids := make([]music.Ref, 0, chosenN)
 			for _, tr := range a.chosenOf(tracks) {
-				ids = append(ids, tr.ID)
+				if !tr.IsEpisode() {
+					ids = append(ids, tr.Ref())
+				}
 			}
 			a.rememberDialogTrigger(remove)
 			a.deleting = deleteDialog{open: true, id: pid, songs: ids, gen: a.accountScope.Current()}

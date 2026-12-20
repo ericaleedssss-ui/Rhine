@@ -11,7 +11,8 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/diag"
+	"netease-music-mygo/internal/music"
 )
 
 type settingsCategory int
@@ -25,6 +26,7 @@ const (
 	settingsHome
 	settingsStorage
 	settingsSystem
+	settingsPlugins
 	settingsAbout
 	settingsCategoryCount
 )
@@ -39,7 +41,7 @@ var settingsCategories = [...]struct {
 	icon  *ui.SVG
 	blurb string
 }{
-	{"账号", false, iconUser, "网易云账号和听歌记录。"},
+	{"账号", false, iconUser, "音源账号和听歌记录。"},
 	{"播放", false, iconHeadset, "音质、声音和定时关闭。"},
 	{"播放页", false, iconSparkles, "背景、光效和歌词排版，改动会立刻出现在下面的预览里。"},
 	{"歌词", false, iconLyrics, "歌词显示什么，以及桌面歌词。"},
@@ -47,6 +49,7 @@ var settingsCategories = [...]struct {
 	{"首页与侧栏", false, iconHome, "首页、顶部导航和侧边栏。"},
 	{"下载与缓存", true, iconDownload, "下载、本地音乐和歌曲缓存。"},
 	{"快捷键与窗口", false, iconKeyboard, "快捷键、开机启动和窗口行为。"},
+	{"插件", false, iconPuzzle, "音源与功能插件。"},
 	{"关于", true, iconInfo, "Rhine 版本与反馈。"},
 }
 
@@ -107,6 +110,9 @@ func (a *app) changed() {
 
 // settingsPanel is the settings, a pane over the window while they are open.
 func (a *app) settingsPanel(c *ui.Context) {
+	if a.settingsOpen && a.settingsTab == settingsAccount && !installedSource(accountSource) {
+		a.settingsTab = settingsPlayback
+	}
 	if !a.settingsOpen || (a.settingsTab != settingsNowPlaying && strings.TrimSpace(a.settingsQuery) == "") {
 		a.settingsSceneThumbs = nil
 	}
@@ -174,6 +180,9 @@ func (a *app) settingsNavItems(c *ui.Context, ink paneInk, searching bool) {
 	for i, category := range settingsCategories {
 		selected := a.settingsTab == settingsCategory(i) && !searching
 		account := settingsCategory(i) == settingsAccount
+		if account && !installedSource(accountSource) {
+			continue
+		}
 		button := ui.ButtonBase(c.Key(category.label)).Gap(10).AlignItems(ui.Center).Justify(ui.Start).
 			FocusRing(false).Label("设置分类：" + category.label).Selected(selected)
 		if account {
@@ -197,10 +206,10 @@ func (a *app) settingsNavItems(c *ui.Context, ink paneInk, searching bool) {
 		a.pressPose(button, .98)
 		button.Children(func() {
 			if account {
-				name, sub := "未登录", "登录网易云账号"
+				name, sub := "未登录", "登录"+accountSourceName()+"账号"
 				if a.profile != nil {
-					name, sub = a.profile.Nickname, "网易云账号"
-					a.avatar(c, a.profile.AvatarURL, 42, ink.press)
+					name, sub = a.profile.Name, accountSourceName()+"账号"
+					a.avatar(c, a.profile.ImageURL, 42, ink.press)
 				} else {
 					ui.Box(c).Size(42, 42).Radius(999).Center().Shrink(0).Background(ink.press).Children(func() {
 						ui.Icon(c, iconUser).Size(20, 20).TextColor(ink.muted)
@@ -223,6 +232,7 @@ func (a *app) settingsNavItems(c *ui.Context, ink paneInk, searching bool) {
 			ui.Text(c, category.label).FontSize(14).FontWeight(weight)
 		})
 		if button.Clicked() {
+			a.pluginUI.detail = ""
 			a.settingsTab = settingsCategory(i)
 			a.keepNpGear(a.settingsTab)
 			a.settingsQuery = ""
@@ -692,6 +702,10 @@ func (a *app) settingsBody(c *ui.Context) {
 	k := &settingsKit{a: a, c: c, ink: a.inkOn(false), plain: true, query: strings.ToLower(strings.TrimSpace(a.settingsQuery))}
 	k.searching = k.query != ""
 	key, scroll, label := any(a.settingsTab), &a.settingsScroll[a.settingsTab], settingsCategories[a.settingsTab].label
+	if a.settingsTab == settingsPlugins && a.pluginUI.detail != "" {
+		key = a.pluginUI.detail
+		scroll = &a.pluginUI.scroll
+	}
 	if k.query != "" {
 		key, scroll, label = "search", &a.settingsSearchScroll, "搜索"
 	}
@@ -762,7 +776,9 @@ func (a *app) settingsBody(c *ui.Context) {
 func (a *app) settingsPage(k *settingsKit, category settingsCategory) {
 	switch category {
 	case settingsAccount:
-		a.settingsAccountPage(k)
+		if installedSource(accountSource) {
+			a.settingsAccountPage(k)
+		}
 	case settingsPlayback:
 		a.settingsPlaybackPage(k)
 		k.group("播客", func() {
@@ -783,14 +799,17 @@ func (a *app) settingsPage(k *settingsKit, category settingsCategory) {
 		a.settingsStoragePage(k)
 	case settingsSystem:
 		a.settingsSystemPage(k)
+	case settingsPlugins:
+		a.settingsPluginsPage(k)
 	case settingsAbout:
 		a.settingsAboutPage(k)
 	}
+	a.pluginSettingsOn(k, category)
 }
 
 func (a *app) settingsAccountPage(k *settingsKit) {
 	c, ink, s := k.c, k.ink, &a.settings
-	k.group("网易云账号", func() {
+	k.group(accountSourceName()+"账号", func() {
 		if a.profile == nil {
 			k.stateRow("未登录", "登录后，每日推荐与歌单将根据你的口味生成", func() {
 				if ui.PrimaryButton(c.Key("login"), "扫码登录").Clicked() {
@@ -801,18 +820,18 @@ func (a *app) settingsAccountPage(k *settingsKit) {
 			return
 		}
 		prof := a.profile
-		k.block("账号 登录 头像 昵称 退出登录 "+prof.Nickname, func() {
+		k.block("账号 登录 头像 昵称 退出登录 "+prof.Name, func() {
 			ui.Row(c).Padding(16, 20).Gap(14).AlignItems(ui.Center).Children(func() {
-				a.avatar(c, prof.AvatarURL, 52, ink.press)
+				a.avatar(c, prof.ImageURL, 52, ink.press)
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-					ui.Text(c, prof.Nickname).FontSize(16).FontWeight(700).SingleLine()
+					ui.Text(c, prof.Name).FontSize(16).FontWeight(700).SingleLine()
 					if len(a.vip) == 0 {
-						ui.Text(c, "已登录网易云音乐").FontSize(12.5).TextColor(ink.muted)
+						ui.Text(c, "已登录"+accountSourceName()).FontSize(12.5).TextColor(ink.muted)
 					}
 					for i, member := range a.vip {
 						ui.Row(c.Key(i)).Gap(8).AlignItems(ui.Center).Children(func() {
 							memberTag(c, member, false)
-							ui.Text(c, member.Expires.In(beijing).Format("2006.01.02")+" 到期").
+							ui.Text(c, time.UnixMilli(member.Expires).In(beijing).Format("2006.01.02")+" 到期").
 								FontSize(12).TextColor(ink.muted).SingleLine()
 						})
 					}
@@ -823,48 +842,57 @@ func (a *app) settingsAccountPage(k *settingsKit) {
 			})
 		})
 	})
-	k.group("听歌记录", func() {
-		if !scrobbleWorks {
-			// Shown, but not to be turned on, while NetEase counts none of
-			// the plays told it: off whatever 1.2.0 kept.
-			k.rowOf(settingRow{label: "计入网易云听歌记录", badge: "未开放", desc: "网易云目前不会计入第三方客户端发来的听歌记录，修好后再开放",
-				tip: "把听完或听满 30 秒的歌计入账号的听歌时长和排行"}, func() {
-				off := false
-				ui.Switch(c.Key("scrobble"), &off).Label("计入网易云听歌记录（未开放）").Disabled(true)
+	if accountExtensions().Scrobble != nil {
+		k.group("听歌记录", func() {
+			if !scrobbleWorks {
+				// Shown, but not to be turned on, while NetEase counts none of
+				// the plays told it: off whatever 1.2.0 kept.
+				k.rowOf(settingRow{label: "计入" + accountSourceName() + "听歌记录", badge: "未开放", desc: accountSourceName() + "目前不会计入第三方客户端发来的听歌记录，修好后再开放",
+					tip: "把听完或听满 30 秒的歌计入账号的听歌时长和排行"}, func() {
+					off := false
+					ui.Switch(c.Key("scrobble"), &off).Label("计入" + accountSourceName() + "听歌记录（未开放）").Disabled(true)
+				})
+				return
+			}
+			row := settingRow{label: "计入" + accountSourceName() + "听歌记录", desc: "使用" + accountSourceName() + " Windows 客户端的播放日志格式，默认关闭", warn: true,
+				tip: "开启后向" + accountSourceName() + "发送歌曲开始和结束的播放日志。平台可能延迟处理，也可能更改或关闭此接口。"}
+			k.rowOf(row, func() {
+				k.toggle("scrobble", "计入"+accountSourceName()+"听歌记录", &s.Scrobble, a.profile == nil, nil)
 			})
-			return
-		}
-		row := settingRow{label: "计入网易云听歌记录", desc: "使用网易云 Windows 客户端的播放日志格式，默认关闭", warn: true,
-			tip: "开启后向网易云发送歌曲开始和结束的播放日志。网易云可能延迟处理，也可能更改或关闭此接口。"}
-		k.rowOf(row, func() {
-			k.toggle("scrobble", "计入网易云听歌记录", &s.Scrobble, a.profile == nil, nil)
 		})
-	})
+	}
 }
 
 func (a *app) settingsPlaybackPage(k *settingsKit) {
 	c, s := k.c, &a.settings
 	k.group("音质", func() {
-		k.rowOf(settingRow{label: "播放音质", desc: "无损与 Hi-Res 需要黑胶 VIP，超清母带需要黑胶 SVIP。在线歌曲切换后从当前位置继续",
-			tip: "没有黑胶 VIP 时，播放所能播放的最高音质"}, func() {
-			labels := make([]string, len(qualityLevels))
-			chosen := qualityLevels[2].label
-			for i, q := range qualityLevels {
-				labels[i] = q.label
-				if need := levelNeeds(q.level); need != "" {
-					labels[i] += " · " + need
+		if installedSource(accountSource) {
+			k.rowOf(settingRow{label: "播放音质", desc: "无损与 Hi-Res 需要黑胶 VIP，超清母带需要黑胶 SVIP。在线歌曲切换后从当前位置继续",
+				tip: "没有黑胶 VIP 时，播放所能播放的最高音质"}, func() {
+				labels := make([]string, len(qualityLevels))
+				chosen := qualityLevels[2].label
+				for i, q := range qualityLevels {
+					labels[i] = q.label
+					if need := levelNeeds(q.level); need != "" {
+						labels[i] += " · " + need
+					}
+					if q.level == s.Quality {
+						chosen = labels[i]
+					}
 				}
-				if q.level == s.Quality {
-					chosen = labels[i]
-				}
-			}
-			k.choose("quality", "播放音质", chosen, labels, func(i int) {
-				a.setQuality(qualityLevels[i].level)
+				k.choose("quality", "播放音质", chosen, labels, func(i int) {
+					a.setQuality(qualityLevels[i].level)
+				})
 			})
-		})
+		}
+		for _, src := range sources.All() {
+			if info := src.Info(); info.ID != accountSource && len(info.Qualities) > 0 && src.Can("stream") {
+				a.sourceQualityRow(k, info)
+			}
+		}
 	})
 	k.group("声音", func() {
-		k.row("音量均衡", "按网易云测得的响度调整音量，让每首歌听起来一样响", func() {
+		k.row("音量均衡", "按音源提供的响度调整音量，让每首歌听起来一样响", func() {
 			k.toggle("normalize", "音量均衡", &s.Normalize, false, func() { a.pl.SetVolume(a.volume) })
 		})
 		desc := "均衡器与预设音效，对所有歌曲生效"
@@ -964,7 +992,7 @@ func (a *app) settingsLyricsPage(k *settingsKit) {
 			k.toggle("np-words", "整行亮起", &s.NpWholeLines, false, nil)
 		})
 		k.row("其他来源逐字歌词", "网易云只有逐行歌词时，尝试从 AMLL 歌词库或酷狗查找逐字歌词", func() {
-			k.toggle("more-words", "其他来源逐字歌词", &s.MoreWords, false, func() { a.pl.SetMoreWords(s.MoreWords) })
+			k.toggle("more-words", "其他来源逐字歌词", &s.MoreWords, false, func() { moreWordsOn.Store(s.MoreWords) })
 		})
 		k.row("隐藏制作信息", "不显示作词、作曲、编曲、制作人等行，播放页与桌面歌词都生效", func() {
 			k.toggle("hide-credits", "隐藏制作信息", &s.HideCredits, false, nil)
@@ -1132,27 +1160,29 @@ func (a *app) settingsThemeGroup(k *settingsKit) {
 func (a *app) settingsStoragePage(k *settingsKit) {
 	s := &a.settings
 	k.group("下载", func() {
-		k.row("下载音质", "可以和播放音质不同；无损与 Hi-Res 占用的空间大得多", func() {
-			labels := make([]string, len(downloadLevels))
-			chosen := downloadLevels[0].label
-			for i, d := range downloadLevels {
-				labels[i] = d.label
-				if need := levelNeeds(d.level); need != "" {
-					labels[i] += " · " + need
+		if accountExtensions().Download != nil {
+			k.row("下载音质", "可以和播放音质不同；无损与 Hi-Res 占用的空间大得多", func() {
+				labels := make([]string, len(downloadLevels))
+				chosen := downloadLevels[0].label
+				for i, d := range downloadLevels {
+					labels[i] = d.label
+					if need := levelNeeds(d.level); need != "" {
+						labels[i] += " · " + need
+					}
+					if d.level == s.DownloadQuality {
+						chosen = labels[i]
+					}
 				}
-				if d.level == s.DownloadQuality {
-					chosen = labels[i]
-				}
-			}
-			k.choose("download-quality", "下载音质", chosen, labels, func(i int) {
-				if why := a.levelLocked(downloadLevels[i].level); why != "" {
-					a.say("quality", why)
-					return
-				}
-				s.DownloadQuality = downloadLevels[i].level
-				a.changed()
+				k.choose("download-quality", "下载音质", chosen, labels, func(i int) {
+					if why := a.levelLocked(downloadLevels[i].level); why != "" {
+						a.say("quality", why)
+						return
+					}
+					s.DownloadQuality = downloadLevels[i].level
+					a.changed()
+				})
 			})
-		})
+		}
 		folder := a.downloadFolder()
 		k.row("存放位置", "下载文件夹："+folder+"\n歌曲会写入歌名、歌手、封面和歌词", func() {
 			k.menu("download-folder", "下载文件夹", shortPath(folder), []string{"在资源管理器中打开", "更改位置…"}, func(i int) {
@@ -1421,7 +1451,7 @@ func (a *app) settingsSystemPage(k *settingsKit) {
 		k.row("系统媒体封面清晰度", "适用于 Windows 媒体控件及读取它的壁纸和小组件", func() {
 			k.choose("media-cover", "系统媒体封面清晰度", chosen, labels, func(i int) {
 				s.MediaCover = sizes[i]
-				a.pl.SetMediaCoverSize(s.MediaCover)
+				a.useMediaCover(true)
 				a.changed()
 			})
 		})
@@ -1461,8 +1491,8 @@ func (a *app) settingsAboutPage(k *settingsKit) {
 		if !k.probe {
 			drawer(k.c, "feedback-drawer", open, func() { a.feedbackCard(k.c, k.ink) })
 		}
-		k.row("诊断日志", "查看网易云请求状态和登录事件。日志保存在本机", func() {
-			if path := netease.DiagLogPath(); k.button("netease-log", "在文件夹中显示", iconFolder, path == "", false).Clicked() {
+		k.row("诊断日志", "查看请求状态和登录事件。日志保存在本机", func() {
+			if path := diag.Path(); k.button("netease-log", "在文件夹中显示", iconFolder, path == "", false).Clicked() {
 				mygo.Shell.ShowItemInFolder(path)
 			}
 		})
@@ -1544,5 +1574,51 @@ func (a *app) settingSlider(c *ui.Context, label string, v *float64, on bool, in
 			p.Fill(k, white, knob/2)
 		})
 		ui.Text(c, fmt.Sprintf("%d%%", int(*v*100+0.5))).FontSize(12).FontFeatures("tnum").TextColor(ink.muted).Width(36).TextAlign(ui.End)
+	})
+}
+// qualityFor is the level to stream source's songs at: the account
+// source's as 播放音质 says, another's as its own row says, or the middle
+// of the levels it offers until the listener picks one.
+func (a *app) qualityFor(source string) string {
+	if source == accountSource || source == music.Local || source == "" {
+		return a.settings.Quality
+	}
+	if q := a.settings.SourceQuality[source]; q != "" {
+		return q
+	}
+	src, err := sources.Of(music.Ref{Source: source})
+	if err != nil {
+		return ""
+	}
+	qs := src.Info().Qualities
+	if len(qs) == 0 {
+		return ""
+	}
+	return qs[len(qs)/2].ID
+}
+
+// sourceQualityRow is the level of another source's songs, from the levels
+// its plugin names.
+func (a *app) sourceQualityRow(k *settingsKit, info music.Info) {
+	s := &a.settings
+	labels := make([]string, len(info.Qualities))
+	now, chosen := a.qualityFor(info.ID), ""
+	for i, q := range info.Qualities {
+		labels[i] = q.Label
+		if q.ID == now {
+			chosen = q.Label
+		}
+	}
+	k.row(info.Name+"音质", "来自"+info.Name+"的歌按这个音质播放，选项由插件提供", func() {
+		k.choose("quality-"+info.ID, info.Name+"音质", chosen, labels, func(i int) {
+			if s.SourceQuality == nil {
+				s.SourceQuality = map[string]string{}
+			}
+			s.SourceQuality[info.ID] = info.Qualities[i].ID
+			a.changed()
+			if t := a.pl.Current(); t != nil && t.Source == info.ID {
+				a.pl.Requality()
+			}
+		})
 	})
 }

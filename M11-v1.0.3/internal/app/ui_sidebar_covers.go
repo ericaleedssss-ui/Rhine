@@ -4,10 +4,9 @@ import (
 	"cmp"
 	"math"
 	"slices"
-	"strconv"
 	"time"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 const sideCoverCap = 5
@@ -130,22 +129,22 @@ func (a *app) sideList(height, listTop float32, now time.Time, reduce bool) []si
 
 	track := a.pl.Current()
 	playing := track != nil && a.pl.Playing()
-	var playingPlaylist int64
+	var playingPlaylist string
 	if playing {
 		queue := a.pl.Queue()
-		for i, lists := range [2][]netease.Playlist{mine, saved} {
+		for i, lists := range [2][]music.Playlist{mine, saved} {
 			id := sideCollectionIDs[i]
 			if !a.settings.sideOn(id) || a.settings.sideFolded(id) {
 				continue
 			}
 			for _, pl := range lists[:min(len(lists), alloc.counts[i])] {
-				if candidate := a.playlists[pl.ID]; candidate != nil && len(queue) > 0 &&
-					slices.EqualFunc(queue, candidate.Tracks, func(x, y netease.Track) bool { return x.ID == y.ID }) {
+				if candidate := a.playlists[listRef(&pl)]; candidate != nil && len(queue) > 0 &&
+					slices.EqualFunc(queue, candidate.Tracks, func(x, y music.Track) bool { return x.Ref() == y.Ref() }) {
 					playingPlaylist = pl.ID
 					break
 				}
 			}
-			if playingPlaylist != 0 {
+			if playingPlaylist != "" {
 				break
 			}
 		}
@@ -186,11 +185,11 @@ func (a *app) sideList(height, listTop float32, now time.Time, reduce bool) []si
 			if enabled && j < total {
 				if i == 2 {
 					al := albums[j]
-					entry = sideRowSpec{key: "album" + strconv.FormatInt(al.ID, 10), label: al.Name, count: sideCount(al.Size), cover: al.PicURL,
-						artwork: true, album: true, route: route{page: pageAlbum, id: al.ID},
-						playing: playing && playingPlaylist == 0 && track.Album.ID == al.ID}
+					entry = sideRowSpec{key: "album" + al.ID, label: al.Name, count: sideCount(al.TrackCount), cover: al.ImageURL,
+						artwork: true, album: true, route: route{page: pageAlbum, ref: accountRef(al.ID)},
+						playing: playing && playingPlaylist == "" && track.Album.ID == al.ID}
 				} else {
-					pl := [2][]netease.Playlist{mine, saved}[i][j]
+					pl := [2][]music.Playlist{mine, saved}[i][j]
 					entry = a.sidePlaylistRow(pl, kind, playingPlaylist)
 				}
 			}
@@ -207,40 +206,40 @@ func (a *app) sideList(height, listTop float32, now time.Time, reduce bool) []si
 	return rows
 }
 
-func (a *app) sidePlaylistRow(pl netease.Playlist, kind string, playing int64) sideRowSpec {
+func (a *app) sidePlaylistRow(pl music.Playlist, kind string, playing string) sideRowSpec {
 	name := pl.Name
-	if kind == mineMade && pl.SpecialType == 5 {
+	if kind == mineMade && pl.Fixed {
 		name = "我喜欢的音乐"
 	}
-	row := sideRowSpec{key: kind + strconv.FormatInt(pl.ID, 10), label: name, count: sideCount(pl.TrackCount), cover: a.playlistCover(&pl),
-		artwork: true, route: route{page: pagePlaylist, id: pl.ID}, playing: playing == pl.ID}
+	row := sideRowSpec{key: kind + pl.ID, label: name, count: sideCount(pl.TrackCount), cover: a.playlistCover(&pl),
+		artwork: true, route: route{page: pagePlaylist, ref: listRef(&pl)}, playing: playing == pl.ID}
 	if kind == mineSaved {
 		row.menu = func() [][]menuAction {
-			return [][]menuAction{{{label: "取消收藏", do: func() { a.toggleSaved(pl) }}}}
+			return [][]menuAction{{{label: "取消收藏", do: func() { a.toggleSaved(listRef(&pl), pl) }}}}
 		}
-	} else if pl.SpecialType != 5 {
+	} else if !pl.Fixed {
 		row.menu = func() [][]menuAction { return a.playlistMenu(&pl) }
 	}
 	return row
 }
 
-func (a *app) sideRecentCovers() ([]netease.Playlist, []netease.Playlist, []netease.AlbumProfile) {
+func (a *app) sideRecentCovers() ([]music.Playlist, []music.Playlist, []music.Album) {
 	if len(a.mine)+len(a.saved)+len(a.myAlbums) == 0 {
 		return nil, nil, nil
 	}
 	memo := a.homeMemoAccount()
-	playlists := map[int64]int64{}
+	playlists := map[string]int64{}
 	for _, p := range memo.Playlists {
 		playlists[p.ID] = max(playlists[p.ID], p.At)
 	}
 	for _, p := range a.homeSections.recent.items {
 		playlists[p.Playlist.ID] = max(playlists[p.Playlist.ID], p.At.UnixMilli())
 	}
-	sortPlaylists := func(list []netease.Playlist, mine bool) []netease.Playlist {
+	sortPlaylists := func(list []music.Playlist, mine bool) []music.Playlist {
 		list = slices.Clone(list)
-		slices.SortStableFunc(list, func(x, y netease.Playlist) int {
-			if mine && (x.SpecialType == 5) != (y.SpecialType == 5) {
-				if x.SpecialType == 5 {
+		slices.SortStableFunc(list, func(x, y music.Playlist) int {
+			if mine && x.Fixed != y.Fixed {
+				if x.Fixed {
 					return -1
 				}
 				return 1
@@ -250,14 +249,14 @@ func (a *app) sideRecentCovers() ([]netease.Playlist, []netease.Playlist, []nete
 		if a.settings.SidebarPlaylistOrder == "manual" {
 			account := int64(0)
 			if a.profile != nil {
-				account = a.profile.UserID
+				account = neteaseNum(a.profile.ID)
 			}
 			rank := make(map[int64]int)
 			for i, id := range a.settings.SidebarManualOrder[account] {
 				rank[id] = i + 1
 			}
-			slices.SortStableFunc(list, func(x, y netease.Playlist) int {
-				xr, yr := rank[x.ID], rank[y.ID]
+			slices.SortStableFunc(list, func(x, y music.Playlist) int {
+				xr, yr := rank[neteaseNum(x.ID)], rank[neteaseNum(y.ID)]
 				if xr == 0 {
 					xr = math.MaxInt
 				}
@@ -271,17 +270,17 @@ func (a *app) sideRecentCovers() ([]netease.Playlist, []netease.Playlist, []nete
 	}
 	albums := a.sortedAlbums()
 	if len(albums) > 1 {
-		recent := map[int64]int64{}
+		recent := map[string]int64{}
 		for _, b := range memo.Recent {
 			recent[b.Track.Album.ID] = max(recent[b.Track.Album.ID], b.At)
 		}
 		for _, b := range a.scoreCloud().plays {
 			recent[b.Track.Album.ID] = max(recent[b.Track.Album.ID], b.At)
 		}
-		if playing := a.pl.Current(); playing != nil && playing.Album.ID > 0 && a.pl.Playing() {
+		if playing := a.pl.Current(); playing != nil && playing.Album.ID != "" && a.pl.Playing() {
 			recent[playing.Album.ID] = math.MaxInt64
 		}
-		slices.SortStableFunc(albums, func(x, y netease.AlbumProfile) int {
+		slices.SortStableFunc(albums, func(x, y music.Album) int {
 			return cmp.Compare(max(recent[y.ID], memo.AlbumPlayed[y.ID]), max(recent[x.ID], memo.AlbumPlayed[x.ID]))
 		})
 	}

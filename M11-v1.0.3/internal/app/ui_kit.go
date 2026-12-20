@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/accountscope"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/player"
 )
 
@@ -200,13 +200,13 @@ func paintedPillButton(c *ui.Context, icon *ui.SVG, label string, paint pillPain
 
 type trackCoverKey struct {
 	account accountscope.Token
-	id      int64
+	track   music.TrackKey
 	local   string
 }
 
-func (a *app) trackCoverIdentity(tr *netease.Track) any {
-	if tr.ID != 0 {
-		return trackCoverKey{account: a.accountScope.Current(), id: tr.ID}
+func (a *app) trackCoverIdentity(tr *music.Track) any {
+	if tr.ID != "" {
+		return trackCoverKey{account: a.accountScope.Current(), track: tr.Key()}
 	}
 	if tr.LocalPath != "" {
 		return trackCoverKey{account: a.accountScope.Current(), local: tr.LocalPath}
@@ -214,16 +214,26 @@ func (a *app) trackCoverIdentity(tr *netease.Track) any {
 	return nil
 }
 
+// trackCoverKey keys the cover of tr apart from other songs', so that it
+// keeps its last image while a new URL of it loads.
+func (a *app) trackCoverKey(tr *music.Track) any {
+	key := trackCoverKey{account: a.accountScope.Current(), track: tr.Key()}
+	if tr.ID == "" {
+		key.local = tr.LocalPath
+	}
+	return key
+}
+
 // coverBitmap fetches url at px and, when hold is true, keeps the element's
 // last displayed artwork while a replacement URL loads. If fallbackPx > 0 and
 // nothing is held yet, an already-cached copy at fallbackPx fills in while px
 // loads.
 func (a *app) coverBitmap(box ui.Element, hold bool, url string, px, fallbackPx int) *ui.Bitmap {
-	art := a.art.get(netease.Sized(url, px), false)
+	art := a.art.get(sizedImage(url, px), false)
 	bmp := bitmap(art)
 	if !hold {
 		if bmp == nil && fallbackPx > 0 {
-			bmp = bitmap(a.art.peek(netease.Sized(url, fallbackPx)))
+			bmp = bitmap(a.art.peek(sizedImage(url, fallbackPx)))
 		}
 		return bmp
 	}
@@ -236,7 +246,7 @@ func (a *app) coverBitmap(box ui.Element, hold bool, url string, px, fallbackPx 
 	case bitmap(*held) != nil:
 		bmp = bitmap(*held)
 	case fallbackPx > 0:
-		if small := a.art.peek(netease.Sized(url, fallbackPx)); bitmap(small) != nil {
+		if small := a.art.peek(sizedImage(url, fallbackPx)); bitmap(small) != nil {
 			*held = small
 			bmp = small.bmp
 		}

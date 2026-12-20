@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // queueLook is how the rows of the queue are colored: white over Now
@@ -36,9 +36,13 @@ func (a *app) queueRows(c *ui.Context, list *ui.ListState, at *int, look queueLo
 	}
 	queue := pl.Queue()
 	// Keyed by the song: removing one shifts the indices of those after it.
-	list.Key = func(row int) any { return queue[order[row]].ID }
+	list.Key = func(row int) any { return queue[order[row]].Key() }
 	// Dragged, the rows move in the play order; the song playing plays on.
 	list.Reorder = func(rows []int, to int) { pl.Reorder(rows, to) }
+	remove := func(r int) {
+		pl.RemoveAt(r)
+		a.redraw()
+	}
 	if len(order) > 0 {
 		ui.Row(c.Key("queue-head")).Height(36).PaddingX(10).Gap(6).AlignItems(ui.Center).Children(func() {
 			left := len(order) - max(cur, 0) - 1
@@ -73,20 +77,20 @@ func (a *app) queueRows(c *ui.Context, list *ui.ListState, at *int, look queueLo
 		i := order[r]
 		tr := &queue[i]
 		playing := r == cur
-		row := ui.ButtonBase(c.Key(tr.ID)).Height(rowH).PaddingX(10).Gap(14).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
+		row := ui.ButtonBase(c.Key(tr.Key())).Height(rowH).PaddingX(10).Gap(14).Radius(14).AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
 		if a.motion != motionOff {
 			row.Transition(ui.ElementTransition{Animation: &motionFade, Exit: &ui.Motion{Collapse: true}})
 		}
 		song := *tr
 		a.contextMenu(row, look.dark, func() [][]menuAction {
-			acts := a.songActions(&song, 0)
+			acts := a.songActions(&song, music.Ref{})
 			if !playing {
 				acts = append([][]menuAction{{{label: "从待播清单移除", icon: iconX, do: func() {
 					order, _ := pl.PlayOrder()
 					queued := pl.Queue()
 					for at, index := range order {
 						candidate := queued[index]
-						if candidate.ID == song.ID && candidate.ProgramID == song.ProgramID && candidate.LocalPath == song.LocalPath {
+						if candidate.Key() == song.Key() && candidate.LocalPath == song.LocalPath {
 							if pl.RemoveAt(at) {
 								break
 							}
@@ -106,11 +110,11 @@ func (a *app) queueRows(c *ui.Context, list *ui.ListState, at *int, look queueLo
 			row.Background(look.hover)
 		}
 		apart := a.inTogether() && !shareable(tr)
-		if !tr.Playable() || apart {
+		if tr.Unavailable || apart {
 			row.Opacity(0.4)
 		}
 		row.Children(func() {
-			a.cover(c, tr.Album.PicURL, 96, coverSize, 8)
+			a.coverBox(c, a.trackCoverIdentity(tr), a.trackCover(tr), 96, coverSize, 8)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				name := ui.Text(c, tr.Name).FontSize(14).FontWeight(600).SingleLine()
 				if playing && !look.dark {
@@ -126,22 +130,18 @@ func (a *app) queueRows(c *ui.Context, list *ui.ListState, at *int, look queueLo
 			reveal(ui.Box(c.Key("remove-reveal")).Size(26, 26).Shrink(0), row.Hovered()).Children(func() {
 				if !playing {
 					if iconButton(c.Key("remove"), iconX, 12, look.artist, "移除待播歌曲").Tooltip("从待播清单移除").Size(26, 26).Clicked() {
-						pl.RemoveAt(r)
+						remove(r)
 					}
 				}
 			})
 		})
 		if row.Clicked() && !playing {
-			a.greyIntent++
-			if tr.Playable() {
+			if !tr.Unavailable || tr.Source != music.NetEase {
 				pl.Jump(i)
 			} else {
-				a.playGrey(tr, func() {
-					q := pl.Queue()
-					if i < len(q) && q[i].ID == tr.ID {
-						pl.Jump(i)
-					}
-				})
+				// It may play now, a membership renewed: the player takes
+				// the answer by ID.
+				a.playGrey([]music.Track{*tr}, 0, func(music.Track) { pl.Jump(i) })
 			}
 		}
 	}).Grow(1).Padding(8, 0, 40, 0).Gap(2)
@@ -222,7 +222,8 @@ func (a *app) queueEmpty(c *ui.Context, ink paneInk) {
 					bg = ink.hover
 				}
 				b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond}))
-				loading := a.loadingPl[id]
+				ref := listRef(pl)
+				loading := a.loadingPl[ref]
 				b.Children(func() {
 					ui.Box(c).Size(38, 38).Radius(8).Shrink(0).Children(func() { a.coverFill(c, a.playlistCover(pl), 120, 8) })
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
@@ -236,7 +237,7 @@ func (a *app) queueEmpty(c *ui.Context, ink paneInk) {
 					ui.Icon(c, iconPlay).Size(14, 14).TextColor(ink.muted.Alpha(b.AnimateTo("play", b2f(b.Hovered()), ui.Snappy))).Shrink(0)
 				})
 				if b.Clicked() {
-					a.loadPlaylist(id, true)
+					a.loadPlaylist(ref, true)
 				}
 			}
 		})
@@ -245,14 +246,14 @@ func (a *app) queueEmpty(c *ui.Context, ink paneInk) {
 
 // ownLists is the listener's own playlists, the liked songs first, each
 // with the name the queue shows it by.
-func (a *app) ownLists() (lists []*netease.Playlist, names []string) {
+func (a *app) ownLists() (lists []*music.Playlist, names []string) {
 	if a.profile == nil {
 		return nil, nil
 	}
 	for i := range a.mine {
 		pl := &a.mine[i]
-		if pl.SpecialType == 5 {
-			lists = append([]*netease.Playlist{pl}, lists...)
+		if pl.Fixed {
+			lists = append([]*music.Playlist{pl}, lists...)
 			names = append([]string{"我喜欢的音乐"}, names...)
 		} else {
 			lists = append(lists, pl)
@@ -287,7 +288,7 @@ func (a *app) queueAddDrawer(c *ui.Context, look queueLook) {
 				})
 				if b.Clicked() {
 					a.queueAdding = false
-					a.queuePlaylist(id)
+					a.queuePlaylist(listRef(pl))
 				}
 			}
 		})
@@ -296,15 +297,15 @@ func (a *app) queueAddDrawer(c *ui.Context, look queueLook) {
 
 // queuePlaylist puts the playlist id's songs onto the end of the queue,
 // loading the playlist first if it has not been.
-func (a *app) queuePlaylist(id int64) {
-	if pl := a.playlists[id]; pl != nil && len(pl.Tracks) > 0 {
+func (a *app) queuePlaylist(ref music.Ref) {
+	if pl := a.playlists[ref]; pl != nil && len(pl.Tracks) > 0 {
 		a.addAllToQueue(pl.Tracks)
 		return
 	}
 	a.toast = "正在载入歌单…"
 	gen := a.accountScope.Current()
 	go func() {
-		pl, err := fetchPlaylist(id)
+		pl, err := sourcePlaylist(ref)
 		a.post(func() {
 			if gen != a.accountScope.Current() {
 				return
@@ -317,3 +318,6 @@ func (a *app) queuePlaylist(id int64) {
 		})
 	}()
 }
+
+// settleQueueTakeOut is a no-op in Rhine, where queue removals apply immediately.
+func (a *app) settleQueueTakeOut() {}

@@ -15,13 +15,13 @@ import (
 	"github.com/egoist/mygo/ui"
 	"netease-music-mygo/internal/download"
 	"netease-music-mygo/internal/local"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 type musicRoot struct {
 	Path      string
-	Tracks    []netease.Track
-	OnlineIDs map[int64]int64 `json:",omitempty"` // local queue ID to the song ID in its tags
+	Tracks    []music.Track
+	OnlineIDs map[string]music.Ref `json:",omitempty"` // local queue ID to the song ref in its tags
 }
 
 type localLibraryState struct {
@@ -160,16 +160,16 @@ func (a *app) scanLocalLibrary(roots []musicRoot) {
 				failures++
 				continue
 			}
-			tracks := make([]netease.Track, 0, len(songs))
-			onlineIDs := make(map[int64]int64)
+			tracks := make([]music.Track, 0, len(songs))
+			onlineIDs := make(map[string]music.Ref)
 			for _, s := range songs {
 				if ctx.Err() != nil {
 					return
 				}
 				tr := download.FileTrack(s, artDir)
-				tr.ID = download.FileID(tr.LocalPath)
-				if s.NeteaseID > 0 {
-					onlineIDs[tr.ID] = s.NeteaseID
+				tr.ID = fmt.Sprint(download.FileID(tr.LocalPath))
+				if !s.Ref.IsZero() {
+					onlineIDs[tr.ID] = s.Ref
 				}
 				tracks = append(tracks, tr)
 			}

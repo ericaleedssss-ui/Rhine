@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // The album preview opens its complete text and can scroll to the final paragraph.
@@ -17,17 +17,17 @@ func TestAlbumIntroductionShowsFullText(t *testing.T) {
 	a.settings.Motion = "off"
 	a.route.page = pageAlbum
 	const last = "简介的最后一段"
-	al := &netease.AlbumProfile{
-		Album: netease.Album{ID: a.route.id, Name: "试音室"},
-		Songs: a.playlists[a.route.id].Tracks,
+	al := &music.AlbumPage{
+		Album:  music.Album{ID: a.route.ref.ID, Name: "试音室"},
+		Tracks: a.playlists[a.route.ref].Tracks,
 	}
-	a.albums[al.ID] = &albumData{album: al}
+	a.albums[a.route.ref] = &albumData{album: al}
 	tt := ui.NewTester(a.view, 960, 640)
 	tt.Frame()
 	if _, ok := tt.Find("专辑简介"); ok {
 		t.Fatal("an album without an introduction has a preview button")
 	}
-	al.Description = strings.Repeat("第一段，回放录音时听到的声音。\n\n", 45) + last
+	al.Album.Description = strings.Repeat("第一段，回放录音时听到的声音。\n\n", 45) + last
 	tt.Frame()
 	if os.Getenv("NM_FRAMES") != "" {
 		saveHomeAcceptance(t, "album-intro-preview", tt.Image())
@@ -37,7 +37,7 @@ func TestAlbumIntroductionShowsFullText(t *testing.T) {
 	}
 	tt.Frame()
 	v := &a.more.intro
-	if !v.open || v.title != "专辑简介" || v.text != al.Description || v.scroll.MaxY <= 0 {
+	if !v.open || v.title != "专辑简介" || v.text != al.Album.Description || v.scroll.MaxY <= 0 {
 		t.Fatal("the modal did not receive the complete scrollable introduction")
 	}
 	box, ok := tt.Find("专辑简介全文")

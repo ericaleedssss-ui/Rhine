@@ -11,7 +11,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 const (
@@ -93,12 +93,13 @@ func (a *app) rhineRecommendationPick(c *ui.Context, width, u float32) {
 		}
 		selected, copy := items[s.recommendationPick], items[s.recommendationText]
 		next := items[(s.recommendationPick+1)%len(items)]
-		coverArt := a.art.get(netease.Sized(selected.Cover, 256), false)
+		coverArt := a.art.get(music.SizedImage(selected.Cover, 256), false)
 		a.discoveryPickPaper(paper, coverArt, indexWidth, u, reduced)
-		a.art.get(netease.Sized(next.Cover, 256), false)
-		for _, item := range []netease.HomeRecommendation{selected, next} {
-			if item.Album && a.albums[item.ID] == nil {
-				a.loadAlbum(item.ID)
+		a.art.get(music.SizedImage(next.Cover, 256), false)
+		for _, item := range []homeRecommendation{selected, next} {
+			ref := accountRef(item.ID)
+			if item.Album && a.albums[ref] == nil {
+				a.loadAlbum(ref)
 			}
 		}
 		playing := a.discoveryOwns(selected) && a.pl.Playing()
@@ -178,8 +179,8 @@ func (a *app) rhineRecommendationPick(c *ui.Context, width, u float32) {
 					if i > 0 {
 						ui.Text(c, " / ")
 					}
-					if artist.ID > 0 {
-						a.link(c.Key(i), artist.Name, ink, a.pal.accent, route{page: pageArtist, id: artist.ID})
+					if artist.ID != "" {
+						a.link(c.Key(i), artist.Name, ink, a.pal.accent, route{page: pageArtist, ref: accountRef(artist.ID)})
 					} else {
 						ui.Text(c.Key(i), artist.Name)
 					}
@@ -290,30 +291,30 @@ func (s *homeSectionState) selectDiscoveryPick(c *ui.Context, next int, forward 
 	c.Invalidate()
 }
 
-func (a *app) discoveryPickCredit(item netease.HomeRecommendation) (artists []netease.Artist, note string) {
-	add := func(credits []netease.Artist) {
+func (a *app) discoveryPickCredit(item homeRecommendation) (artists []music.Artist, note string) {
+	add := func(credits []music.Artist) {
 		for _, artist := range credits {
 			artist.Name = strings.TrimSpace(artist.Name)
 			if artist.Name == "" {
 				continue
 			}
-			i := slices.IndexFunc(artists, func(existing netease.Artist) bool { return existing.Name == artist.Name })
+			i := slices.IndexFunc(artists, func(existing music.Artist) bool { return existing.Name == artist.Name })
 			if i < 0 {
 				artists = append(artists, artist)
-			} else if artists[i].ID <= 0 && artist.ID > 0 {
+			} else if artists[i].ID == "" && artist.ID != "" {
 				artists[i].ID = artist.ID
 			}
 		}
 	}
 	if item.Album {
-		d := a.albums[item.ID]
+		d := a.albums[accountRef(item.ID)]
 		if d == nil || d.loading {
 			return nil, "正在读取艺人"
 		}
 		if d.album != nil {
-			add(d.album.Artists)
+			add(d.album.Album.Artists)
 			if len(artists) == 0 {
-				for _, track := range d.album.Songs {
+				for _, track := range d.album.Tracks {
 					add(track.Artists)
 				}
 			}
@@ -335,15 +336,15 @@ func (a *app) discoveryPickCredit(item netease.HomeRecommendation) (artists []ne
 	if creator := strings.TrimSpace(item.Creator); creator != "" {
 		return nil, creator
 	}
-	if list := a.playlists[item.ID]; list != nil {
-		if creator := strings.TrimSpace(list.Creator.Nickname); creator != "" {
+	if list := a.playlists[accountRef(item.ID)]; list != nil {
+		if creator := strings.TrimSpace(list.Owner); creator != "" {
 			return nil, creator
 		}
 	}
 	return nil, "Rhine 编辑"
 }
 
-func (a *app) discoveryPickEmpty(c *ui.Context, section *homeSection[netease.HomeRecommendation], u float32) {
+func (a *app) discoveryPickEmpty(c *ui.Context, section *homeSection[homeRecommendation], u float32) {
 	ui.Column(c).Fill().Padding(18*u, 22*u).Gap(16 * u).AlignItems(ui.Start).Children(func() {
 		ui.Text(c, "今日为你推荐").FontSize(15 * u).FontWeight(800)
 		label := "暂无个性化推荐"
@@ -366,7 +367,7 @@ func (a *app) discoveryPickEmpty(c *ui.Context, section *homeSection[netease.Hom
 	})
 }
 
-func (a *app) discoveryPickIndex(c *ui.Context, items []netease.HomeRecommendation, width, u float32, reduced, hoverEnabled bool) {
+func (a *app) discoveryPickIndex(c *ui.Context, items []homeRecommendation, width, u float32, reduced, hoverEnabled bool) {
 	s := &a.homeSections
 	index := ui.Box(c).Absolute().Top(0).Bottom(0).Right(0).Width(width).Label("切换推荐")
 	index.Children(func() {
@@ -450,7 +451,7 @@ func (a *app) discoveryPickIndex(c *ui.Context, items []netease.HomeRecommendati
 	})
 }
 
-func (a *app) discoveryPickCover(c *ui.Context, item, previous netease.HomeRecommendation, bmp *ui.Bitmap, right, size, u, dir float32, elapsed time.Duration, playing, reduced, visible, cardHovered bool) {
+func (a *app) discoveryPickCover(c *ui.Context, item, previous homeRecommendation, bmp *ui.Bitmap, right, size, u, dir float32, elapsed time.Duration, playing, reduced, visible, cardHovered bool) {
 	radius := 8 * u
 	placeholder := a.homeCoverPlaceholder()
 	cover := ui.Box(c).Absolute().Right(right).Bottom(18*u).Size(size, size).Radius(radius).Background(placeholder)
@@ -466,7 +467,7 @@ func (a *app) discoveryPickCover(c *ui.Context, item, previous netease.HomeRecom
 			opacity = artIn(art, bmp)
 			hoverZoom = art.AnimateTo("hover", 1+.03*b2f(hot), ui.Animation{Duration: 500 * time.Millisecond, Ease: discoveryStrike})
 			if elapsed < pickCoverWipe {
-				before = bitmap(a.art.get(netease.Sized(previous.Cover, 256), false))
+				before = bitmap(a.art.get(music.SizedImage(previous.Cover, 256), false))
 				wipe = discoveryStrike(clamp01(float32(elapsed) / float32(pickCoverWipe)))
 			}
 			if elapsed < pickCoverZoom {

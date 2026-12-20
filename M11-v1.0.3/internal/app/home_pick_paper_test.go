@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Both ticket cutouts reveal the page while the recommendation cover changes.
@@ -34,10 +34,10 @@ func TestHomeDiscoveryTicket(t *testing.T) {
 		if i < len(colors) {
 			img := image.NewRGBA(image.Rect(0, 0, 32, 32))
 			draw.Draw(img, img.Bounds(), image.NewUniform(fixture.cover), image.Point{}, draw.Src)
-			a.art.add(netease.Sized(cover, 256), &artwork{bmp: ui.NewBitmap(img), tint: dominantColor(img)})
+			a.art.add(music.SizedImage(cover, 256), &artwork{bmp: ui.NewBitmap(img), tint: dominantColor(img)})
 		}
-		s.recommendations.items = append(s.recommendations.items, netease.HomeRecommendation{
-			ID: int64(i + 1), Key: fmt.Sprintf("ticket:%d", i), Title: "Wilhelm Kempff: The Art of Piano",
+		s.recommendations.items = append(s.recommendations.items, homeRecommendation{
+			ID: fmt.Sprintf("%d", i+1), Key: fmt.Sprintf("ticket:%d", i), Title: "Wilhelm Kempff: The Art of Piano",
 			Creator: "Wilhelm Kempff 等 4 位", Description: "专辑上线", Cover: cover,
 		})
 	}

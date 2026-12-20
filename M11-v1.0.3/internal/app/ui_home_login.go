@@ -9,7 +9,14 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
+)
+
+const (
+	qrExpired   = 800
+	qrWaiting   = 801
+	qrScanned   = 802
+	qrConfirmed = 803
 )
 
 var (
@@ -28,8 +35,8 @@ func (a *app) rhineGuestLogin(c *ui.Context, width, tear float32) ui.Element {
 		a.startLoginQR(true)
 	}
 	l.static = !a.homeMotion(c)
-	if l.inline && l.status == netease.QRWaiting && !l.deadline.IsZero() && !c.Now().Before(l.deadline) {
-		l.status = netease.QRExpired
+	if l.inline && l.status == qrWaiting && !l.deadline.IsZero() && !c.Now().Before(l.deadline) {
+		l.status = qrExpired
 		if l.cancel != nil {
 			l.cancel()
 		}
@@ -155,7 +162,7 @@ func (a *app) loginTicketQR(c *ui.Context, size float32, l *loginState) {
 	if !l.inline {
 		status, code = 0, nil
 	}
-	refresh := l.inline && (status == netease.QRExpired || l.err != "")
+	refresh := l.inline && (status == qrExpired || l.err != "")
 	var tile ui.Element
 	if refresh {
 		tile = ui.ButtonBase(c).Label("刷新二维码")
@@ -165,7 +172,7 @@ func (a *app) loginTicketQR(c *ui.Context, size float32, l *loginState) {
 	tile.Size(size, size).Shrink(0).Radius(12).Background(white).Clip().Center().Children(func() {
 		if code != nil {
 			modules := ui.Box(c.Key("modules")).Absolute().Left(0).Right(0).Top(0).Bottom(0).PassThrough()
-			if status == netease.QRConfirmed {
+			if status == qrConfirmed {
 				// Behind the admission stamp the old QR is a single dimmed
 				// bitmap, not hundreds of transformed squares and a blur pass.
 				if l.confirmedQR == nil {
@@ -176,23 +183,23 @@ func (a *app) loginTicketQR(c *ui.Context, size float32, l *loginState) {
 			} else {
 				pad := 4 * size / float32(code.Size+8)
 				modules.Draw(func(p *ui.Painter, r ui.Rect) { drawQR(p, r, code, pad) })
-				if status != netease.QRWaiting || refresh {
+				if status != qrWaiting || refresh {
 					modules.Blur(3).Opacity(.30)
 				}
 			}
-		} else if !refresh && status != netease.QRConfirmed {
+		} else if !refresh && status != qrConfirmed {
 			ui.Icon(c, loginScan).Size(30, 30).TextColor(loginInk.Alpha(.2))
 		}
 		switch {
 		case refresh:
 			ui.Text(c, "刷新").FontSize(11.5).FontWeight(600).TextColor(white).
 				Padding(6, 14).Radius(99).Background(loginTicket)
-		case status == netease.QRConfirmed:
+		case status == qrConfirmed:
 			a.loginAdmissionStamp(c.Key("stamp"), size, l)
-		case status == netease.QRScanned:
+		case status == qrScanned:
 			label, symbol, fill, ink := "已扫码", iconUser, ui.Hex("#d9d6dc"), loginMuted
 			ui.Column(c.Key("overlay")).AlignItems(ui.Center).Gap(8).Children(func() {
-				avatar := bitmap(a.art.get(netease.Sized(l.avatar, 160), false))
+				avatar := bitmap(a.art.get(music.SizedImage(l.avatar, 160), false))
 				if avatar != nil {
 					circle := ui.Box(c).Size(44, 44).Radius(22).Border(3, white)
 					region := artIn(circle, avatar)
@@ -217,13 +224,13 @@ func (a *app) loginTicketInfo(c *ui.Context, vertical bool, l *loginState) {
 		switch {
 		case l.err != "":
 			detail, timer = l.err, "点击二维码重试"
-		case l.status == netease.QRScanned:
+		case l.status == qrScanned:
 			title, detail, timer = "已扫码", "请在手机上\n点「确认登录」", "等待确认"
-		case l.status == netease.QRExpired:
+		case l.status == qrExpired:
 			title, detail, timer = "二维码已过期", "二维码 2 分钟有效\n点击二维码刷新", "已过期"
-		case l.status == netease.QRConfirmed:
+		case l.status == qrConfirmed:
 			title, detail, timer = "登录成功", "正在同步歌单…", "同步中"
-		case l.status == netease.QRWaiting:
+		case l.status == qrWaiting:
 			remaining := l.deadline.Sub(c.Now())
 			seconds := max(0, int(math.Ceil(remaining.Seconds())))
 			timer = fmt.Sprintf("等待扫码 · %d:%02d", seconds/60, seconds%60)
@@ -244,7 +251,7 @@ func (a *app) loginTicketInfo(c *ui.Context, vertical bool, l *loginState) {
 		}
 		ui.Row(c.Key("timer")).Gap(6).AlignItems(ui.Center).Children(func() {
 			dot, ink := loginOrange, loginPaper.Alpha(.55)
-			if l.status == netease.QRExpired || l.finished || l.err != "" {
+			if l.status == qrExpired || l.finished || l.err != "" {
 				dot, ink = loginMuted, loginMuted
 			}
 			ui.Box(c).Size(6, 6).Shrink(0).Radius(3).Background(dot)
@@ -313,7 +320,8 @@ func loginCookieValues(header string) (login, csrf string) {
 }
 
 func (a *app) submitLoginCookie() {
-	login, csrf := loginCookieValues(a.login.draft)
+	draft := strings.TrimSpace(a.login.draft)
+	login, _ := loginCookieValues(draft)
 	if login == "" {
 		a.login.err = "请粘贴包含 MUSIC_U 的 Cookie"
 		return
@@ -325,17 +333,28 @@ func (a *app) submitLoginCookie() {
 		return
 	}
 	go func() {
-		session, err := netease.PrepareCookieLogin(ctx, login, csrf)
+		mem := accountExtensions().Membership
+		var acc *music.Account
+		var err error
+		if mem == nil {
+			err = music.ErrUnsupported
+		} else {
+			acc, err = mem.ImportCookie(ctx, draft)
+		}
 		a.post(func() {
 			if !a.acceptsLogin(gen) {
 				return
 			}
-			if err != nil {
+			if err != nil || acc == nil {
 				a.login.busy = false
 				a.login.err = "登录失败，请检查 Cookie 是否有效"
 				return
 			}
-			a.acceptLoginSession(gen, session)
+			a.login.busy = false
+			a.login.finished = true
+			a.login.status = qrConfirmed
+			a.login.stampAt = time.Now()
+			a.signedIn(acc)
 		})
 	}()
 }

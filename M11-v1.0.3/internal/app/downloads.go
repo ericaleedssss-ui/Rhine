@@ -7,16 +7,28 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 
 	"netease-music-mygo/internal/download"
 	"netease-music-mygo/internal/local"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
+	"netease-music-mygo/internal/store/legacy"
 )
 
 // fetchDownload saves a song; tests replace it.
-var fetchDownload = download.FetchAs
+var fetchDownload = func(ctx context.Context, tr music.Track, level, dir string, l download.Layout, progress download.Progress) (download.Item, error) {
+	src := sourceExtensions(tr.Ref()).Download
+	if src == nil {
+		return download.Item{}, music.ErrUnsupported
+	}
+	f, err := download.FetchAs(ctx, src, tr, level, dir, l, progress)
+	if err != nil {
+		return download.Item{}, err
+	}
+	return download.Item{Track: tr, Path: f.Path, Level: f.Level, Size: f.Size, At: time.Now()}, nil
+}
 
 func (a *app) downloadLayout() download.Layout {
 	return download.Layout{Folder: a.settings.DownloadDirs, Name: a.settings.DownloadName}
@@ -41,7 +53,7 @@ var chooseDownloadFolder = func(parent *mygo.Window, start string) (string, erro
 
 // downloadJob is the song being saved now, and how far it has come.
 type downloadJob struct {
-	track netease.Track
+	track music.Track
 	got   int64
 	total int64
 }
@@ -170,12 +182,10 @@ func (a *app) downloadCoverDir() string {
 
 // downloadTracks are the downloaded songs as the player queues them: each
 // one plays from its file, whatever NetEase would say of the song now.
-func (a *app) downloadTracks() []netease.Track {
-	tracks := make([]netease.Track, 0, len(a.downloads))
-	for _, it := range a.downloads {
-		tr := it.Track
-		tr.LocalPath, tr.Privilege, tr.Fee, tr.ProgramID, tr.Reason = it.Path, nil, 0, 0, ""
-		tracks = append(tracks, tr)
+func (a *app) downloadTracks() []music.Track {
+	tracks := make([]music.Track, len(a.downloads))
+	for i, it := range a.downloads {
+		tracks[i] = legacy.FromFile(it.Track, it.Path)
 	}
 	return tracks
 }
@@ -196,9 +206,9 @@ func (a *app) downloadBytes() int64 {
 }
 
 // downloaded reports whether the song is already saved.
-func (a *app) downloaded(id int64) bool {
+func (a *app) downloaded(ref music.Ref) bool {
 	for _, it := range a.downloads {
-		if it.Track.ID == id {
+		if it.Track.Ref() == ref {
 			if _, err := os.Stat(it.Path); err == nil {
 				return true
 			}
@@ -208,28 +218,28 @@ func (a *app) downloaded(id int64) bool {
 }
 
 // startDownload adds a song to what is downloaded, or says why it cannot.
-func (a *app) startDownload(tr netease.Track) {
-	if tr.LocalPath != "" || tr.ProgramID != 0 {
+func (a *app) startDownload(tr music.Track) {
+	if tr.LocalPath != "" || tr.IsEpisode() || tr.Source == music.Local {
 		return
 	}
-	if !tr.Playable() {
+	if tr.Unavailable {
 		a.toast = "这首歌暂时没有下载权限"
 		a.redraw()
 		return
 	}
 	a.loadDownloads(false)
-	if a.downloaded(tr.ID) {
+	if a.downloaded(tr.Ref()) {
 		a.toast = "这首歌已经下载过了"
 		a.redraw()
 		return
 	}
-	if a.downloadJob != nil && a.downloadJob.track.ID == tr.ID {
+	if a.downloadJob != nil && a.downloadJob.track.Ref() == tr.Ref() {
 		a.toast = "这首歌正在下载"
 		a.redraw()
 		return
 	}
 	for _, queued := range a.downloadQueue {
-		if queued.ID == tr.ID {
+		if queued.Ref() == tr.Ref() {
 			a.toast = "这首歌已经在下载队列里"
 			a.redraw()
 			return
@@ -237,7 +247,7 @@ func (a *app) startDownload(tr netease.Track) {
 	}
 	a.downloadQueue = append(a.downloadQueue, tr)
 	// Asked again, a song that failed is tried again, not listed twice.
-	a.dropFailedDownloads(tr.ID)
+	a.dropFailedDownloads(tr.Ref())
 	a.toast = "已加入下载：" + tr.Name
 	a.pumpDownload()
 	a.saveDownloadQueue()
@@ -293,7 +303,7 @@ func (a *app) pumpDownload() {
 // finishDownload lists what arrived, or says why it did not, and starts the
 // next one queued.
 func (a *app) finishDownload(item download.Item, err error) {
-	var tr netease.Track
+	var tr music.Track
 	if a.downloadJob != nil {
 		tr = a.downloadJob.track
 	}
@@ -313,7 +323,7 @@ func (a *app) finishDownload(item download.Item, err error) {
 			if local.PathKey(old.Path) == local.PathKey(item.Path) {
 				return true
 			}
-			if !old.ReadOnly && item.Track.ID > 0 && old.Track.ID == item.Track.ID {
+			if !old.ReadOnly && item.Track.Source != music.Local && old.Track.Ref() == item.Track.Ref() {
 				_, err := os.Stat(old.Path)
 				return os.IsNotExist(err)
 			}
@@ -329,7 +339,10 @@ func (a *app) finishDownload(item download.Item, err error) {
 		}
 	case errors.Is(err, context.Canceled):
 		a.toast = "已取消下载"
-	case errors.Is(err, netease.ErrUnavailable):
+	case errors.Is(err, music.ErrNoCopyright):
+		a.toast = "这首歌暂无版权，不能下载"
+		a.failDownload(tr, "暂无版权")
+	case errors.Is(err, music.ErrUnavailable):
 		a.toast = "这首歌暂时不能下载"
 		a.failDownload(tr, "没有下载权限")
 	default:
@@ -389,7 +402,7 @@ func folderRoot(dir string) bool {
 
 // downloadedSongActions lists what can be done with a song whose file is
 // here: its title or path copied, and its file shown in the file manager.
-func (a *app) downloadedSongActions(tr *netease.Track) [][]menuAction {
+func (a *app) downloadedSongActions(tr *music.Track) [][]menuAction {
 	groups := [][]menuAction{
 		{
 			{label: "复制歌名", icon: iconCopy, do: func() { copyText(tr.Name) }},

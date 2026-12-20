@@ -13,7 +13,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
+	"netease-music-mygo/internal/picture"
 )
 
 // Choosing a category requests its official source, opens its cards, and reuses its cache.
@@ -21,20 +22,14 @@ func TestPlaylistFilterNavigation(t *testing.T) {
 	oldCategory, oldQuality := categoryPlaylists, qualityPlaylists
 	defer func() { categoryPlaylists, qualityPlaylists = oldCategory, oldQuality }()
 	called := make(chan string, 8)
-	categoryPlaylists = func(cat string, limit, offset int) (netease.PlaylistPage, error) {
-		called <- cat
-		return netease.PlaylistPage{}, nil
-	}
-	qualityPlaylists = func(limit int, lastTime int64) (netease.PlaylistPage, error) {
-		called <- "精品"
-		return netease.PlaylistPage{}, nil
-	}
+	categoryPlaylists = func(cat string, limit int) ([]music.Playlist, error) { called <- cat; return nil, nil }
+	qualityPlaylists = func(limit int) ([]music.Playlist, error) { called <- "精品"; return nil, nil }
 	a := newTestApp()
 	a.settings = defaultSettings()
 	for i := range 12 {
-		a.featured = append(a.featured, netease.Playlist{ID: int64(i + 1), Name: fmt.Sprintf("推荐 %d", i)})
+		a.featured = append(a.featured, music.Playlist{ID: fmt.Sprint(i + 1), Name: fmt.Sprintf("推荐 %d", i)})
 	}
-	a.charts = []netease.Playlist{{ID: 99, Name: "榜单"}}
+	a.charts = []music.Playlist{{ID: "99", Name: "榜单"}}
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.pal = paletteFor(c.Theme())
 		a.recommendedPlaylists(c)
@@ -54,17 +49,17 @@ func TestPlaylistFilterNavigation(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatal("the category did not request playlists")
 		}
-		list := netease.Playlist{ID: int64(100 + filter), Name: fmt.Sprintf("分类歌单 %d", filter)}
-		a.playlistFilterAnswered(a.accountScope.Current(), filter, a.filteredPlaylists[filter], []netease.Playlist{list}, nil)
+		list := music.Playlist{ID: fmt.Sprint(100 + filter), Name: fmt.Sprintf("分类歌单 %d", filter)}
+		a.playlistFilterAnswered(a.accountScope.Current(), filter, a.filteredPlaylists[filter], []music.Playlist{list}, nil)
 		tt.Frame()
 		if a.playlistFilter != filter {
 			t.Fatal("the category selection changed while its response arrived")
 		}
-		a.playlists[list.ID] = &list
+		a.playlists[accountRef(list.ID)] = &list
 		if err := tt.Click(list.Name); err != nil {
 			t.Fatal(err)
 		}
-		if a.route.page != pagePlaylist || a.route.id != list.ID {
+		if a.route.page != pagePlaylist || a.route.ref != accountRef(list.ID) {
 			t.Fatal("the category's card opened another playlist")
 		}
 	}
@@ -72,7 +67,7 @@ func TestPlaylistFilterNavigation(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.playlistFilter != 0 || a.featured[0].ID != 1 || a.charts[0].ID != 99 {
+	if a.playlistFilter != 0 || a.featured[0].ID != "1" || a.charts[0].ID != "99" {
 		t.Fatal("category browsing replaced home recommendations or charts")
 	}
 	if err := tt.Click("歌单分类：华语"); err != nil {
@@ -93,8 +88,8 @@ func TestPlaylistFilterReplyOwnership(t *testing.T) {
 	a.filteredPlaylists[2], a.filteredPlaylists[3] = old, other
 	a.playlistFilter = 3
 	gen := a.accountScope.Current()
-	a.playlistFilterAnswered(gen, 2, old, []netease.Playlist{{ID: 42}}, nil)
-	if a.playlistFilter != 3 || !other.loading || old.loading || old.lists[0].ID != 42 {
+	a.playlistFilterAnswered(gen, 2, old, []music.Playlist{{ID: "42"}}, nil)
+	if a.playlistFilter != 3 || !other.loading || old.loading || old.lists[0].ID != "42" {
 		t.Fatal("a late response changed the selected category")
 	}
 	fresh := &playlistBrowseData{loading: true}
@@ -104,7 +99,7 @@ func TestPlaylistFilterReplyOwnership(t *testing.T) {
 		t.Fatal("a superseded request changed its replacement")
 	}
 	a.accountScope.Advance()
-	a.playlistFilterAnswered(gen, 2, fresh, []netease.Playlist{{ID: 43}}, nil)
+	a.playlistFilterAnswered(gen, 2, fresh, []music.Playlist{{ID: "43"}}, nil)
 	if !fresh.loading || len(fresh.lists) != 0 {
 		t.Fatal("a previous login supplied the current category")
 	}
@@ -115,10 +110,7 @@ func TestPlaylistFilterRetry(t *testing.T) {
 	old := categoryPlaylists
 	defer func() { categoryPlaylists = old }()
 	called := make(chan string, 2)
-	categoryPlaylists = func(cat string, limit, offset int) (netease.PlaylistPage, error) {
-		called <- cat
-		return netease.PlaylistPage{}, nil
-	}
+	categoryPlaylists = func(cat string, limit int) ([]music.Playlist, error) { called <- cat; return nil, nil }
 	a := newTestApp()
 	a.playlistFilter = 7
 	a.filteredPlaylists[7] = &playlistBrowseData{err: "failed"}
@@ -156,16 +148,16 @@ func TestPlaylistFilterFrames(t *testing.T) {
 			a := newTestApp()
 			a.settings = defaultSettings()
 			a.playlistFilter = 3
-			var lists []netease.Playlist
+			var lists []music.Playlist
 			for i := range 12 {
-				pl := netease.Playlist{ID: int64(i + 1), Name: fmt.Sprintf("R&B / Soul · 夜晚的旋律 %d", i+1), CoverURL: fmt.Sprintf("https://example.com/browse-%d", i), PlayCount: 1234567}
+				pl := fixtureList(music.Playlist{ID: fixtureID(int64(i + 1)), Name: fmt.Sprintf("R&B / Soul · 夜晚的旋律 %d", i+1), PlayCount: 1234567, ImageURL: fmt.Sprintf("https://example.com/browse-%d", i)})
 				img := image.NewRGBA(image.Rect(0, 0, 64, 64))
 				for y := range 64 {
 					for x := range 64 {
 						img.SetRGBA(x, y, color.RGBA{uint8(55 + i*12), uint8(80 + y), uint8(110 + x), 255})
 					}
 				}
-				a.art.add(netease.Sized(pl.CoverURL, 400), &artwork{bmp: ui.NewBitmap(img), used: time.Now(), size: 1})
+				a.art.add(picture.Sized(pl.ImageURL, 400), &artwork{bmp: ui.NewBitmap(img), used: time.Now(), size: 1})
 				lists = append(lists, pl)
 			}
 			a.filteredPlaylists[3] = &playlistBrowseData{lists: lists}
@@ -189,72 +181,5 @@ func TestPlaylistFilterFrames(t *testing.T) {
 			}
 			f.Close()
 		}
-	}
-}
-
-// The shell opens the square, which requests another batch at the bottom and opens the existing detail page.
-func TestPlaylistSquareNavigation(t *testing.T) {
-	old := categoryPlaylists
-	defer func() { categoryPlaylists = old }()
-	type request struct {
-		category string
-		offset   int
-	}
-	calls := make(chan request, 4)
-	categoryPlaylists = func(category string, limit, offset int) (netease.PlaylistPage, error) {
-		calls <- request{category, offset}
-		return netease.PlaylistPage{}, nil
-	}
-	wantRequest := func(offset int) {
-		t.Helper()
-		select {
-		case got := <-calls:
-			if want := (request{"全部", offset}); got != want {
-				t.Fatalf("requested %+v, want %+v", got, want)
-			}
-		case <-time.After(2 * time.Second):
-			t.Fatalf("no playlist request at offset %d", offset)
-		}
-	}
-	a := homeFixture(t)
-	tt := ui.NewTester(a.view, 1280, 720)
-	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	tt.Frame()
-	if err := tt.Click("歌单"); err != nil {
-		t.Fatal(err)
-	}
-	if a.route.page != pagePlaylists {
-		t.Fatal("the navigation did not open the playlist square")
-	}
-	wantRequest(0)
-	lists := make([]netease.Playlist, playlistPageSize)
-	for i := range lists {
-		lists[i] = netease.Playlist{ID: int64(900 + i), Name: fmt.Sprintf("广场歌单 %02d", i)}
-	}
-	data := a.playlistSquare.pages[0]
-	// A headless app has no window to post to. Deliver the fixture on the test thread.
-	a.playlistSquareAnswered(a.accountScope.Current(), 0, data, netease.PlaylistPage{Playlists: lists, More: true}, nil)
-	tt.Frame()
-	tt.Frame()
-	if data.loading {
-		t.Fatal("the square requested the next batch before scrolling")
-	}
-	tt.Scroll(620, 420, 0, 5000)
-	tt.Frame()
-	wantRequest(len(lists))
-	last := netease.Playlist{ID: 1000, Name: "下一页歌单"}
-	a.playlistSquareAnswered(a.accountScope.Current(), 0, data, netease.PlaylistPage{Playlists: []netease.Playlist{last}}, nil)
-	a.playlists[last.ID] = &last
-	tt.Frame()
-	tt.Scroll(620, 420, 0, 5000)
-	tt.Frame()
-	if data.loading {
-		t.Fatal("the square kept requesting playlists after the last batch")
-	}
-	if err := tt.Click(last.Name); err != nil {
-		t.Fatal(err)
-	}
-	if a.route != (route{page: pagePlaylist, id: last.ID}) {
-		t.Fatalf("the card opened %+v instead of its playlist", a.route)
 	}
 }

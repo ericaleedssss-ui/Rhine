@@ -1,4 +1,3 @@
-// Adapted from Cloudy v1.3.3 (AGPL-3.0).
 package player
 
 import (
@@ -214,8 +213,8 @@ var goStreamVtbl = sync.OnceValue(func() *[14]uintptr {
 
 // size is the download's whole length, waited for if it is not known.
 func (s *goStream) size() int64 {
-	if size := s.dl.totalSize(); size > 0 {
-		return size
+	if s.dl.size > 0 {
+		return s.dl.size
 	}
 	return s.dl.waitFor(1 << 62)
 }

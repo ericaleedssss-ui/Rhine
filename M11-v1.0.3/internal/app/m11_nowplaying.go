@@ -2,14 +2,16 @@ package app
 
 import (
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"time"
 )
 
 type moreState struct {
 	npPortrait bool
-	rowActs    int64
+	rowActs    music.TrackKey
 	intro      introState
+	introCache map[music.Ref]artistIntro
+	social     pageSocial
 	switchedAt time.Time
 	gridCols   int
 	capsule    struct {
@@ -32,8 +34,13 @@ type moreState struct {
 	volumeAt time.Time
 }
 
-var trackDetails = netease.SongDetails
-var fetchPlaylist = netease.PlaylistDetail
+var trackDetails = func(source string, ids []string) ([]music.Track, error) {
+	if source == "" {
+		source = accountSource
+	}
+	return sourceDetails(source, ids)
+}
+var fetchPlaylist = sourcePlaylist
 
 func (a *app) say(what, msg string) {
 	if msg == "" {

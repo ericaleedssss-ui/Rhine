@@ -1,15 +1,18 @@
 package player
 
 import (
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
+	"netease-music-mygo/internal/music"
 )
 
 const listeningInterval = 500 * time.Millisecond
 
 func (p *Player) armListening() {
-	if p.ListeningProgress == nil || p.track == nil || p.track.ProgramID != 0 ||
+	if p.ListeningProgress == nil || p.track == nil || p.track.IsEpisode() ||
 		p.out == nil || p.info == nil || p.loading || p.seeking || !p.playing {
 		return
 	}
@@ -67,4 +70,59 @@ func (p *Player) ResetListeningSample() {
 func (p *Player) RestartListeningSample() {
 	p.ResetListeningSample()
 	p.armListening()
+}
+
+// FinishListening flushes the last listening sample before shutdown.
+func (p *Player) FinishListening() {
+	p.ResetListeningSample()
+}
+
+// PlayQueueFrom starts playback of tracks at start from the given position.
+func (p *Player) PlayQueueFrom(tracks []music.Track, start int, from time.Duration) {
+	p.PlayQueueAt(tracks, start, from)
+}
+
+// RefreshLocalArtwork refreshes now-playing artwork if the active local file matches path.
+func (p *Player) RefreshLocalArtwork(path string) {
+	if p.track == nil || strings.TrimSpace(path) == "" {
+		return
+	}
+	if strings.EqualFold(filepath.Clean(p.track.LocalPath), filepath.Clean(path)) {
+		p.RefreshCover()
+	}
+}
+
+// InvalidateNextLyrics clears any preloaded next-track lyrics matching match.
+func (p *Player) InvalidateNextLyrics(match func(music.Track) bool) {
+	if p.pre != nil && match != nil && match(p.pre.track) {
+		p.pre.words = p.startLyrics(p.pre.track)
+	}
+}
+
+// RefreshTransitions re-arms transition watching after crossfade/automix settings change.
+func (p *Player) RefreshTransitions() {
+	p.cutTail()
+	p.disarm()
+	p.endFade, p.endWait, p.fadeInNext = 0, 0, 0
+	if p.watchDone != nil {
+		close(p.watchDone)
+		p.watchDone = nil
+	}
+	if p.pre != nil {
+		p.pre.discard()
+		p.pre = nil
+	}
+	if p.ending != nil {
+		p.ending.stop()
+		p.ending = nil
+	}
+	if d := p.Duration(); p.playing && !p.loading && p.out != nil && p.info != nil && d > 0 {
+		p.watchDone = make(chan struct{})
+		go p.watchEnd(p.gen, p.out, d, p.watchDone)
+	}
+}
+
+// Transitioning reports whether a crossfade or smart transition is currently active.
+func (p *Player) Transitioning() bool {
+	return p.tail != nil || p.crossing != nil || p.crossNext != nil || p.armed != nil
 }

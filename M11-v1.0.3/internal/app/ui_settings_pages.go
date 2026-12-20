@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
 )
 
 // The settings are sorted by where a setting shows, not by how it is
@@ -110,7 +109,7 @@ func (a *app) thumbTint() ui.Color {
 		return t
 	}
 	if tr := a.pl.Current(); tr != nil {
-		if art := a.art.peek(netease.Sized(tr.Album.PicURL, 96)); art != nil {
+		if art := a.art.peek(sizedImage(tr.Album.ImageURL, 96)); art != nil {
 			return art.tint
 		}
 	}

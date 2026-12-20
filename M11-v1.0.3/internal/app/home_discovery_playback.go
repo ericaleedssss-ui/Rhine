@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/player"
 )
 
@@ -18,13 +18,13 @@ type discoveryPlaybackState struct {
 	started            time.Time
 }
 
-func (a *app) discoveryOwns(item netease.HomeRecommendation) bool {
+func (a *app) discoveryOwns(item homeRecommendation) bool {
 	s := &a.homeSections.discoveryPlayback
 	return s.key != "" && s.key == item.Key &&
 		s.generation == a.pl.RadioGeneration() && a.pl.Current() != nil
 }
 
-func (a *app) toggleDiscoveryPlayback(item netease.HomeRecommendation, now time.Time) {
+func (a *app) toggleDiscoveryPlayback(item homeRecommendation, now time.Time) {
 	s := &a.homeSections.discoveryPlayback
 	if s.pending == item.Key {
 		return
@@ -40,8 +40,8 @@ func (a *app) toggleDiscoveryPlayback(item netease.HomeRecommendation, now time.
 		return
 	}
 	request, req := s.intent, a.requestPlay()
-	start := func(tracks []netease.Track, pl *netease.Playlist) {
-		if !slices.ContainsFunc(tracks, func(t netease.Track) bool { return t.Playable() }) {
+	start := func(tracks []music.Track, pl *music.Playlist) {
+		if !slices.ContainsFunc(tracks, func(t music.Track) bool { return !t.Unavailable }) {
 			a.toast = "这组推荐暂无可播放歌曲"
 			return
 		}
@@ -49,9 +49,9 @@ func (a *app) toggleDiscoveryPlayback(item netease.HomeRecommendation, now time.
 		s.key, s.generation, s.started = item.Key, a.pl.RadioGeneration(), now
 	}
 	if len(item.Tracks) > 0 {
-		var pl *netease.Playlist
-		if item.ID > 0 && !item.Album {
-			pl = &netease.Playlist{ID: item.ID, Name: item.Title, CoverURL: item.Cover}
+		var pl *music.Playlist
+		if item.ID != "" && !item.Album {
+			pl = &music.Playlist{ID: item.ID, Name: item.Title, ImageURL: item.Cover}
 		}
 		start(item.Tracks, pl)
 		return
@@ -68,38 +68,39 @@ func (a *app) toggleDiscoveryPlayback(item netease.HomeRecommendation, now time.
 			fn()
 		})
 	}
+	ref := accountRef(item.ID)
 	if item.Album {
-		if data := a.albums[item.ID]; data != nil && data.album != nil {
-			start(data.album.Songs, nil)
+		if data := a.albums[ref]; data != nil && data.album != nil {
+			start(data.album.Tracks, nil)
 			return
 		}
 		s.pending = item.Key
 		go func() {
-			album, err := albumDetail(item.ID)
+			album, err := sourceAlbum(ref)
 			post(func() {
 				if err != nil || album == nil {
 					a.toast = "专辑暂时无法播放"
 					return
 				}
-				a.albums[item.ID] = &albumData{album: album}
-				start(album.Songs, nil)
+				a.albums[ref] = &albumData{album: album}
+				start(album.Tracks, nil)
 			})
 		}()
 		return
 	}
-	if pl := a.playlists[item.ID]; pl != nil {
+	if pl := a.playlists[ref]; pl != nil {
 		start(pl.Tracks, pl)
 		return
 	}
 	s.pending = item.Key
 	go func() {
-		pl, err := fetchPlaylist(item.ID)
+		pl, err := sourcePlaylist(ref)
 		post(func() {
 			if err != nil || pl == nil {
 				a.toast = "歌单暂时无法播放"
 				return
 			}
-			a.playlists[item.ID] = pl
+			a.playlists[ref] = pl
 			start(pl.Tracks, pl)
 		})
 	}()
@@ -120,7 +121,7 @@ type discoveryPlayHover struct {
 	shown           bool
 }
 
-func (a *app) discoveryPlayButton(c *ui.Context, item netease.HomeRecommendation, size float32, fg, bg ui.Color, disabled, radar bool, interaction discoveryPlayInteraction) ui.Element {
+func (a *app) discoveryPlayButton(c *ui.Context, item homeRecommendation, size float32, fg, bg ui.Color, disabled, radar bool, interaction discoveryPlayInteraction) ui.Element {
 	playing := a.discoveryOwns(item) && a.pl.Playing()
 	label := "播放" + item.Title
 	if !radar {

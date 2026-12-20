@@ -7,21 +7,21 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/lyrics"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // timedLyricsState owns the viewport shared by the Now Playing lyrics and
 // podcast captions. Desktop lyrics, stage and parsing do not own this scroll.
 type timedLyricsState struct {
-	track  int64
+	track  music.TrackKey
 	at     int
 	scroll ui.ScrollState
 	glide  lyricGlide
 	dots   lyricDots
 }
 
-// showTrack starts a new viewport only when the displayed track ID changes.
-func (v *timedLyricsState) showTrack(id int64) {
+// showTrack starts a new viewport only when the displayed track changes.
+func (v *timedLyricsState) showTrack(id music.TrackKey) {
 	if v.track != id {
 		*v = timedLyricsState{track: id}
 		v.reanchor()
@@ -34,7 +34,7 @@ func (v *timedLyricsState) reanchor() { v.at = -2 }
 
 // viewport steps the shared scroll clock before constructing either view.
 // The perspective layout needs the pre-step offset to align its arc.
-func (v *timedLyricsState) viewport(c *ui.Context, key string, id int64, h float32) (scroll ui.Element, beforeY, lag float32) {
+func (v *timedLyricsState) viewport(c *ui.Context, key string, id music.TrackKey, h float32) (scroll ui.Element, beforeY, lag float32) {
 	v.showTrack(id)
 	beforeY = v.scroll.Y
 	lag = v.glide.step(c, &v.scroll)
@@ -44,7 +44,7 @@ func (v *timedLyricsState) viewport(c *ui.Context, key string, id int64, h float
 
 // lyricsPane shows the lyrics of tr, and reports whether it has any, for
 // their tools to show with them.
-func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolSet {
+func (a *app) lyricsPane(c *ui.Context, tr *music.Track, h float32) lyricToolSet {
 	pl := a.pl
 	lines, loaded := a.shownLyrics()
 	if len(lines) == 0 {
@@ -68,7 +68,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolS
 		a.plainLyrics(c, "plain-lyrics", lines, 24*a.lyricScale(), false)
 		return lyricToolsPlain
 	}
-	shift := a.lyricShift(tr.ID)
+	shift := a.lyricShift(tr.Ref())
 	pos := a.lyricNow(c.Now(), pl)
 	cur := lyrics.Index(lines, pos)
 	// Redraw as the next line begins.
@@ -76,7 +76,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) lyricToolS
 		c.After(lines[cur+1].At - pos + 20*time.Millisecond)
 	}
 	v := &a.timedLyrics
-	scroll, beforeY, lag := v.viewport(c, "lyrics", tr.ID, h)
+	scroll, beforeY, lag := v.viewport(c, "lyrics", tr.Key(), h)
 	a.lyricFace(scroll)
 	// The lines dissolve at the pane's edges rather than being cut there:
 	// a blurred line cut in half showed as a hard seam. The perspective

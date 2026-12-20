@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Retained only for existing sidebar/collection fixtures. Production uses
@@ -81,7 +81,7 @@ func (a *app) navItem(c *ui.Context, icon *ui.SVG, label string, r route) {
 	}
 }
 
-func (a *app) sidebarNowPlaying(c *ui.Context, tr *netease.Track) {
+func (a *app) sidebarNowPlaying(c *ui.Context, tr *music.Track) {
 	p := a.pal
 	card := ui.ButtonBase(c.Key("np-card")).Gap(10).Padding(8).Radius(14).AlignItems(ui.Center).FocusRing(false).Label("正在播放")
 	bg := p.hover
@@ -90,7 +90,7 @@ func (a *app) sidebarNowPlaying(c *ui.Context, tr *netease.Track) {
 	}
 	card.Background(card.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond}))
 	card.Children(func() {
-		a.cover(c, tr.Album.PicURL, 96, 40, 8).Shadow(0, 2, 6, 0, p.cardShade)
+		a.cover(c, tr.Album.ImageURL, 96, 40, 8).Shadow(0, 2, 6, 0, p.cardShade)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
 			ui.Text(c, tr.Name).FontSize(12.5).FontWeight(600).SingleLine()
 			a.artistLinks(c, tr, p.muted, p.text).FontSize(11.5).SingleLine()
@@ -166,9 +166,9 @@ func (a *app) accountRow(c *ui.Context) {
 		return
 	}
 	prof := a.profile
-	b.Label(prof.Nickname).Expanded(a.accountOpen).Children(func() {
-		a.avatar(c, prof.AvatarURL, 26, p.press)
-		ui.Text(c, prof.Nickname).FontSize(13).FontWeight(600).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+	b.Label(prof.Name).Expanded(a.accountOpen).Children(func() {
+		a.avatar(c, prof.ImageURL, 26, p.press)
+		ui.Text(c, prof.Name).FontSize(13).FontWeight(600).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		ui.Icon(c, iconUpDown).Size(13, 13).TextColor(p.faint)
 	})
 	if b.Clicked() {
@@ -196,7 +196,7 @@ func (a *app) accountMenu(c *ui.Context, row ui.Element) {
 		}
 		if a.menuItem(c, iconUser, "我的主页", "").AutoFocus().Clicked() {
 			a.accountOpen = false
-			a.open(route{page: pageUser, id: a.profile.UserID})
+			a.open(route{page: pageUser, ref: accountRef(a.profile.ID)})
 		}
 		if a.menuItem(c, iconSettings, "设置…", shortcut).Clicked() {
 			a.accountOpen = false
@@ -213,7 +213,7 @@ func (a *app) accountMenu(c *ui.Context, row ui.Element) {
 // myPlaylists lists the listener's playlists under a header that opens
 // and closes them: those they made, if mine, with a button to make one
 // and a menu to rename them, or else with a menu to unsave them.
-func (a *app) myPlaylists(c *ui.Context, title string, lists []netease.Playlist, mine bool, collapsed *bool) {
+func (a *app) myPlaylists(c *ui.Context, title string, lists []music.Playlist, mine bool, collapsed *bool) {
 	if len(lists) == 0 {
 		return
 	}
@@ -264,11 +264,12 @@ func (a *app) myPlaylists(c *ui.Context, title string, lists []netease.Playlist,
 }
 
 // playlistRows lists playlists in the sidebar.
-func (a *app) playlistRows(c *ui.Context, lists []netease.Playlist, mine bool) {
+func (a *app) playlistRows(c *ui.Context, lists []music.Playlist, mine bool) {
 	p := a.pal
 	for i := range lists {
 		pl := &lists[i]
-		selected := a.route.page == pagePlaylist && a.route.id == pl.ID && !a.nowPlaying
+		ref := listRef(pl)
+		selected := a.route.page == pagePlaylist && a.route.ref == ref && !a.nowPlaying
 		d := a.side()
 		b := ui.ButtonBase(c.Key(pl.ID)).Height(d.row).PaddingX(8).Gap(10).Radius(8).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(pl.Name)
 		if b.Hovered() && !selected {
@@ -282,15 +283,15 @@ func (a *app) playlistRows(c *ui.Context, lists []netease.Playlist, mine bool) {
 			ui.Text(c, pl.Name).FontSize(d.text).SingleLine().Shrink(1).MinWidth(0)
 		})
 		switch {
-		case mine && pl.SpecialType != 5:
+		case mine && !pl.Fixed:
 			a.contextMenu(b, false, func() [][]menuAction { return a.playlistMenu(pl) }, nil)
 		case !mine:
 			a.contextMenu(b, false, func() [][]menuAction {
-				return [][]menuAction{{{label: "取消收藏", do: func() { a.toggleSaved(*pl) }}}}
+				return [][]menuAction{{{label: "取消收藏", do: func() { a.toggleSaved(ref, *pl) }}}}
 			}, nil)
 		}
 		if b.Clicked() {
-			a.open(route{page: pagePlaylist, id: pl.ID})
+			a.open(route{page: pagePlaylist, ref: ref})
 		}
 	}
 }
@@ -347,7 +348,7 @@ func (a *app) myAlbumsSection(c *ui.Context) {
 }
 
 // albumRows lists saved albums in the sidebar.
-func (a *app) albumRows(c *ui.Context, albums []netease.AlbumProfile) {
+func (a *app) albumRows(c *ui.Context, albums []music.Album) {
 	p := a.pal
 	if len(albums) == 0 {
 		label := "还没有收藏专辑"
@@ -359,7 +360,8 @@ func (a *app) albumRows(c *ui.Context, albums []netease.AlbumProfile) {
 	}
 	for i := range albums {
 		al := &albums[i]
-		selected := a.route.page == pageAlbum && a.route.id == al.ID && !a.nowPlaying
+		ref := accountRef(al.ID)
+		selected := a.route.page == pageAlbum && a.route.ref == ref && !a.nowPlaying
 		d := a.side()
 		b := ui.ButtonBase(c.Key(al.ID)).Height(d.row).PaddingX(8).Gap(10).Radius(8).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(al.Name)
 		if b.Hovered() && !selected {
@@ -369,7 +371,7 @@ func (a *app) albumRows(c *ui.Context, albums []netease.AlbumProfile) {
 			if selected {
 				a.navPill(c)
 			}
-			a.cover(c, al.PicURL, 96, d.cover, d.coverRadius)
+			a.cover(c, al.ImageURL, 96, d.cover, d.coverRadius)
 			ui.Text(c, al.Name).FontSize(d.text).SingleLine().Shrink(1).MinWidth(0)
 		})
 		a.contextMenu(b, false, func() [][]menuAction {
@@ -378,7 +380,7 @@ func (a *app) albumRows(c *ui.Context, albums []netease.AlbumProfile) {
 			}}
 		}, nil)
 		if b.Clicked() {
-			a.open(route{page: pageAlbum, id: al.ID})
+			a.open(route{page: pageAlbum, ref: ref})
 		}
 	}
 }

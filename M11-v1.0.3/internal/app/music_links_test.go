@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"netease-music-mygo/internal/music"
 	"netease-music-mygo/internal/musiclink"
-	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/player"
 )
 
@@ -35,7 +35,7 @@ func TestMusicLinkCapsulePlay(t *testing.T) {
 	if err := tt.Click("播放分享歌曲"); err != nil {
 		t.Fatal(err)
 	}
-	if tr := a.pl.Current(); tr == nil || tr.ID != 71 {
+	if tr := a.pl.Current(); tr == nil || tr.ID != "71" {
 		t.Fatalf("play selected %+v", tr)
 	}
 	if a.musicLinks.preview != nil {
@@ -59,7 +59,7 @@ func TestMusicLinkCapsuleAmbiguous(t *testing.T) {
 	if err := tt.Click("前往查看"); err != nil {
 		t.Fatal(err)
 	}
-	if a.pl.Current() != nil || a.route.page != pageSearch || a.route.query != "链接歌曲 歌手" || a.route.id != 0 {
+	if a.pl.Current() != nil || a.route.page != pageSearch || a.route.query != "链接歌曲 歌手" || !a.route.ref.IsZero() {
 		t.Fatalf("uncertain match changed playback or opened the wrong page: %+v", a.route)
 	}
 	if len(a.settings.SearchHistory) != 0 {
@@ -73,7 +73,7 @@ func TestMusicLinkCapsuleViewExact(t *testing.T) {
 	if err := tt.Click("前往查看"); err != nil {
 		t.Fatal(err)
 	}
-	if r := a.route; r.page != pageSearch || r.id != 71 || a.pl.Current() != nil {
+	if r := a.route; r.page != pageSearch || r.ref != neteaseRef(71) || a.pl.Current() != nil {
 		t.Fatalf("view opened %+v with current track %+v", r, a.pl.Current())
 	}
 }
@@ -99,7 +99,7 @@ func testMusicLinkCapsule(t *testing.T, highConfidence bool) (*app, *ui.Tester) 
 	a.motion = motionOff
 	a.musicLinks.preview = &musiclink.Result{Found: true, Song: musiclink.Song{Name: "链接歌曲", Artists: []string{"歌手"}, Link: musiclink.Link{Platform: musiclink.QQ}}}
 	if highConfidence {
-		a.musicLinks.preview.Exact = netease.Track{ID: 71, Name: "链接歌曲", LocalPath: t.TempDir() + "/missing.mp3"}
+		a.musicLinks.preview.Exact = fixtureTrack(71, music.Track{Name: "链接歌曲", LocalPath: t.TempDir() + "/missing.mp3"})
 	}
 	a.musicLinks.capsule.shown = true
 	tt := ui.NewTester(func(c *ui.Context) {
@@ -128,13 +128,13 @@ func TestMusicLinkCapsulePause(t *testing.T) {
 // Next queues the share without hovering on Play or replacing the current song.
 func TestMusicLinkCapsuleNext(t *testing.T) {
 	a, tt := testMusicLinkCapsule(t, true)
-	a.pl.Restore(player.Session{Queue: []netease.Track{{ID: 1, Name: "当前歌曲", LocalPath: t.TempDir() + "/paused.mp3"}}, Order: []int{0}, At: 0})
+	a.pl.Restore(player.Session{Queue: []music.Track{fixtureTrack(1, music.Track{Name: "当前歌曲", LocalPath: t.TempDir() + "/paused.mp3"})}, Order: []int{0}, At: 0})
 	tt.Frame()
 	if err := tt.Click("下一首播放"); err != nil {
 		t.Fatal(err)
 	}
 	q := a.pl.Queue()
-	if tr := a.pl.Current(); tr == nil || tr.ID != 1 || len(q) != 2 || q[1].ID != 71 {
+	if tr := a.pl.Current(); tr == nil || tr.ID != "1" || len(q) != 2 || q[1].ID != "71" {
 		t.Fatalf("current %v, queue %v", tr, q)
 	}
 }
@@ -151,7 +151,7 @@ func TestMusicLinkSearchHandoff(t *testing.T) {
 	if err := tt.Click("查看识别的歌曲：链接歌曲"); err != nil {
 		t.Fatal(err)
 	}
-	if r := a.route; r.page != pageSearch || r.id != 71 || a.searches[r].displayedSongs()[0].ID != 71 || a.pl.Current() != nil {
+	if r := a.route; r.page != pageSearch || r.ref != neteaseRef(71) || a.searches[r].displayedSongs()[0].ID != "71" || a.pl.Current() != nil {
 		t.Fatalf("wrong exact link search: %+v", r)
 	}
 }
@@ -174,11 +174,11 @@ func TestMusicLinkManualSubmit(t *testing.T) {
 
 // A linked result stays first and appears only once as more search results arrive.
 func TestMusicLinkSearchPinned(t *testing.T) {
-	d := searchData{linked: netease.Track{ID: 71}}
-	d.res.Songs = []netease.Track{{ID: 22}, {ID: 71}, {ID: 54}}
+	d := searchData{linked: fixtureSong(71)}
+	d.res.Tracks = []music.Track{fixtureSong(22), fixtureSong(71), fixtureSong(54)}
 	d.updateSongs()
 	got := d.displayedSongs()
-	if len(got) != 3 || got[0].ID != 71 || got[1].ID != 22 || got[2].ID != 54 || d.res.Songs[0].ID != 22 {
+	if len(got) != 3 || got[0].ID != "71" || got[1].ID != "22" || got[2].ID != "54" || d.res.Tracks[0].ID != "22" {
 		t.Fatalf("wrong pinned order or mutated server results: %+v", got)
 	}
 }

@@ -10,14 +10,14 @@ import (
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 type scoreLabel struct {
 	x, y, width, size, angle float32
 	family                   string
 	weight                   int
-	track                    netease.Track
+	track                    music.Track
 	highlight                bool
 	decoration               int
 }
@@ -51,7 +51,7 @@ func (a *app) rhineWeekly(c *ui.Context, width, u float32) {
 	admission := &a.homeSections.admission
 	hasScore := w.online
 	quote := state.quote
-	hasQuote := w.top.Track.ID > 0 && quote.Content != ""
+	hasQuote := w.top.Track.ID != "" && quote.Content != ""
 	syncFailed := state.err != "" || state.rankFailed
 	footer := float32(238)
 	height := footer + 34
@@ -165,7 +165,7 @@ func (a *app) rhineWeekly(c *ui.Context, width, u float32) {
 					})
 					a.scoreLinkCircle(c, b, u, 0)
 					if b.Clicked() {
-						a.pl.PlayQueue([]netease.Track{label.track}, 0)
+						a.pl.PlayQueue([]music.Track{label.track}, 0)
 					}
 				}
 			})
@@ -244,7 +244,7 @@ func (a *app) rhineWeekly(c *ui.Context, width, u float32) {
 				})
 				if b.Clicked() {
 					if track.Duration > 0 || track.LocalPath != "" {
-						a.pl.PlayQueue([]netease.Track{track}, 0)
+						a.pl.PlayQueue([]music.Track{track}, 0)
 					} else {
 						a.toast = "歌曲详情暂未加载"
 						a.syncListening(true)
@@ -363,7 +363,7 @@ func layoutScoreBars(w scoreWeek, width float32) [scoreDays]scoreBar {
 			splits++
 		}
 		for _, s := range d.sessions {
-			if w.top.Track.ID > 0 && s.track.ID == w.top.Track.ID {
+			if w.top.Track.ID != "" && s.track.ID == w.top.Track.ID {
 				bar.topTrack = true
 				break
 			}
@@ -540,7 +540,7 @@ func layoutScoreLabels(c *ui.Context, w scoreWeek, width, u float32, bars [score
 		high       bool
 	}
 	var candidates []candidate
-	seen := map[int64]bool{}
+	seen := map[string]bool{}
 	for day, d := range w.days {
 		if d.minutes <= 0 {
 			continue

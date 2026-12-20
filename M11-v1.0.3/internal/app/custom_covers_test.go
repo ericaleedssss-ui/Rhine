@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Saved display covers survive reopening and can be removed independently of the originals.
@@ -13,8 +13,8 @@ func TestLocalCustomCoverRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	first := &app{}
 	first.settings.path = filepath.Join(root, "settings.json")
-	list := &netease.Playlist{ID: 7, PicURL: "original-list"}
-	track := &netease.Track{LocalPath: filepath.Join(root, "song.m4a"), Album: netease.Album{PicURL: "original-song"}}
+	list := &music.Playlist{ID: "7", ImageURL: "original-list"}
+	track := &music.Track{LocalPath: filepath.Join(root, "song.m4a"), Album: music.Album{ImageURL: "original-song"}}
 	keys := []string{first.playlistCoverKey(list.ID), songCoverKey(track.LocalPath)}
 	for _, key := range keys {
 		if err := first.saveCustomCover(key, []byte("picture"), ".png"); err != nil {
@@ -31,7 +31,7 @@ func TestLocalCustomCoverRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if reopened.playlistCover(list) != list.PicURL || reopened.trackCover(track) != track.Album.PicURL {
+	if reopened.playlistCover(list) != list.ImageURL || reopened.trackCover(track) != track.Album.ImageURL {
 		t.Fatal("original covers did not return")
 	}
 }

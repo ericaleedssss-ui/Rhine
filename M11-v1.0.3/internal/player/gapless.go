@@ -2,11 +2,18 @@ package player
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/audio"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/local"
+	"netease-music-mygo/internal/lyrics"
+	"netease-music-mygo/internal/music"
+	"netease-music-mygo/internal/picture"
 )
 
 // preloadLead is how long before a track's end the next one starts
@@ -19,14 +26,21 @@ const preloadLead = 20 * time.Second
 // its stream.
 type preload struct {
 	at     int
-	track  netease.Track
+	ref    music.Ref
+	track  music.Track
 	level  string
 	cancel context.CancelFunc
 
 	audio chan struct{}
-	info  *netease.Stream
+	info  *Stream
 	s     stream
 	err   error
+
+	words *lyricsLoad
+
+	art      chan struct{}
+	cover    []byte
+	coverErr error
 
 	// How the song begins, measured for a smart transition into it, known
 	// once started closes; starting ends as the preload is taken or
@@ -72,8 +86,8 @@ func (n *preload) discard() {
 func (p *Player) startPreload(at int) {
 	t := p.queue[p.order[at]]
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	n := &preload{at: at, track: t, level: p.level(), cancel: cancel,
-		audio: make(chan struct{}), started: make(chan struct{})}
+	n := &preload{at: at, ref: t.Ref(), track: t, level: p.level(t), cancel: cancel,
+		audio: make(chan struct{}), words: p.startLyrics(t), art: make(chan struct{}), started: make(chan struct{})}
 	n.starting, n.stopStarting = context.WithCancel(context.Background())
 	p.pre = n
 	if p.smart() {
@@ -86,6 +100,10 @@ func (p *Player) startPreload(at int) {
 		defer cancel()
 		n.info, n.s, n.err = p.openContext(ctx, t, n.level)
 	}()
+	go func() {
+		defer close(n.art)
+		n.cover, n.coverErr = p.fetchCover(t)
+	}()
 }
 
 // takePreload returns the preload of the track at order[at], as level,
@@ -97,10 +115,10 @@ func (p *Player) takePreload(at int, level string, from time.Duration, retries i
 	if n == nil {
 		return nil
 	}
-	if n.at == at && at >= 0 && at < len(p.order) && sameLyricTrack(p.queue[p.order[at]], n.track) &&
+	if n.at == at && at >= 0 && at < len(p.order) && p.queue[p.order[at]].Ref() == n.ref &&
 		n.level == level && from == 0 && retries == 0 {
 		if n.ready() && n.err == nil && n.s != nil {
-			if dl, _ := n.s.source(); dl != nil && dl.errContext() != nil {
+			if dl, _ := n.s.source(); dl != nil && dl.errSnapshot() != nil {
 				n.discard()
 				return nil
 			}
@@ -112,11 +130,197 @@ func (p *Player) takePreload(at int, level string, from time.Duration, retries i
 	return nil
 }
 
-func (p *Player) level() string {
+func (p *Player) level(t music.Track) string {
 	if p.Quality != nil {
-		return p.Quality()
+		return p.Quality(t.Source)
 	}
 	return "exhigh"
+}
+
+// A lyricsLoad is a track's lyrics on their way, in lines once done closes.
+type lyricsLoad struct {
+	done  chan struct{}
+	lines []lyrics.Line
+}
+
+func (p *Player) startLyrics(t music.Track) *lyricsLoad {
+	l := &lyricsLoad{done: make(chan struct{})}
+	go func() {
+		defer close(l.done)
+		l.lines = p.fetchLyrics(t)
+	}()
+	return l
+}
+
+// showLyrics shows the lyrics of t, what plays, as from has them, then ones
+// sung word by word in their place if another source has them: unless t
+// plays no more, or its lyrics are asked for again meanwhile.
+func (p *Player) showLyrics(t music.Track, from *lyricsLoad) {
+	p.lyricsGen++
+	gen, load := p.gen, p.lyricsGen
+	show := func(lines []lyrics.Line, tell bool) {
+		p.post(func() {
+			if gen != p.gen || load != p.lyricsGen {
+				return
+			}
+			p.lyrics, p.lyricsLoaded = lines, true
+			if tell && p.Changed != nil {
+				p.Changed()
+			}
+		})
+	}
+	again := p.lyricsLoaded
+	shown := false
+	select {
+	case <-from.done:
+		// What a preload has in already shows at once.
+		p.lyrics, p.lyricsLoaded, shown = from.lines, true, true
+	default:
+	}
+	go func() {
+		<-from.done
+		lines := from.lines
+		if !shown {
+			show(lines, again)
+		}
+		if wantsMoreWords(t, lines) || wantsFoundLyrics(t, lines) {
+			// Lyrics found of another song or version are left out:
+			// their words and NetEase's translations would not agree (#221).
+			if more := MoreWords(t); len(more) > 0 && lyrics.Agrees(more, lines) {
+				show(lyrics.KeepTranslations(more, lines), true)
+			}
+		}
+	}()
+}
+
+// ReloadLyrics fetches again the lyrics of what plays, and of what is loaded
+// to play next, if changed says so of them: the listener chose lyrics of
+// their own for it or put them away.
+func (p *Player) ReloadLyrics(changed func(music.Track) bool) {
+	if n := p.pre; n != nil && changed(n.track) {
+		n.words = p.startLyrics(n.track)
+	}
+	if p.track != nil && changed(*p.track) {
+		p.showLyrics(*p.track, p.startLyrics(*p.track))
+	}
+}
+
+// fetchLyrics fetches a track's lyrics, or none.
+func (p *Player) fetchLyrics(t music.Track) []lyrics.Line {
+	if p.Media == nil {
+		lines, _ := FetchLyrics(t, nil)
+		return lines
+	}
+	lines, _ := FetchLyrics(t, func(ref music.Ref) (*music.Lyrics, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), lyricsTimeout)
+		defer cancel()
+		return p.Media.Lyrics(ctx, ref)
+	})
+	return lines
+}
+
+// lyricsTimeout is how long a source has to give a track's lyrics.
+const lyricsTimeout = 5 * time.Second
+
+// FetchLyrics fetches a track's lyrics, as they play and as they are saved:
+// those the listener chose for it, before any other. A downloaded song is
+// still NetEase's, whose lyrics of gives; a file put in the folder by hand
+// has only the .lrc beside it, if any, or those written into it, which is
+// also what a downloaded song falls back to offline, or when NetEase has
+// none. The error is of's, where nothing else has any.
+func FetchLyrics(t music.Track, of func(music.Ref) (*music.Lyrics, error)) ([]lyrics.Line, error) {
+	if lines := ownLyrics(t); len(lines) > 0 {
+		return lines, nil
+	}
+	var err error
+	if online(t) && of != nil {
+		var got *music.Lyrics
+		if got, err = of(t.Ref()); err == nil {
+			if lines := lyrics.FromSource(got); len(lines) > 0 {
+				return lines, nil
+			}
+		}
+	}
+	if t.LocalPath != "" {
+		if b, e := os.ReadFile(strings.TrimSuffix(t.LocalPath, filepath.Ext(t.LocalPath)) + ".lrc"); e == nil {
+			if lines := lyrics.FromText(string(b)); len(lines) > 0 {
+				return lines, nil
+			}
+		}
+		// Lyrics a tagging app wrote into the file itself.
+		if lines := lyrics.FromText(local.LyricsOf(t.LocalPath)); len(lines) > 0 {
+			return lines, nil
+		}
+	}
+	return nil, err
+}
+
+// OwnLyrics, if set, returns the lyrics the listener chose for t, an .lrc
+// file of their own (1.4.0): they go before any other, and are not swapped
+// for words found elsewhere. None if none was chosen.
+var OwnLyrics func(t music.Track) []lyrics.Line
+
+func ownLyrics(t music.Track) []lyrics.Line {
+	if OwnLyrics == nil {
+		return nil
+	}
+	return OwnLyrics(t)
+}
+
+// MoreWords, if set, finds word-timed lyrics of t elsewhere, for songs
+// NetEase has only line-timed lyrics of; none if it finds none.
+var MoreWords func(t music.Track) []lyrics.Line
+
+// wantsMoreWords reports whether lines of t are timed only by line, their
+// words running at one pace, and so worth looking for elsewhere.
+func wantsMoreWords(t music.Track, lines []lyrics.Line) bool {
+	return MoreWords != nil && online(t) && !t.IsEpisode() && len(lines) > 0 && !lyrics.IsPlain(lines) && !anyTimed(lines) && len(ownLyrics(t)) == 0
+}
+
+// wantsFoundLyrics reports whether t, a song of the listener's cloud drive
+// with no lyrics on NetEase, neither in the catalog nor in the drive, is
+// worth looking for elsewhere by its name, artists and length.
+func wantsFoundLyrics(t music.Track, lines []lyrics.Line) bool {
+	return MoreWords != nil && online(t) && !t.IsEpisode() && len(lines) == 0 && t.HasBadge(music.BadgeCloud)
+}
+
+func anyTimed(lines []lyrics.Line) bool {
+	for _, l := range lines {
+		if l.Timed {
+			return true
+		}
+	}
+	return false
+}
+
+// CoverSize is how many pixels across the cover the system's media
+// controls get is (Windows' SMTC, and the wallpapers and widgets that read
+// it): 0 as NetEase keeps it, which may be thousands across.
+var CoverSize atomic.Int32
+
+func init() { CoverSize.Store(600) }
+
+// coverURL is where the cover of t for the media controls is, at CoverSize.
+func coverURL(t music.Track) string {
+	pic := t.Album.ImageURL
+	if n := int(CoverSize.Load()); n > 0 {
+		return picture.Sized(pic, n)
+	}
+	return strings.Replace(pic, "http://", "https://", 1)
+}
+
+func (p *Player) fetchCover(t music.Track) ([]byte, error) {
+	if p.PluginCover != nil {
+		if b, err, ok := p.PluginCover(t); ok {
+			return b, err
+		}
+	}
+	return fetchCover(t)
+}
+
+// fetchCover fetches a track's cover; tests keep it off the network.
+var fetchCover = func(t music.Track) ([]byte, error) {
+	return picture.Fetch(coverURL(t))
 }
 
 // watchEnd tells nearEnd, while out plays its last stretch, how much of it
@@ -158,7 +362,7 @@ func (p *Player) watchEnd(gen int, out *audio.Player, length time.Duration, done
 				continue
 			}
 			p.post(func() {
-				if gen == p.gen && p.watchDone == done {
+				if gen == p.gen {
 					p.nearEnd(left)
 				}
 			})
@@ -178,14 +382,14 @@ func (p *Player) crossfade() time.Duration {
 // nearEnd readies what plays next, left before the track playing ends:
 // loads it, and as the end comes, fades one into the other.
 func (p *Player) nearEnd(left time.Duration) {
-	if !p.playing || p.out == nil || p.seeking || p.track == nil || (!p.smart() && p.crossfade() == 0) {
+	if !p.playing || p.out == nil || p.seeking || p.track == nil {
 		return
 	}
 	at := p.nextPosition()
 	if at < 0 || p.StopAfterSong || p.Again() {
 		return
 	}
-	smart := p.smart() && p.track.ProgramID == 0 && p.Duration() >= smartLeast
+	smart := p.smart() && !p.track.IsEpisode() && p.Duration() >= smartLeast
 	if p.repeat == RepeatOne {
 		if smart {
 			p.smartEnd(at)
@@ -193,17 +397,15 @@ func (p *Player) nearEnd(left time.Duration) {
 		return
 	}
 	next := p.queue[p.order[at]]
-	if n := p.pre; n == nil || n.at != at || !sameLyricTrack(n.track, next) || n.level != p.level() {
+	if n := p.pre; n == nil || n.at != at || n.ref != next.Ref() || n.level != p.level(next) {
 		if n != nil {
 			n.discard()
-			p.disarm()
-			p.endFade, p.fadeInNext = 0, 0
 		}
 		p.startPreload(at)
 	}
 	d := p.crossfade()
 	if p.smart() {
-		if smart && next.ProgramID == 0 && next.Length() >= smartLeast && p.smartEnd(at) {
+		if smart && !next.IsEpisode() && next.Length() >= smartLeast && p.smartEnd(at) {
 			return
 		}
 		// Not measured: a plain fade, but within an album.
@@ -215,7 +417,7 @@ func (p *Player) nearEnd(left time.Duration) {
 	// Episodes play on as they are. A fade takes at most a quarter of
 	// either song, so a short interlude is not half fading; one cut that
 	// short is no fade at all, and the songs change as they would.
-	if p.track.ProgramID != 0 || next.ProgramID != 0 {
+	if p.track.IsEpisode() || next.IsEpisode() {
 		return
 	}
 	if d = fadeRoom(d, p.Duration(), next.Length()); d <= 0 {
@@ -352,6 +554,8 @@ func (t *tail) close() {
 		return
 	}
 	t.closed = true
+	// Alone again, the track playing cannot pass full scale on its own.
+	audio.SetSoftClip(false)
 	t.out.Pause()
 	s, out := t.s, t.out
 	time.AfterFunc(100*time.Millisecond, func() {
@@ -366,7 +570,6 @@ func (t *tail) close() {
 // crossTo plays the track at order[at], loaded, fading in over in, while
 // the one playing fades out under it over d.
 func (p *Player) crossTo(at int, d, in time.Duration) {
-	p.cutTail()
 	p.tellListened(true)
 	if !p.isArmed() {
 		// Late: it fades from the next frame decoded.
@@ -395,7 +598,6 @@ func (p *Player) crossTo(at int, d, in time.Duration) {
 		p.post(func() {
 			if p.tail == t {
 				p.tail = nil
-				audio.SetSoftClip(false)
 				t.close()
 			}
 		})
@@ -411,7 +613,7 @@ const skipFade = 800 * time.Millisecond
 // the song playing out under it: both songs, one playing, songs set to go
 // into each other.
 func (p *Player) skipFades(at int) bool {
-	if p.out == nil || !p.playing || !p.out.Playing() || p.track == nil || p.track.ProgramID != 0 {
+	if p.out == nil || !p.playing || !p.out.Playing() || p.track == nil || p.track.IsEpisode() {
 		return false
 	}
 	if p.crossfade() <= 0 && !p.smart() {
@@ -421,7 +623,7 @@ func (p *Player) skipFades(at int) bool {
 		return false
 	}
 	next := p.queue[p.order[at]]
-	return next.ProgramID == 0 && next.ID != p.track.ID
+	return !next.IsEpisode() && next.Ref() != p.track.Ref()
 }
 
 // leave takes the track playing from the player as a tail, playing on as
@@ -444,7 +646,6 @@ func (p *Player) fadeAway(t *tail, d time.Duration) {
 		p.post(func() {
 			if p.tail == t {
 				p.tail = nil
-				audio.SetSoftClip(false)
 			}
 			t.close()
 		})
@@ -458,14 +659,7 @@ func (p *Player) cutTail() {
 		return
 	}
 	p.tail = nil
-	t.fade.fade(0, fadeOut, func() {
-		p.post(func() {
-			if p.tail == nil {
-				audio.SetSoftClip(false)
-			}
-			t.close()
-		})
-	})
+	t.fade.fade(0, fadeOut, func() { p.post(t.close) })
 }
 
 // leastFade is the shortest fade worth one: under it two songs just change.
@@ -486,34 +680,3 @@ func fadeRoom(d, out, in time.Duration) time.Duration {
 	}
 	return d
 }
-
-// RefreshTransitions drops plans made under the previous settings or room.
-func (p *Player) RefreshTransitions() {
-	p.cutTail()
-	p.disarm()
-	p.endFade, p.endWait, p.fadeInNext = 0, 0, 0
-	if p.watchDone != nil {
-		close(p.watchDone)
-		p.watchDone = nil
-	}
-	if p.pre != nil {
-		p.pre.discard()
-		p.pre = nil
-	}
-	if p.ending != nil {
-		p.ending.stop()
-		p.ending = nil
-	}
-	p.watchTransitions()
-}
-
-func (p *Player) watchTransitions() {
-	if p.out == nil || p.track == nil || p.track.ProgramID != 0 || (p.crossfade() <= 0 && !p.smart()) {
-		return
-	}
-	p.watchDone = make(chan struct{})
-	p.watchEnd(p.gen, p.out, p.heard(p.Duration()), p.watchDone)
-}
-
-// Transitioning reports whether playback is overlapping or has armed a transition.
-func (p *Player) Transitioning() bool { return p.tail != nil || p.isArmed() }

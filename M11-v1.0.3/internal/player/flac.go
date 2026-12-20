@@ -13,6 +13,7 @@ import (
 
 	// The library's frames, made to decode into the buffers of the frame
 	// before: its own made new ones for every frame.
+
 	frame "netease-music-mygo/internal/flacframe"
 )
 
@@ -52,11 +53,13 @@ func openFLACStream(dl *download) (*flacStream, error) {
 		return nil, errors.New("flac: no stream info")
 	}
 	s.spec = dl.spectrum(int(s.info.SampleRate), int64(s.info.NSamples))
-	s.r = bufio.NewReaderSize(&downloadReader{d: dl, pos: start}, 64<<10)
+	s.r = bufio.NewReaderSize(&downloadReader{d: dl, pos: start, rebuffer: dl.parent == nil}, 64<<10)
 	return s, nil
 }
 
-// Parse just STREAMINFO. Other metadata, including large pictures, can be skipped.
+// flacStreamInfo parses only the mandatory 34-byte STREAMINFO block at from,
+// avoiding strict parsing of trailing metadata blocks and avoiding downloading
+// multi-megabyte embedded PICTURE blocks before playback can begin.
 func flacStreamInfo(dl *download, from int64) (*meta.StreamInfo, error) {
 	const headerBytes = 4 + 4 + 34
 	if !dl.waitAt(from, headerBytes) {
@@ -66,10 +69,11 @@ func flacStreamInfo(dl *download, from int64) (*meta.StreamInfo, error) {
 	if len(head) < headerBytes || string(head[:4]) != "fLaC" {
 		return nil, errors.New("flac: not a FLAC file")
 	}
-	if head[4]&0x7f != 0 || head[5] != 0 || head[6] != 0 || head[7] != 34 {
+	blockLen := int(head[5])<<16 | int(head[6])<<8 | int(head[7])
+	if head[4]&0x7f != 0 || blockLen != 34 {
 		return nil, errors.New("flac: missing STREAMINFO block")
 	}
-	head[4] |= 0x80 // peek returns a copy, so the original block header is untouched.
+	head[4] |= 0x80 // mark STREAMINFO as the last block for flac.New
 	st, err := flac.New(bytes.NewReader(head))
 	if err != nil {
 		return nil, err
@@ -83,7 +87,8 @@ func flacDataStart(dl *download) (int64, error) {
 	return flacDataStartFrom(dl, id3Size(dl))
 }
 
-func flacDataStartFrom(dl *download, off int64) (int64, error) {
+func flacDataStartFrom(dl *download, from int64) (int64, error) {
+	off := from
 	if !dl.waitAt(off, 4) || string(dl.peek(off, 4)) != "fLaC" {
 		return 0, errors.New("flac: not a FLAC file")
 	}
@@ -148,6 +153,11 @@ func (s *flacStream) parse(r io.Reader) (*frame.Frame, error) {
 
 func (s *flacStream) Read(dst []float32) (int, error) {
 	for len(s.pend) == 0 {
+		// Tags may follow the last audio frame. Once all declared samples
+		// were decoded, they are not another frame to parse.
+		if s.info.NSamples > 0 && uint64(s.pos) >= s.info.NSamples {
+			return 0, io.EOF
+		}
 		f, err := s.parse(s.r)
 		if err != nil {
 			if err == io.ErrUnexpectedEOF {
@@ -192,6 +202,12 @@ func (s *flacStream) decode(f *frame.Frame) {
 // what comes before it there. It finds that frame by the secant method,
 // guessing where in the bytes it is from the frames found on either side,
 // until one is found less than a second before it.
+//
+// A guess just past the target found the frame there again and again, so
+// the frame before it was never found, and the song decoded from its start:
+// one still coming in waited for all of it before (1.3.3). Each guess aims
+// half a second early, and halves the bytes between instead when the last
+// one moved the same side, or found no frame.
 func (s *flacStream) SetPosition(target int64) error {
 	total := int64(s.info.NSamples)
 	size := s.dl.totalSize()
@@ -201,18 +217,20 @@ func (s *flacStream) SetPosition(target int64) error {
 	rate := int64(s.info.SampleRate)
 	loOff, lo := s.start, int64(0)
 	hiOff, hi := size, total
-	side, halve := 0, false
+	side, halve := 0, false // the side the last guess moved: -1 lo, 1 hi
 	for tries := 0; tries < 24 && target-lo > rate && hi > lo && hiOff-loOff > 2; tries++ {
-		// Aim slightly early, then bisect when consecutive guesses move the same bound.
-		guess := loOff + (hiOff-loOff)/2
-		if !halve {
+		var guess int64
+		if halve {
+			guess = loOff + (hiOff-loOff)/2
+		} else {
 			aim := max(lo, target-rate/2)
 			guess = loOff + int64(float64(hiOff-loOff)*float64(aim-lo)/float64(hi-lo))
 		}
-		guess = min(max(guess, loOff+1), hiOff-1)
+		guess = max(guess, loOff+1)
 		off, at, ok := s.frameAfter(guess, hiOff)
 		switch {
 		case !ok:
+			// No frame starts from guess on: the one holding it starts before.
 			hiOff, side, halve = guess, 1, true
 		case at > target:
 			hiOff, hi = off, at
@@ -222,7 +240,7 @@ func (s *flacStream) SetPosition(target int64) error {
 			halve, side = side == -1, -1
 		}
 	}
-	s.r = bufio.NewReaderSize(&downloadReader{d: s.dl, pos: loOff}, 64<<10)
+	s.r = bufio.NewReaderSize(&downloadReader{d: s.dl, pos: loOff, rebuffer: s.dl.parent == nil}, 64<<10)
 	s.pos, s.skip, s.pend = target, target-lo, s.pend[:0]
 	return nil
 }
@@ -237,9 +255,6 @@ func (s *flacStream) frameAfter(off, end int64) (int64, int64, bool) {
 			return 0, 0, false
 		}
 		b := w.at(off, 2)
-		if len(b) < 2 {
-			return 0, 0, false
-		}
 		if b[0] != 0xff || b[1]&0xfe != 0xf8 {
 			continue
 		}

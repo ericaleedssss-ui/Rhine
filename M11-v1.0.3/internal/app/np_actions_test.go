@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Adjacent compact heart and comment controls keep independent clicks with small and large badges.
@@ -14,15 +14,15 @@ func TestNowPlayingCompactActionsInput(t *testing.T) {
 	oldLike := likeSong
 	defer func() { likeSong = oldLike }()
 	calls := make(chan bool, 8)
-	likeSong = func(_ int64, like bool) error { calls <- like; return nil }
+	likeSong = func(_ music.Ref, like bool) error { calls <- like; return nil }
 	for _, n := range []int{0, 1, 548, 1000000} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
 			a := newTestApp()
 			a.settings = defaultSettings()
-			a.profile = &netease.Profile{UserID: 1}
-			tr := netease.Track{ID: 42}
-			a.comments = commentState{track: 42, loaded: true, total: n}
-			a.redCounts = map[int64]*redCountState{42: {known: true, value: netease.RedCount{Count: n}}}
+			a.profile = &music.Account{ID: "1"}
+			tr := fixtureSong(42)
+			a.comments = commentState{track: neteaseKey(42), loaded: true, total: n}
+			a.redCounts = map[music.Ref]*redCountState{neteaseRef(42): {known: true, value: music.RedCount{Count: n}}}
 			tt := ui.NewTester(func(c *ui.Context) {
 				ui.Row(c).Gap(4).Children(func() {
 					a.likeCountButton(c.Key("like"), &tr, 22, white)
@@ -45,7 +45,7 @@ func TestNowPlayingCompactActionsInput(t *testing.T) {
 			if !wait(t, calls, "like request") {
 				t.Fatal("wrong like request")
 			}
-			a.likeAnswered(a.accountScope.Current(), 42, true, nil)
+			a.likeAnswered(a.accountScope.Current(), neteaseRef(42), true, nil)
 			tt.Frame()
 			if err := tt.Click("评论"); err != nil {
 				t.Fatal(err)
@@ -62,18 +62,18 @@ func TestNowPlayingSmallActionsInput(t *testing.T) {
 	oldLike := likeSong
 	defer func() { likeSong = oldLike }()
 	calls := make(chan bool, 4)
-	likeSong = func(_ int64, like bool) error { calls <- like; return nil }
+	likeSong = func(_ music.Ref, like bool) error { calls <- like; return nil }
 	for _, size := range [][2]int{{960, 850}, {1180, 780}, {880, 580}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			a := listeningFixture()
 			a.settings.NpCalm = false
 			a.motion, a.npK = motionOff, 1
-			a.profile = &netease.Profile{UserID: 1}
-			a.comments = commentState{track: 42, loaded: true, total: 1000000}
-			a.redCounts = map[int64]*redCountState{42: {known: true, value: netease.RedCount{Count: 1000000}}}
+			a.profile = &music.Account{ID: "1"}
+			a.comments = commentState{track: neteaseKey(42), loaded: true, total: 1000000}
+			a.redCounts = map[music.Ref]*redCountState{neteaseRef(42): {known: true, value: music.RedCount{Count: 1000000}}}
 			// Exercise the extra action shown for a daily recommendation, too.
 			if size[0] == 880 {
-				a.daily = []netease.Track{*a.pl.Current()}
+				a.daily = []music.Track{*a.pl.Current()}
 			}
 			tt := ui.NewTester(a.nowPlayingView, size[0], size[1])
 			tt.Move(float32(size[0]-100), 100)
@@ -96,7 +96,7 @@ func TestNowPlayingSmallActionsInput(t *testing.T) {
 			if !wait(t, calls, "like request") {
 				t.Fatal("wrong like request")
 			}
-			a.likeAnswered(a.accountScope.Current(), 42, true, nil)
+			a.likeAnswered(a.accountScope.Current(), neteaseRef(42), true, nil)
 			tt.Frame()
 			if err := tt.Click("更多"); err != nil {
 				t.Fatal(err)

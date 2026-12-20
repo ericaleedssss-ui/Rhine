@@ -20,7 +20,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/lyrics"
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
+	"netease-music-mygo/internal/picture"
 )
 
 const cinemaQACoverURL = "https://rhine.local/cinema.jpg"
@@ -61,9 +62,9 @@ func loadCinemaQA(t *testing.T) (*artwork, image.Image) {
 }
 
 func seedCinemaQA(a *app, art *artwork) {
-	a.art.art[netease.Sized(cinemaQACoverURL, cinemaCoverSize)] = art
-	a.art.art[netease.Sized(cinemaQACoverURL, 200)] = art
-	a.pl.Cue([]netease.Track{{ID: 9, Name: "阁楼上的广广", Artists: []netease.Artist{{Name: "张醒婵"}}, Album: netease.Album{PicURL: cinemaQACoverURL}, Duration: 174000}})
+	a.art.art[picture.Sized(cinemaQACoverURL, cinemaCoverSize)] = art
+	a.art.art[picture.Sized(cinemaQACoverURL, 200)] = art
+	a.pl.Cue([]music.Track{fixtureTrack(9, music.Track{Name: "阁楼上的广广", Artists: []music.Artist{{Name: "张醒婵"}}, Album: music.Album{ImageURL: cinemaQACoverURL}, Duration: 174000})})
 	a.pl.SetLyrics([]lyrics.Line{
 		{At: 12 * time.Second, Text: "落日慢慢经过这座城"},
 		{At: 22 * time.Second, Text: "黄昏停在屋檐与云层相交的地方", Translation: "Dusk pauses where the eaves meet the clouds", Words: []lyrics.Word{
@@ -142,7 +143,7 @@ func TestIslandCinemaCopyLink(t *testing.T) {
 	art, photo := loadCinemaQA(t)
 	seedCinemaQA(a, art)
 	longTitle := strings.Repeat("很长的歌名", 18)
-	a.pl.Cue([]netease.Track{{ID: 17, Name: longTitle, Artists: []netease.Artist{{Name: "歌手"}}, Album: netease.Album{PicURL: cinemaQACoverURL}, Duration: 174000}})
+	a.pl.Cue([]music.Track{fixtureTrack(17, music.Track{Name: longTitle, Artists: []music.Artist{{Name: "歌手"}}, Album: music.Album{ImageURL: cinemaQACoverURL}, Duration: 174000})})
 	n := &notch{a: a, edge: true, open: true, winW: islandWindowW, winH: islandWindowH}
 	a.notch = n
 	presetCinemaQABitmap(n, art, photo, true)
@@ -194,7 +195,7 @@ func TestIslandCinemaCopyLink(t *testing.T) {
 		saveIslandFrame(t, tt, fmt.Sprintf("cinema-link-neutral-%d", int(100*zoom)))
 		before := len(copied)
 		click("复制链接")
-		if len(copied) != before+1 || copied[before] != a.pl.Current().URL() || a.nowPlaying || a.menu.open || n.sheet != islandNoSheet {
+		if len(copied) != before+1 || copied[before] != a.pl.Current().URL || a.nowPlaying || a.menu.open || n.sheet != islandNoSheet {
 			t.Fatalf("one click must directly copy the track URL without opening another view: %v", copied)
 		}
 		tt.Frame()
@@ -229,7 +230,7 @@ func TestIslandCinemaHotCommentsStayInSync(t *testing.T) {
 	n := &notch{a: a, edge: true, open: true, winW: islandWindowW, winH: islandWindowH}
 	a.notch = n
 	a.nowPlaying, a.npPane = true, paneLyrics
-	a.comments.hot = append([]netease.Comment{{ID: 3, Content: " \n "}}, a.comments.hot...)
+	a.comments.hot = append([]music.Comment{{ID: "3", Text: " \n "}}, a.comments.hot...)
 	island, main := ui.NewTester(n.view, islandWindowW, islandWindowH), ui.NewTester(a.view, 1000, 640)
 	views := []struct {
 		name string
@@ -238,7 +239,7 @@ func TestIslandCinemaHotCommentsStayInSync(t *testing.T) {
 	for _, view := range views {
 		view.tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	}
-	first, second := a.comments.hot[1].Content, a.comments.hot[2].Content
+	first, second := a.comments.hot[1].Text, a.comments.hot[2].Text
 	check := func(pos time.Duration, want string) {
 		t.Helper()
 		a.pl.Hold(pos)
@@ -265,9 +266,9 @@ func TestIslandCinemaHotCommentsStayInSync(t *testing.T) {
 	a.npComments = false
 	// A track without a usable hot comment must not hide its lyrics or
 	// show a cached comment from the previous track.
-	a.pl.Cue([]netease.Track{{ID: 18, Name: "下一首", Duration: 60000}})
+	a.pl.Cue([]music.Track{fixtureTrack(18, music.Track{Name: "下一首", Duration: 60000})})
 	a.pl.SetLyrics([]lyrics.Line{{At: 20 * time.Second, End: 30 * time.Second, Text: "下一首的歌词"}})
-	a.comments = commentState{track: 18, loaded: true, hot: []netease.Comment{{ID: 9, Content: strings.Repeat("长", quietRunes+1)}}}
+	a.comments = commentState{track: neteaseKey(18), loaded: true, hot: []music.Comment{{ID: "9", Text: strings.Repeat("长", quietRunes+1)}}}
 	check(22*time.Second, "")
 }
 
@@ -326,7 +327,7 @@ func TestIslandCinemaVolumeTransport(t *testing.T) {
 			t.Fatal("closing the volume slider should leave the paused player expanded and idle")
 		}
 		if os.Getenv("RHINE_ISLAND_FRAMES") != "" {
-			a.liked = map[int64]bool{a.pl.Current().ID: true}
+			a.liked = map[music.Ref]bool{a.pl.Current().Ref(): true}
 			a.volume = 0
 			tt.Move(0, islandWindowH-1)
 			saveIslandFrame(t, tt, fmt.Sprintf("cinema-transport-liked-muted-%d", int(100*zoom)))
@@ -448,7 +449,7 @@ func TestIslandCinemaLyricPanBothFormats(t *testing.T) {
 	for _, timed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("word-timed_%t", timed), func(t *testing.T) {
 			a := newTestApp()
-			a.pl.Cue([]netease.Track{{ID: 8, Duration: 30_000}})
+			a.pl.Cue([]music.Track{fixtureTrack(8, music.Track{Duration: 30_000})})
 			first, second := strings.Repeat("天际线", 10), strings.Repeat("夜风", 14)
 			line := lyrics.Line{Text: first + second, Translation: strings.Repeat("Distant lights under the evening sky ", 6), Timed: timed}
 			if timed {
@@ -503,7 +504,7 @@ func TestIslandCinemaLineEntranceRespectsMotion(t *testing.T) {
 		t.Run(v.name, func(t *testing.T) {
 			a := newTestApp()
 			a.motion, a.settings.PowerSaver = v.motion, v.saver
-			a.pl.Cue([]netease.Track{{ID: 8, Duration: 30_000}})
+			a.pl.Cue([]music.Track{fixtureTrack(8, music.Track{Duration: 30_000})})
 			a.pl.SetLyrics([]lyrics.Line{{Text: "First line"}, {At: time.Second, Text: "Second line", Translation: "第二句"}})
 			out := audio.NewPlayer(&silence{})
 			defer out.Close()

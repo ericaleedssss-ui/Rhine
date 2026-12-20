@@ -11,7 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/music"
 )
 
 // Switching categories keeps edited settings and each category's scroll position.
@@ -89,7 +89,7 @@ func TestSettingsCategoryFrames(t *testing.T) {
 			a.settings = defaultSettings()
 			a.settingsOpen, a.updates = true, true
 			a.settingsTab = category
-			a.profile = &netease.Profile{UserID: 1, Nickname: "试听者"}
+			a.profile = &netease.Profile{ID: 1, Name: "试听者"}
 			tt := ui.NewTester(a.view, size.w, size.h)
 			tt.SetDark(true)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -261,7 +261,7 @@ func TestScrobbleNotOpen(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.Scrobble = true
-	a.profile = &netease.Profile{UserID: 1, Nickname: "试听者"}
+	a.profile = &netease.Profile{ID: 1, Name: "试听者"}
 	a.settingsOpen, a.settingsTab = true, settingsAccount
 	tt := ui.NewTester(a.view, 1000, 700)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
