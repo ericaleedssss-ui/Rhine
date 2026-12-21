@@ -183,12 +183,8 @@ type Manifest struct {
 	RequestHeaders []RequestHeaders `json:"requestHeaders,omitempty"`
 }
 
-// appVersion is the app's version, which the app sets. With none, as when
-// it's built for development, any plugin loads.
-var appVersion string
-
-// SetAppVersion says which version of the app this is.
-func SetAppVersion(v string) { appVersion = v }
+// Plugin manifests target the Cloudy host contract, independent of Rhine's release number.
+const hostVersion = "1.5.5"
 
 // NeedsNewerApp is why a plugin doesn't load: it works with a newer version of
 // the app than this.
@@ -288,7 +284,7 @@ func load(dir, dataDir string, official bool, h Host) (*Plugin, error) {
 		if _, ok := versionNumbers(minVersion); !ok {
 			return nil, fmt.Errorf("%s: minAppVersion isn't a version such as 0.1.8: %q", dir, minVersion)
 		}
-		if _, ok := versionNumbers(appVersion); ok && IsNewer(minVersion, appVersion) {
+		if IsNewer(minVersion, hostVersion) {
 			return nil, &NeedsNewerApp{Plugin: m.Name, Version: minVersion}
 		}
 	}

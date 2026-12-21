@@ -1,7 +1,7 @@
 package app
 
 import (
-	"errors"
+	"context"
 	"testing"
 	"time"
 
@@ -63,7 +63,11 @@ func TestAddSourceHome(t *testing.T) {
 	withSources(t)
 	fetched := make(chan struct{}, 1)
 	old := fetchNetEase
-	fetchNetEase = func(string) (*plugin.Pending, error) { fetched <- struct{}{}; return nil, errors.New("offline") }
+	fetchNetEase = func(ctx context.Context, _ string) (*plugin.Pending, error) {
+		fetched <- struct{}{}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	t.Cleanup(func() { fetchNetEase = old })
 	a := newTestApp()
 	a.settings = defaultSettings()
@@ -88,6 +92,20 @@ func TestAddSourceHome(t *testing.T) {
 		t.Fatal("the install under way is not shown")
 	}
 
+	if err := tt.Click("取消"); err != nil {
+		t.Fatal(err)
+	}
+	if a.pluginUI.download.Err() != context.Canceled {
+		t.Fatal("download still active")
+	}
+	a.plugins.busy = false
+	a.plugins.err = context.Canceled
+	tt.Frame()
+	if a.pluginUI.oneClick || a.pluginUI.cancelDownload != nil {
+		t.Fatal("cancel did not allow retry")
+	}
+	a.plugins.err = nil
+	a.pluginUI.oneClick = true
 	// The download answers with a plugin that is not the official one.
 	a.plugins.busy = false
 	a.plugins.pending = &plugin.Pending{Manifest: plugin.Manifest{ID: accountSource, Name: "Other"}}

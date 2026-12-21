@@ -1,8 +1,10 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -15,16 +17,16 @@ import (
 // them and to a new listener alike.
 
 // netEaseRepo is where the official NetEase plugin is released.
-const netEaseRepo = "nya-owo/cloudy-netease"
+const netEaseRepo = plugin.NetEaseRepo
 
 // fetchNetEase downloads the official NetEase plugin's latest release into
 // dir. An isolated profile takes it from the zip CLOUDY_NETEASE_PLUGIN
 // names, when set, to try the install before the plugin is released.
-var fetchNetEase = func(dir string) (*plugin.Pending, error) {
+var fetchNetEase = func(ctx context.Context, dir string) (*plugin.Pending, error) {
 	if zip := os.Getenv("CLOUDY_NETEASE_PLUGIN"); isolatedProfile && filepath.IsAbs(zip) {
 		return plugin.Open(zip, dir)
 	}
-	return plugin.Fetch(netEaseRepo, dir)
+	return plugin.FetchContext(ctx, netEaseRepo, dir)
 }
 
 // noSource reports whether the plugins have loaded and none is NetEase's.
@@ -58,10 +60,15 @@ func (a *app) offerNetEase() {
 // listener asked for in one click.
 func (a *app) installNetEase() {
 	v := &a.pluginUI
-	if err := a.preparePlugin("", fetchNetEase); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	if err := a.preparePlugin("", func(dir string) (*plugin.Pending, error) {
+		return fetchNetEase(ctx, dir)
+	}); err != nil {
+		cancel()
 		a.toast = pluginError(err)
 		return
 	}
+	v.download, v.cancelDownload = ctx, cancel
 	v.oneClick, v.offer = true, false
 }
 
@@ -127,6 +134,11 @@ func (a *app) addSourcePage(c *ui.Context) {
 				label = "正在安装…"
 			}
 			b := pillButton(c.Key("install-netease"), nil, label, a.pal.accent, a.pal.onAccent).Shrink(0)
+			if a.pluginUI.cancelDownload != nil {
+				if pillButton(c.Key("cancel-netease"), nil, "取消", a.pal.hover.Over(a.pal.bg), a.pal.text).Clicked() {
+					a.pluginUI.cancelDownload()
+				}
+			}
 			if busy || a.plugins.busy {
 				b.Opacity(0.6)
 			} else if b.Clicked() {

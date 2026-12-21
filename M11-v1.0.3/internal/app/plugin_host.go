@@ -225,7 +225,6 @@ func (a *app) startPlugins() {
 		a.pluginLink(arg)
 	}
 
-	plugin.SetAppVersion(appVersion())
 	plugin.SetOpenURL(openURL)
 	plugin.SetWebSignIn(pluginWebSignIn)
 	m.host = plugin.Host{Sources: sources,

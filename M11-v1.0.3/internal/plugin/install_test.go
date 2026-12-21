@@ -3,9 +3,11 @@ package plugin
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -215,7 +217,7 @@ func TestDownloadOrigin(t *testing.T) {
 	root := t.TempDir()
 	mockDownloads(t, func(address string) (int, []byte) {
 		switch address {
-		case githubAPI + "/repos/a/b/releases/latest":
+		case githubAPI + "/repos/a/b/releases/latest", githubWeb + "/a/b/releases/latest":
 			return 503, nil
 		case githubAPI + "/repos/a/c/releases/latest":
 			return 200, []byte(`{"zipball_url":"https://github.com.other.test/a.zip"}`)
@@ -355,12 +357,20 @@ func (f webRoundTrip) RoundTrip(req *http.Request) (*http.Response, error) { ret
 // When api.github.com returns 403/429 rate-limit errors, Latest falls back to
 // GitHub's web release redirect and expanded_assets HTML to resolve the zip and signature.
 func TestLatestFallsBackToWebOnRateLimit(t *testing.T) {
+	for _, status := range []int{403, 429, 503, 0} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) { checkWebFallback(t, status) })
+	}
+}
+func checkWebFallback(t *testing.T, status int) {
 	oldClient := installClient
 	defer func() { installClient = oldClient }()
 	installClient = &http.Client{Transport: webRoundTrip(func(req *http.Request) (*http.Response, error) {
 		switch req.URL.String() {
 		case githubAPI + "/repos/nya-owo/cloudy-netease/releases/latest":
-			return &http.Response{StatusCode: http.StatusForbidden, Status: "403 Forbidden", Body: io.NopCloser(strings.NewReader("rate limit"))}, nil
+			if status == 0 {
+				return nil, context.DeadlineExceeded
+			}
+			return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(strings.NewReader("rate limit"))}, nil
 		case "https://github.com/nya-owo/cloudy-netease/releases/latest":
 			h := make(http.Header)
 			h.Set("Location", "https://github.com/nya-owo/cloudy-netease/releases/tag/v0.1.2")
@@ -383,5 +393,61 @@ func TestLatestFallsBackToWebOnRateLimit(t *testing.T) {
 	wantSig := "https://github.com/nya-owo/cloudy-netease/releases/download/v0.1.2/cloudy.sig"
 	if rel.url != wantURL || rel.sig != wantSig {
 		t.Fatalf("got url=%q sig=%q", rel.url, rel.sig)
+	}
+}
+
+func TestHostCompatibility(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte("module.exports = {}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []string{"1.5.5", "1.5.6"} {
+		manifest := fmt.Sprintf(`{"id":"netease","minAppVersion":"0.1.20","cloudy":{"api":1,"minVersion":"%s"}}`, version)
+		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Load(dir, t.TempDir(), Host{})
+		var newer *NeedsNewerApp
+		if version == "1.5.5" && err != nil || version == "1.5.6" && !errors.As(err, &newer) {
+			t.Fatalf("%s: %v", version, err)
+		}
+	}
+}
+
+func TestOfficialDownloadRequiresSignature(t *testing.T) {
+	mockDownloads(t, func(address string) (int, []byte) {
+		if strings.HasSuffix(address, ".sig") {
+			return 200, []byte("invalid")
+		}
+		return 200, archive(t, "", "module.exports = {}")
+	})
+	for _, sig := range []string{"", "https://github.com/a/b/cloudy.sig"} {
+		rel := &Release{Repo: "nya-owo/cloudy-netease", url: "https://github.com/a/b/plugin.zip", sig: sig}
+		if _, err := FetchRelease(rel, t.TempDir()); err == nil {
+			t.Fatal("accepted unsigned official release")
+		}
+	}
+}
+
+func TestCancelPluginDownload(t *testing.T) {
+	old := installClient
+	t.Cleanup(func() { installClient = old; SetMirrors() })
+	SetMirrors("https://mirror.test/")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	requests := 0
+	installClient = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		requests++
+		cancel()
+		if r.Context().Err() == nil {
+			t.Fatal("download detached from cancellation")
+		}
+		return nil, r.Context().Err()
+	})}
+	root := t.TempDir()
+	_, err := fetchRelease(ctx, &Release{url: "https://github.com/a/b/archive.zip", sig: "https://github.com/a/b/cloudy.sig"}, root)
+	entries, readErr := os.ReadDir(root)
+	if !errors.Is(err, context.Canceled) || requests != 1 || readErr != nil || len(entries) != 0 {
+		t.Fatalf("cancel: %v requests=%d entries=%v read=%v", err, requests, entries, readErr)
 	}
 }

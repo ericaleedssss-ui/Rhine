@@ -2,6 +2,7 @@
 package plugin
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
@@ -23,6 +24,9 @@ import (
 // the latest commit of its default branch. plugin.json is at the root of what
 // that holds, or of its one folder, as GitHub's own archives have it. They
 // install from this machine too, from a plugin's folder or a zip of one.
+
+// NetEaseRepo publishes signed releases for the reserved netease source.
+const NetEaseRepo = "nya-owo/cloudy-netease"
 
 // Origin is where a plugin was installed from.
 type Origin struct {
@@ -62,7 +66,7 @@ const githubAPI = "https://api.github.com"
 
 var githubWeb = "https://github.com"
 
-var installClient = &http.Client{Timeout: 10 * time.Minute}
+var installClient = &http.Client{Timeout: 45 * time.Second}
 
 // ParseRepo reads a repository as the listener may write it: owner/repo, or its
 // address on GitHub, as copied from the browser on any of its pages, such as
@@ -110,16 +114,31 @@ var mirrors atomic.Pointer[[]string]
 // SetMirrors sets the download prefixes at startup, in fallback order.
 func SetMirrors(prefixes ...string) { mirrors.Store(&prefixes) }
 
-// Metadata selects both the code and its digest. Never let a mirror supply it.
-func githubGet(path string, out any) (int, error) {
-	client := *installClient
+func installGet(ctx context.Context, client *http.Client, address string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	return client.Do(req)
+}
+
+func metadataClient() *http.Client {
+	c := *installClient
+	c.Timeout = 10 * time.Second
+	return &c
+}
+
+// Never obtain API digests from a mirror. Only signed NetEase releases may
+// use a mirrored web listing, and fetchInto always verifies their signature.
+func githubGet(ctx context.Context, path string, out any) (int, error) {
+	client := metadataClient()
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if req.URL.Scheme != "https" || req.URL.Host != "api.github.com" || len(via) >= 10 {
 			return http.ErrUseLastResponse
 		}
 		return nil
 	}
-	res, err := client.Get(githubAPI + path)
+	res, err := installGet(ctx, client, githubAPI+path)
 	if err != nil {
 		return 0, err
 	}
@@ -137,6 +156,10 @@ func githubGet(path string, out any) (int, error) {
 
 // Latest finds what a repository offers now.
 func Latest(repo string) (*Release, error) {
+	return latest(context.Background(), repo)
+}
+
+func latest(ctx context.Context, repo string) (*Release, error) {
 	var err error
 	repo, err = ParseRepo(repo)
 	if err != nil {
@@ -151,12 +174,14 @@ func Latest(repo string) (*Release, error) {
 			Digest string `json:"digest"`
 		} `json:"assets"`
 	}
-	status, err := githubGet("/repos/"+repo+"/releases/latest", &rel)
+	status, err := githubGet(ctx, "/repos/"+repo+"/releases/latest", &rel)
 	if err != nil {
-		if status == http.StatusForbidden || status == http.StatusTooManyRequests {
-			if webRel, webErr := latestFromWeb(repo); webErr == nil {
-				return webRel, nil
+		if ctx.Err() == nil && (status == 0 || status == http.StatusForbidden || status == http.StatusTooManyRequests || status >= 500) {
+			webRel, webErr := latestFromWeb(ctx, repo)
+			if webErr != nil {
+				return nil, fmt.Errorf("GitHub API: %v, 网页回退失败: %w", err, webErr)
 			}
+			return webRel, nil
 		}
 		return nil, err
 	}
@@ -182,7 +207,7 @@ func Latest(repo string) (*Release, error) {
 	var commit struct {
 		SHA string `json:"sha"`
 	}
-	status, err = githubGet("/repos/"+repo+"/commits/HEAD", &commit)
+	status, err = githubGet(ctx, "/repos/"+repo+"/commits/HEAD", &commit)
 	if err != nil {
 		return nil, err
 	}
@@ -195,12 +220,15 @@ func Latest(repo string) (*Release, error) {
 // latestFromWeb resolves a repository's latest GitHub release via the web
 // redirect and expanded_assets HTML fragment when api.github.com is rate-limited
 // (403/429) or unreachable.
-func latestFromWeb(repo string) (*Release, error) {
-	tag, err := latestWebTag(repo)
+func latestFromWeb(ctx context.Context, repo string) (*Release, error) {
+	tag, err := latestWebTag(ctx, repo)
 	if err != nil {
 		return nil, err
 	}
-	names, _ := webReleaseAssets(repo, tag)
+	names, err := webReleaseAssets(ctx, repo, tag)
+	if err != nil {
+		return nil, err
+	}
 	base := "https://github.com/" + repo + "/releases/download/" + url.PathEscape(tag) + "/"
 	r := &Release{
 		Repo:    repo,
@@ -221,14 +249,14 @@ func latestFromWeb(repo string) (*Release, error) {
 	return r, nil
 }
 
-func latestWebTag(repo string) (string, error) {
+func latestWebTag(ctx context.Context, repo string) (string, error) {
 	target := githubWeb + "/" + repo + "/releases/latest"
 	extractTag := func(raw string) (string, error) {
-		client := *installClient
+		client := metadataClient()
 		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
 		}
-		res, err := client.Get(raw)
+		res, err := installGet(ctx, client, raw)
 		if err != nil {
 			return "", err
 		}
@@ -254,8 +282,11 @@ func latestWebTag(repo string) (string, error) {
 	if err == nil {
 		return tag, nil
 	}
-	if v := mirrors.Load(); v != nil {
+	if v := mirrors.Load(); v != nil && strings.EqualFold(repo, NetEaseRepo) {
 		for _, prefix := range *v {
+			if ctx.Err() != nil {
+				break
+			}
 			if t, e := extractTag(prefix + target); e == nil {
 				return t, nil
 			}
@@ -264,10 +295,10 @@ func latestWebTag(repo string) (string, error) {
 	return "", err
 }
 
-func webReleaseAssets(repo, tag string) ([]string, error) {
+func webReleaseAssets(ctx context.Context, repo, tag string) ([]string, error) {
 	target := githubWeb + "/" + repo + "/releases/expanded_assets/" + url.PathEscape(tag)
 	fetchHTML := func(raw string) (string, error) {
-		res, err := installClient.Get(raw)
+		res, err := installGet(ctx, metadataClient(), raw)
 		if err != nil {
 			return "", err
 		}
@@ -280,8 +311,11 @@ func webReleaseAssets(repo, tag string) ([]string, error) {
 	}
 	html, err := fetchHTML(target)
 	if err != nil {
-		if v := mirrors.Load(); v != nil {
+		if v := mirrors.Load(); v != nil && strings.EqualFold(repo, NetEaseRepo) {
 			for _, prefix := range *v {
+				if ctx.Err() != nil {
+					break
+				}
 				if h, e := fetchHTML(prefix + target); e == nil {
 					html, err = h, nil
 					break
@@ -345,17 +379,26 @@ func pickAsset(names []string, goos, goarch string) int {
 // folder, without installing it, and checks it's a plugin that compiles. Nothing
 // of it runs. Discard or Install it next.
 func Fetch(repo, dir string) (*Pending, error) {
-	rel, err := Latest(repo)
+	return FetchContext(context.Background(), repo, dir)
+}
+
+// FetchContext lets a user cancel the lookup and both asset downloads.
+func FetchContext(ctx context.Context, repo, dir string) (*Pending, error) {
+	rel, err := latest(ctx, repo)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("获取插件版本失败：%w", err)
 	}
-	return FetchRelease(rel, dir)
+	return fetchRelease(ctx, rel, dir)
 }
 
 // FetchRelease is Fetch of a release Latest found already, without asking GitHub
 // again what there is.
 func FetchRelease(rel *Release, dir string) (*Pending, error) {
-	return pending(dir, func(tmp string) (*Pending, error) { return fetchInto(rel, tmp) })
+	return fetchRelease(context.Background(), rel, dir)
+}
+
+func fetchRelease(ctx context.Context, rel *Release, dir string) (*Pending, error) {
+	return pending(dir, func(tmp string) (*Pending, error) { return fetchInto(ctx, rel, tmp) })
 }
 
 // pending makes a plugin waiting to be installed, in a folder of its own in dir
@@ -394,10 +437,14 @@ func pending(dir string, into func(tmp string) (*Pending, error)) (*Pending, err
 	return p, nil
 }
 
-func fetchInto(rel *Release, tmp string) (*Pending, error) {
+func fetchInto(ctx context.Context, rel *Release, tmp string) (*Pending, error) {
+	official := strings.EqualFold(rel.Repo, NetEaseRepo)
+	if official && rel.sig == "" {
+		return nil, errors.New("未找到网易云官方插件签名，请重试")
+	}
 	archive := filepath.Join(tmp, "archive.zip")
-	if err := fetchFile(rel.url, archive, maxArchive, rel.digest, rel.sig != ""); err != nil {
-		return nil, err
+	if err := fetchFile(ctx, rel.url, archive, maxArchive, rel.digest, rel.sig != ""); err != nil {
+		return nil, fmt.Errorf("插件下载失败：%w", err)
 	}
 	unpacked := filepath.Join(tmp, "unpacked")
 	if err := unzip(archive, unpacked); err != nil {
@@ -405,8 +452,13 @@ func fetchInto(rel *Release, tmp string) (*Pending, error) {
 	}
 	p := &Pending{Release: *rel}
 	if rel.sig != "" {
-		if err := fetchFile(rel.sig, filepath.Join(tmp, "cloudy.sig"), 1024, "", true); err == nil {
+		if err := fetchFile(ctx, rel.sig, filepath.Join(tmp, "cloudy.sig"), 1024, "", true); err == nil {
 			p.Official = validSignature(tmp)
+		} else if official {
+			return nil, fmt.Errorf("插件签名下载失败：%w", err)
+		}
+		if official && !p.Official {
+			return nil, errors.New("网易云插件签名校验失败，已停止安装")
 		}
 	}
 	return checked(unpacked, tmp, rel.Repo, p)
@@ -505,8 +557,8 @@ func githubAsset(address string) bool {
 	return false
 }
 
-func fetchFile(address, path string, limit int64, digest string, signed bool) error {
-	err := downloadFile(address, path, limit, digest)
+func fetchFile(ctx context.Context, address, path string, limit int64, digest string, signed bool) error {
+	err := downloadFile(ctx, address, path, limit, digest)
 	if err == nil || !githubAsset(address) {
 		return err
 	}
@@ -520,7 +572,10 @@ func fetchFile(address, path string, limit int64, digest string, signed bool) er
 		prefixes = *v
 	}
 	for _, prefix := range prefixes {
-		err = downloadFile(prefix+address, path, limit, digest)
+		if ctx.Err() != nil {
+			break
+		}
+		err = downloadFile(ctx, prefix+address, path, limit, digest)
 		if err == nil {
 			break
 		}
@@ -528,7 +583,7 @@ func fetchFile(address, path string, limit int64, digest string, signed bool) er
 	return err
 }
 
-func downloadFile(address, path string, limit int64, digest string) error {
+func downloadFile(ctx context.Context, address, path string, limit int64, digest string) error {
 	client := *installClient
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if req.URL.Scheme != "https" || len(via) >= 10 {
@@ -536,7 +591,7 @@ func downloadFile(address, path string, limit int64, digest string) error {
 		}
 		return nil
 	}
-	res, err := client.Get(address)
+	res, err := installGet(ctx, &client, address)
 	if err != nil {
 		return err
 	}

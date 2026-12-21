@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -40,6 +41,8 @@ type pluginView struct {
 	// oneClick, that the plugin fetched is to install without asking
 	// again, as one click asked for it.
 	offer, oneClick bool
+	download        context.Context
+	cancelDownload  context.CancelFunc
 }
 
 // pluginServiceNames say what each of the host's services lets a plugin do.
@@ -68,6 +71,9 @@ func (a *app) settingsPluginsPage(k *settingsKit) {
 			k.rowOf(settingRow{label: "网易云音乐", badge: "官方", desc: "官方音源插件（" + netEaseRepo + "），安装后即可搜索、播放与同步歌单"}, func() {
 				if settingButton(k.c.Key("install-netease-settings"), k.ink, label, nil, busy || m.busy, true).Clicked() {
 					a.installNetEase()
+				}
+				if a.pluginUI.cancelDownload != nil && settingButton(k.c.Key("cancel-netease-settings"), k.ink, "取消", nil, false, false).Clicked() {
+					a.pluginUI.cancelDownload()
 				}
 			})
 		}
@@ -307,7 +313,14 @@ func shortList(items []string, n int) string {
 
 // pluginError is err as the listener reads it.
 func pluginError(err error) string {
+	var newer *plugin.NeedsNewerApp
 	switch {
+	case errors.Is(err, context.Canceled):
+		return "已取消插件下载"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "插件下载超时，请检查网络后重试"
+	case errors.As(err, &newer):
+		return fmt.Sprintf("%s 需要 Cloudy %s 或更高版本的插件接口，请更新 Rhine", newer.Plugin, newer.Version)
 	case errors.Is(err, plugin.ErrNoRepo):
 		return "GitHub 上没有这个公开仓库"
 	case errors.Is(err, fs.ErrNotExist):
@@ -328,16 +341,26 @@ func pluginError(err error) string {
 // question before installing it, and the word on what went wrong.
 func (a *app) pluginDialogs(c *ui.Context) {
 	v, m := &a.pluginUI, &a.plugins
+	if v.oneClick && !m.busy && (m.pending != nil || m.err != nil) {
+		v.oneClick = false
+		if v.cancelDownload != nil {
+			if err := v.download.Err(); err != nil {
+				if m.pending != nil {
+					a.answerPlugin(m.pending, false)
+				}
+				m.err = err
+			}
+			v.cancelDownload()
+			v.download, v.cancelDownload = nil, nil
+		}
+		if p := m.pending; p != nil && p.Official && p.Manifest.ID == accountSource {
+			a.answerPlugin(p, true)
+		}
+	}
 	if m.err != nil && m.err != v.said && !m.busy {
 		v.said = m.err
 		if !v.adding {
 			a.toast = pluginError(m.err)
-		}
-	}
-	if v.oneClick && !m.busy && (m.pending != nil || m.err != nil) {
-		v.oneClick = false
-		if p := m.pending; p != nil && p.Official && p.Manifest.ID == accountSource {
-			a.answerPlugin(p, true)
 		}
 	}
 	if m.pending != nil && v.shown != m.pending {
