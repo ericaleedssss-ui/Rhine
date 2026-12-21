@@ -59,7 +59,7 @@ func (a *app) offerNetEase() {
 func (a *app) installNetEase() {
 	v := &a.pluginUI
 	if err := a.preparePlugin("", fetchNetEase); err != nil {
-		a.say("plugin", pluginError(err))
+		a.toast = pluginError(err)
 		return
 	}
 	v.oneClick, v.offer = true, false
@@ -104,7 +104,7 @@ func (a *app) addSourcePage(c *ui.Context) {
 	top, bottom := a.insets(c)
 	ui.Scroll(c.Key("add-source")).Grow(1).Padding(top+pageGap, pagePad, bottom+48, pagePad).ScrollbarInsets(top, 0, bottom, 0).Children(func() {
 		a.heading(c, "添加音源", "开始之前")
-		ui.Text(c, "Cloudy 本身不带曲库。装一个音源插件，就能搜索、播放、管理歌单。").
+		ui.Text(c, "Rhine 本身不带曲库。装一个音源插件，就能搜索、播放、管理歌单。").
 			FontSize(14).TextColor(a.pal.muted).LineHeight(1.5).Margin(0, 0, 20, 0)
 		fill, edge := a.cardColors()
 		ui.Row(c).MaxWidth(640).Padding(18, 20, 18, 20).Gap(14).AlignItems(ui.Center).

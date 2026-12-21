@@ -347,3 +347,41 @@ func TestGrantDigest(t *testing.T) {
 		p.Close()
 	}
 }
+
+type webRoundTrip func(*http.Request) (*http.Response, error)
+
+func (f webRoundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+// When api.github.com returns 403/429 rate-limit errors, Latest falls back to
+// GitHub's web release redirect and expanded_assets HTML to resolve the zip and signature.
+func TestLatestFallsBackToWebOnRateLimit(t *testing.T) {
+	oldClient := installClient
+	defer func() { installClient = oldClient }()
+	installClient = &http.Client{Transport: webRoundTrip(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.String() {
+		case githubAPI + "/repos/nya-owo/cloudy-netease/releases/latest":
+			return &http.Response{StatusCode: http.StatusForbidden, Status: "403 Forbidden", Body: io.NopCloser(strings.NewReader("rate limit"))}, nil
+		case "https://github.com/nya-owo/cloudy-netease/releases/latest":
+			h := make(http.Header)
+			h.Set("Location", "https://github.com/nya-owo/cloudy-netease/releases/tag/v0.1.2")
+			return &http.Response{StatusCode: http.StatusFound, Status: "302 Found", Header: h, Body: io.NopCloser(strings.NewReader(""))}, nil
+		case "https://github.com/nya-owo/cloudy-netease/releases/expanded_assets/v0.1.2":
+			html := `<a href="/nya-owo/cloudy-netease/releases/download/v0.1.2/cloudy-netease-v0.1.2.zip">zip</a><a href="/nya-owo/cloudy-netease/releases/download/v0.1.2/cloudy.sig">sig</a>`
+			return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(strings.NewReader(html))}, nil
+		default:
+			return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+	})}
+	rel, err := Latest("nya-owo/cloudy-netease")
+	if err != nil {
+		t.Fatalf("Latest failed on rate limit fallback: %v", err)
+	}
+	if rel.Version != "v0.1.2" {
+		t.Fatalf("version = %q, want v0.1.2", rel.Version)
+	}
+	wantURL := "https://github.com/nya-owo/cloudy-netease/releases/download/v0.1.2/cloudy-netease-v0.1.2.zip"
+	wantSig := "https://github.com/nya-owo/cloudy-netease/releases/download/v0.1.2/cloudy.sig"
+	if rel.url != wantURL || rel.sig != wantSig {
+		t.Fatalf("got url=%q sig=%q", rel.url, rel.sig)
+	}
+}

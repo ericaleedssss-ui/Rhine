@@ -60,6 +60,8 @@ var ErrNoRepo = errors.New("no such public repository on GitHub")
 
 const githubAPI = "https://api.github.com"
 
+var githubWeb = "https://github.com"
+
 var installClient = &http.Client{Timeout: 10 * time.Minute}
 
 // ParseRepo reads a repository as the listener may write it: owner/repo, or its
@@ -151,6 +153,11 @@ func Latest(repo string) (*Release, error) {
 	}
 	status, err := githubGet("/repos/"+repo+"/releases/latest", &rel)
 	if err != nil {
+		if status == http.StatusForbidden || status == http.StatusTooManyRequests {
+			if webRel, webErr := latestFromWeb(repo); webErr == nil {
+				return webRel, nil
+			}
+		}
 		return nil, err
 	}
 	if status == http.StatusOK {
@@ -183,6 +190,130 @@ func Latest(repo string) (*Release, error) {
 		return nil, ErrNoRepo
 	}
 	return &Release{Repo: repo, Version: commit.SHA[:min(len(commit.SHA), 12)], url: githubAPI + "/repos/" + repo + "/zipball/" + commit.SHA}, nil
+}
+
+// latestFromWeb resolves a repository's latest GitHub release via the web
+// redirect and expanded_assets HTML fragment when api.github.com is rate-limited
+// (403/429) or unreachable.
+func latestFromWeb(repo string) (*Release, error) {
+	tag, err := latestWebTag(repo)
+	if err != nil {
+		return nil, err
+	}
+	names, _ := webReleaseAssets(repo, tag)
+	base := "https://github.com/" + repo + "/releases/download/" + url.PathEscape(tag) + "/"
+	r := &Release{
+		Repo:    repo,
+		Version: tag,
+		url:     "https://github.com/" + repo + "/archive/refs/tags/" + url.PathEscape(tag) + ".zip",
+	}
+	for _, name := range names {
+		if name == "cloudy.sig" {
+			r.sig = base + url.PathEscape(name)
+		}
+	}
+	if at := pickAsset(names, runtime.GOOS, runtime.GOARCH); at >= 0 {
+		r.url = base + url.PathEscape(names[at])
+	}
+	if !githubAsset(r.url) || r.sig != "" && !githubAsset(r.sig) {
+		return nil, errors.New("invalid GitHub release asset URL")
+	}
+	return r, nil
+}
+
+func latestWebTag(repo string) (string, error) {
+	target := githubWeb + "/" + repo + "/releases/latest"
+	extractTag := func(raw string) (string, error) {
+		client := *installClient
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+		res, err := client.Get(raw)
+		if err != nil {
+			return "", err
+		}
+		defer res.Body.Close()
+		loc := res.Header.Get("Location")
+		if loc == "" {
+			return "", fmt.Errorf("GitHub releases redirect missing (%s)", res.Status)
+		}
+		const marker = "/releases/tag/"
+		_, after, ok := strings.Cut(loc, marker)
+		if !ok {
+			return "", errors.New("no release tag in redirect")
+		}
+		tag, _, _ := strings.Cut(after, "?")
+		tag, _, _ = strings.Cut(tag, "#")
+		tag, err = url.PathUnescape(strings.Trim(tag, "/"))
+		if err != nil || tag == "" {
+			return "", errors.New("empty release tag")
+		}
+		return tag, nil
+	}
+	tag, err := extractTag(target)
+	if err == nil {
+		return tag, nil
+	}
+	if v := mirrors.Load(); v != nil {
+		for _, prefix := range *v {
+			if t, e := extractTag(prefix + target); e == nil {
+				return t, nil
+			}
+		}
+	}
+	return "", err
+}
+
+func webReleaseAssets(repo, tag string) ([]string, error) {
+	target := githubWeb + "/" + repo + "/releases/expanded_assets/" + url.PathEscape(tag)
+	fetchHTML := func(raw string) (string, error) {
+		res, err := installClient.Get(raw)
+		if err != nil {
+			return "", err
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			return "", fmt.Errorf("expanded assets: %s", res.Status)
+		}
+		b, err := io.ReadAll(io.LimitReader(res.Body, 512<<10))
+		return string(b), err
+	}
+	html, err := fetchHTML(target)
+	if err != nil {
+		if v := mirrors.Load(); v != nil {
+			for _, prefix := range *v {
+				if h, e := fetchHTML(prefix + target); e == nil {
+					html, err = h, nil
+					break
+				}
+			}
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	prefix := "/" + repo + "/releases/download/" + url.PathEscape(tag) + "/"
+	seen := map[string]bool{}
+	var names []string
+	rest := html
+	for {
+		idx := strings.Index(rest, prefix)
+		if idx < 0 {
+			break
+		}
+		rest = rest[idx+len(prefix):]
+		end := strings.IndexAny(rest, "\"'?#<> \t\r\n")
+		if end <= 0 {
+			continue
+		}
+		rawName := rest[:end]
+		name, err := url.PathUnescape(rawName)
+		if err == nil && name != "" && !strings.Contains(name, "/") && !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	return names, nil
 }
 
 // pickAsset chooses the zip for a platform: the one named for it, or else one
@@ -265,7 +396,7 @@ func pending(dir string, into func(tmp string) (*Pending, error)) (*Pending, err
 
 func fetchInto(rel *Release, tmp string) (*Pending, error) {
 	archive := filepath.Join(tmp, "archive.zip")
-	if err := fetchFile(rel.url, archive, maxArchive, rel.digest); err != nil {
+	if err := fetchFile(rel.url, archive, maxArchive, rel.digest, rel.sig != ""); err != nil {
 		return nil, err
 	}
 	unpacked := filepath.Join(tmp, "unpacked")
@@ -274,7 +405,7 @@ func fetchInto(rel *Release, tmp string) (*Pending, error) {
 	}
 	p := &Pending{Release: *rel}
 	if rel.sig != "" {
-		if err := fetchFile(rel.sig, filepath.Join(tmp, "cloudy.sig"), 1024, ""); err == nil {
+		if err := fetchFile(rel.sig, filepath.Join(tmp, "cloudy.sig"), 1024, "", true); err == nil {
 			p.Official = validSignature(tmp)
 		}
 	}
@@ -374,14 +505,14 @@ func githubAsset(address string) bool {
 	return false
 }
 
-func fetchFile(address, path string, limit int64, digest string) error {
+func fetchFile(address, path string, limit int64, digest string, signed bool) error {
 	err := downloadFile(address, path, limit, digest)
 	if err == nil || !githubAsset(address) {
 		return err
 	}
-	// Without an API digest we cannot authenticate a mirrored archive.
-	// Signatures can travel through mirrors since we verify them ourselves.
-	if limit == maxArchive && !strings.HasPrefix(digest, "sha256:") {
+	// Without an API digest or a signed release (verified via cloudy.sig),
+	// we cannot authenticate a mirrored archive.
+	if limit == maxArchive && !signed && !strings.HasPrefix(digest, "sha256:") {
 		return err
 	}
 	var prefixes []string

@@ -47,7 +47,7 @@ var pluginServiceNames = map[string]string{
 	"secrets":     "在系统钥匙串里保存登录信息",
 	"files":       "读取你选给它的文件",
 	"playerState": "读取正在播放的歌和进度",
-	"emit":        "向 Cloudy 发送通知",
+	"emit":        "向 Rhine 发送通知",
 	"audioClip":   "使用听歌识曲录下的片段",
 }
 
@@ -59,6 +59,18 @@ func (a *app) settingsPluginsPage(k *settingsKit) {
 	}
 	list := a.pluginList()
 	k.group("", func() { // the page is named 插件 already
+		if a.noSource() {
+			label := "安装"
+			busy := a.installingNetEase()
+			if busy {
+				label = "正在安装…"
+			}
+			k.rowOf(settingRow{label: "网易云音乐", badge: "官方", desc: "官方音源插件（" + netEaseRepo + "），安装后即可搜索、播放与同步歌单"}, func() {
+				if settingButton(k.c.Key("install-netease-settings"), k.ink, label, nil, busy || m.busy, true).Clicked() {
+					a.installNetEase()
+				}
+			})
+		}
 		for _, p := range list {
 			a.pluginRow(k, p)
 		}
@@ -129,7 +141,7 @@ func (a *app) pluginDetails(k *settingsKit, id string) {
 			k.row(title, "", func() {
 				if k.button(id+label, label, nil, false, danger).Clicked() {
 					if err := run(); err != nil {
-						a.say("plugin", pluginError(err))
+						a.toast = pluginError(err)
 					}
 				}
 			})
@@ -207,7 +219,7 @@ func (a *app) pluginSettingGroup(k *settingsKit, p *plugin.Plugin, title string,
 	id := p.Info().ID
 	set := func(key, value string) {
 		if err := a.setPluginSetting(id, key, value); err != nil {
-			a.say("plugin", pluginError(err))
+			a.toast = pluginError(err)
 		}
 	}
 	k.group(title, func() {
@@ -319,7 +331,7 @@ func (a *app) pluginDialogs(c *ui.Context) {
 	if m.err != nil && m.err != v.said && !m.busy {
 		v.said = m.err
 		if !v.adding {
-			a.say("plugin", pluginError(m.err))
+			a.toast = pluginError(m.err)
 		}
 	}
 	if v.oneClick && !m.busy && (m.pending != nil || m.err != nil) {
@@ -352,7 +364,7 @@ func (a *app) pluginAddDialog(c *ui.Context) {
 			dialogHeader(c, ink, "添加插件", "", func() { v.adding = false })
 			busy := m.busy && v.asked
 			ui.Column(c).Padding(0, 28, 0, 28).Gap(6).Children(func() {
-				in := ui.TextInput(c.Key("repo"), &v.repo).Placeholder("owner/name 或 GitHub 链接").Label("GitHub 仓库").
+				in := ui.TextInput(c.Key("repo"), &v.repo).Placeholder("owner/name（如 nya-owo/cloudy-netease）或 GitHub 链接").Label("GitHub 仓库").
 					FontSize(13).AutoFocus().Disabled(busy)
 				if in.Submitted() {
 					a.addPluginRepo()
@@ -477,7 +489,7 @@ func (a *app) pluginInstallDialog(c *ui.Context) {
 func (a *app) answerPlugin(p *plugin.Pending, accept bool) {
 	a.pluginUI.confirm = false
 	if err := a.confirmPlugin(p, accept); err != nil {
-		a.say("plugin", pluginError(err))
+		a.toast = pluginError(err)
 	}
 }
 
@@ -548,7 +560,7 @@ func (a *app) pluginRemoveDialog(c *ui.Context) {
 						return
 					}
 					if err := a.removePlugin(id, v.clearLogin); err != nil {
-						a.say("plugin", pluginError(err))
+						a.toast = pluginError(err)
 					}
 				}
 			})
