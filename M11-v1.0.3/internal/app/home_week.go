@@ -111,20 +111,9 @@ var homeWeekRankingFor = func(uid string) ([]music.Ranked, error) {
 }
 
 func (a *app) syncHomeScoreRank(uid string, gen accountscope.Token) {
-	s := &a.homeSections.weekly
-	if s.rankLoading {
-		return
-	}
-	s.rankLoading, s.rankFailed = true, false
-	fetch := homeWeekRankingFor
-	go func() {
-		rows, err := fetch(uid)
-		a.post(func() {
-			if gen == a.accountScope.Current() {
-				a.finishHomeScoreRank(rows, err, time.Now())
-			}
-		})
-	}()
+	// cloudy-netease's social.Ranking queries /api/v1/play/record with type=0
+	// (all-time allData), not weekData. The 7-day top track is computed in
+	// homeScore directly from NetEase's official 7-day play history (scoreCloud).
 }
 
 func (a *app) finishHomeScoreRank(rows []music.Ranked, err error, now time.Time) {
@@ -320,7 +309,13 @@ func (a *app) homeScore(now time.Time) scoreWeek {
 	if a.profile == nil {
 		return w
 	}
-	w.top = a.homeSections.weekly.rank
+
+	type trackTally struct {
+		track  music.Track
+		plays  int
+		lastAt time.Time
+	}
+	counts := make(map[string]*trackTally)
 
 	memo := a.homeMemoAccount()
 	for _, play := range a.scoreCloud().plays {
@@ -334,6 +329,29 @@ func (a *app) homeScore(now time.Time) scoreWeek {
 		d.known = true
 		d.minutes += minutes
 		d.sessions = append(d.sessions, scoreSession{play.Track.Track, at, minutes})
+		if id := play.Track.Track.ID; id != "" {
+			t := counts[id]
+			if t == nil {
+				t = &trackTally{track: play.Track.Track}
+				counts[id] = t
+			}
+			t.plays++
+			if at.After(t.lastAt) {
+				t.lastAt = at
+				t.track = play.Track.Track
+			}
+		}
+	}
+	var best *trackTally
+	for _, t := range counts {
+		if best == nil || t.plays > best.plays || (t.plays == best.plays && t.lastAt.After(best.lastAt)) {
+			best = t
+		}
+	}
+	if best != nil {
+		w.top = scoreRank{Track: best.track, PlayCount: best.plays}
+	} else {
+		w.top = a.homeSections.weekly.rank
 	}
 	for _, d := range w.days {
 		w.online = w.online || d.known
