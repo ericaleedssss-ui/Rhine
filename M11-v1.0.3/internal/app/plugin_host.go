@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -152,10 +153,13 @@ func readLegacySession() ([]byte, error) {
 	return os.ReadFile(filepath.Join(dir, "session"))
 }
 
+// claimedMarker is the secret that says the official plugin has taken 1.x's
+// login over.
+const claimedMarker = "cloudy-claimed-netease-v1"
+
 // Keep the original for preview rollback. A separate marker survives plugin logout.
 func claimSession(s plugin.Secrets, key string, legacy func() ([]byte, error)) error {
-	const marker = "cloudy-claimed-netease-v1"
-	if _, err := s.Get(marker); !errors.Is(err, plugin.ErrSecretNotFound) {
+	if _, err := s.Get(claimedMarker); !errors.Is(err, plugin.ErrSecretNotFound) {
 		return err
 	}
 	if _, err := s.Get(key); errors.Is(err, plugin.ErrSecretNotFound) {
@@ -171,7 +175,7 @@ func claimSession(s plugin.Secrets, key string, legacy func() ([]byte, error)) e
 	} else if err != nil {
 		return err
 	}
-	return s.Set(marker, []byte("1"))
+	return s.Set(claimedMarker, []byte("1"))
 }
 
 type pluginManager struct {
@@ -246,10 +250,18 @@ func (a *app) startPlugins() {
 		plugin.SetOpenURL(func(string) error { return music.ErrUnsupported })
 	}
 	a.homeLoading = true
+	seen, offered := a.settings.NetEaseSeen, a.settings.NetEaseOffered
 	go func() {
+		seen, err := settleNetEase(m.dir, m.host.Secrets, seen, offered)
+		if err != nil {
+			log.Printf("plugin: bundled NetEase plugin: %v", err)
+		}
 		installed, err := discoverPlugins(m.dir, m.data, m.host)
 		a.post(func() {
 			m.installed, m.err, m.busy = installed, err, false
+			if seen {
+				a.netEaseSeen()
+			}
 			// NetEase's route is the official plugin's alone; installed
 			// now, it takes over 1.x's login as it would at startup.
 			m.host.Register = func(p *plugin.Plugin) bool {

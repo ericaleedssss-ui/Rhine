@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,7 +130,8 @@ type Player struct {
 	gen        int                // counts loads, to drop the results of stale ones
 	cancelLoad context.CancelFunc // stops a load that is no longer selected
 	retryTimer *time.Timer
-	retries    int // reconnections for the current selection
+	avoid      []string // corrupt mirrors for this selection
+	retries    int      // reconnections for the current selection
 
 	skippedUnplayable bool // this selection was reached by skipping a failed load
 
@@ -174,7 +176,9 @@ type Player struct {
 
 	lyrics       []lyrics.Line
 	lyricsLoaded bool
-	lyricsGen    int // counts loads of the lyrics, to drop what an old one gives
+	lyricsFailed bool        // none came, as the source could not be reached
+	lyricsGen    int         // counts loads of the lyrics, to drop what an old one gives
+	lyricsWait   *lyricsLoad // the load showLyrics waits on
 
 	// pending holds a seek asked for while the track loads.
 	pending time.Duration
@@ -288,6 +292,39 @@ func (p *Player) keepTimeline() {
 		})
 	}
 	tick()
+}
+
+// coverCame shows the cover of t, loaded as gen, once it has come; one that
+// would not come is asked for again after each wait of retry: fetched
+// once, a moment the network dropped left the media controls without one
+// for the whole song (#446).
+func (p *Player) coverCame(gen int, t music.Track, cover []byte, err error, retry []time.Duration) {
+	if err != nil {
+		if len(retry) > 0 {
+			// Asked again only of what still plays: one skipped meanwhile
+			// is no cause for a request.
+			time.AfterFunc(retry[0], func() {
+				p.post(func() {
+					if gen != p.gen {
+						return
+					}
+					go func() {
+						cover, err := p.fetchCover(t)
+						p.coverCame(gen, t, cover, err, retry[1:])
+					}()
+				})
+			})
+		}
+		return
+	}
+	p.post(func() {
+		if gen == p.gen {
+			p.announce(&t, cover)
+			if p.Changed != nil {
+				p.Changed()
+			}
+		}
+	})
 }
 
 // announce shows the system the track, and its cover once loaded.
@@ -612,6 +649,10 @@ func (p *Player) Repeat() RepeatMode { return p.repeat }
 
 // Lyrics returns the current track's lyrics, and whether they have loaded.
 func (p *Player) Lyrics() ([]lyrics.Line, bool) { return p.lyrics, p.lyricsLoaded }
+
+// LyricsFailed reports whether what plays has no lyrics shown as they could
+// not be fetched, not as it has none.
+func (p *Player) LyricsFailed() bool { return p.lyricsFailed }
 
 // Downloaded returns the share of the current track downloaded so far, or
 // false before it has started to.
@@ -1115,9 +1156,15 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 		p.fadeAway(leaving, skipFade)
 	}
 	p.retries = retries
+	if retries == 0 {
+		p.avoid = nil
+	}
 	p.crossing = overlaps
 	gen := p.gen
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	if len(p.avoid) > 0 {
+		ctx = music.WithStreamAvoid(ctx, p.avoid)
+	}
 	if pre != nil {
 		stopLoad := cancel
 		cancel = func() {
@@ -1132,7 +1179,7 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 	p.loading, p.playing, p.err = true, play, ""
 	p.skippedUnplayable = skipped > 0
 	p.awaiting = false
-	p.lyrics, p.lyricsLoaded = nil, false
+	p.lyrics, p.lyricsLoaded, p.lyricsFailed = nil, false, false
 	p.pending = from
 	p.announce(&t, nil)
 	p.refill()
@@ -1157,16 +1204,7 @@ func (p *Player) loadAttempt(at, skipped int, play bool, from time.Duration, dir
 			} else {
 				cover, err = p.fetchCover(t)
 			}
-			if err == nil {
-				p.post(func() {
-					if gen == p.gen {
-						p.announce(&t, cover)
-						if p.Changed != nil {
-							p.Changed()
-						}
-					}
-				})
-			}
+			p.coverCame(gen, t, cover, err, coverRetry)
 		}()
 	}
 	var words *lyricsLoad
@@ -1422,15 +1460,31 @@ func (p *Player) openContext(ctx context.Context, t music.Track, level string) (
 		return nil, nil, ctx.Err()
 	}
 	if err != nil {
-		dl.mu.Lock()
-		if dl.err != nil {
-			err = dl.err
-		}
-		dl.mu.Unlock()
+		err = openFailure(dl, err)
 		dl.Close()
 		return nil, nil, err
 	}
 	return info, s, nil
+}
+
+// openFailure is what kept dl's song from opening, the decoder saying err:
+// the download's own failure if it had one. A copy the source vouched for
+// with a checksum that will not open is a bad one, and another host's is
+// asked for; a format this system cannot play is no fault of the copy, and
+// is skipped as before.
+func openFailure(dl *download, err error) error {
+	dl.mu.Lock()
+	defer dl.mu.Unlock()
+	if dl.err != nil {
+		return dl.err
+	}
+	var unsupported *UnsupportedError
+	if dl.checksum != "" && !errors.As(err, &unsupported) {
+		if u, e := url.Parse(dl.url); e == nil {
+			return &corruptStream{host: u.Hostname()}
+		}
+	}
+	return err
 }
 
 // Session is where playback was left, to pick up again.

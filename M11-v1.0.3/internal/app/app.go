@@ -94,6 +94,7 @@ type app struct {
 	together           togetherState
 	resume             resumeState
 	homeDrawer         bool
+	homePart           homePart
 	homeSort           sideSort
 	homeModuleMove     homeModuleMove
 	presence           *discord.Client
@@ -310,6 +311,7 @@ type app struct {
 	deskSlider            deskSlideState
 	desk                  deskState
 	deskWin               *mygo.Window      // desktop lyrics
+	compatDisplay         bool              // settings.CompatDisplay, as this run started with it
 	splashed              bool              // the record has come in, as the app started
 	splashAt              time.Time         // when it started to
 	keysTaken             map[string]bool   // global keys other apps hold, by action id
@@ -368,6 +370,12 @@ type app struct {
 	settingsLatentOpen   bool
 	settingsSceneThumbs  map[string]*sceneThumb
 	settingsPreview      npPreview
+	settingsView         struct {
+		sound       soundNode
+		soundSource int
+		lyricPlace  lyricPlace
+		desk        deskAt
+	}
 	// settingsQuery is what is searched in the settings, settingsSearchBox
 	// its field, and settingsSearchScroll how far what it found is scrolled.
 	settingsQuery        string
@@ -525,6 +533,7 @@ func Run() error {
 		close(ready)
 	}()
 	mygo.App.WhenReady(func() {
+		catchCrashes() // App.Run had them written to the framework's log
 		if importDir != "" {
 			if path, err := settingsPath(); err != nil {
 				log.Print("旧版数据导入：无法打开新版设置目录")
@@ -542,6 +551,7 @@ func Run() error {
 		a.useUpdater()
 		a.applyOutput()
 		a.settings.applyAppearance()
+		a.useCompatDisplay()
 		a.loadFont()
 		loadHomeScoreFont()
 		a.npPane = a.lyricsPaneChosen()

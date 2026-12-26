@@ -252,7 +252,7 @@ func (n *notch) islandView(c *ui.Context) {
 		cinemaSolid := false // set by the full layer before paint, after its entrance settles
 		panel := ui.Box(c.Key("island-panel")).Absolute().Top(panelTop).Left(panelLeft).Size(w, h).Radius(radius).
 			TransformOrigin(.5, transformY).Scale(scaleX, scaleY).Draw(func(p *ui.Painter, r ui.Rect) {
-			if !cinemaSolid {
+			if !cinemaSolid && !(active == "dock" && n.dock.parent != 0) {
 				n.paintIslandGlass(p, r, panelLeft-backingX, panelTop-backingY, radius, z, ink, clear, bend, tint, wake, waking, immerse)
 			}
 		})
@@ -530,55 +530,5 @@ func islandMarquee(elapsed time.Duration, overflow float32) (float32, time.Durat
 }
 
 func (n *notch) islandDockCapsule(c *ui.Context, tr *music.Track, cover *ui.Bitmap, w, h float32) {
-	ink := n.islandInk()
-	button := ui.ButtonBase(c.Key("island-docked")).Fill().Center().FocusRing(false).Label("展开任务栏迷你播放器").
-		Disabled(n.open || n.sheet != islandNoSheet || n.dock.parent == 0 || n.a.mini.fold != nil)
-	button.Children(func() {
-		// Exact concentricity: H=38 (R=19), Cover=28 (r=14) -> 5px gap all around.
-		inset := min(5, h/4)
-		size := max(1, h-2*inset)
-		if w < 100 {
-			n.islandCover(c, size, cover)
-			return
-		}
-		if w >= 350 {
-			title, artist := "Rhine", "未在播放"
-			if tr != nil {
-				title, artist = tr.Name, tr.ArtistNames()
-			}
-			ui.Row(c).Fill().Padding(0, 12, 0, inset).Gap(9).AlignItems(ui.Center).Children(func() {
-				n.islandCover(c, size, cover)
-				ui.Column(c).Width(84).Children(func() {
-					n.islandLabel(c, &n.island.title, title, 11.5, 600, 14, ink.text, true, false)
-					n.islandLabel(c, &n.island.artist, artist, 10, 400, 12, ink.text.Alpha(.62), true, false)
-				})
-				ui.Box(c).Size(1, 16).Background(ink.text.Alpha(.16))
-				n.islandLyricView(c.Key("dock-lyric-wide"), tr, false)
-				if n.a.settings.NotchActivity {
-					n.islandStavePulse(c, ink, 24, 17)
-				}
-			})
-			return
-		}
-		ui.Row(c).Fill().Padding(0, 12, 0, inset).Gap(9).AlignItems(ui.Center).Children(func() {
-			n.islandCover(c, size, cover)
-			ui.Column(c).Grow(1).MinWidth(0).Justify(ui.Center).Children(func() {
-				n.islandLyricView(c.Key("dock-lyric"), tr, true)
-				title := "Rhine"
-				if tr != nil {
-					title = tr.Name
-					if artist := tr.ArtistNames(); artist != "" {
-						title += " · " + artist
-					}
-				}
-				n.islandLabel(c, &n.island.dockTitle, title, 10.5, 400, 13, ink.text.Alpha(.66), true, false)
-			})
-			if n.a.settings.NotchActivity {
-				n.islandStavePulse(c, ink, 24, 17)
-			}
-		})
-	})
-	if button.Clicked() {
-		n.openDock()
-	}
+	n.dockTaskbarCapsule(c, tr, cover, w, h)
 }

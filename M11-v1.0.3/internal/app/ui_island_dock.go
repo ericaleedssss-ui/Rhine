@@ -44,6 +44,7 @@ type islandDockState struct {
 	curOffY    float32
 	collapsing bool
 	completing bool
+	lyrics     islandDockLyricsState
 }
 
 type islandDockMove struct {

@@ -6,4 +6,8 @@ package app
 // asked of Windows only.
 func fullscreenInFront(desk uintptr) bool { return false }
 
+// ownFullscreenInFront reports whether the app's own window, full screen,
+// is in front on the lyrics' monitor: asked of Windows only.
+func ownFullscreenInFront(main, desk uintptr) bool { return false }
+
 func deskMouseHeld() bool { return false }

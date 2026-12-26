@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -25,6 +24,7 @@ const (
 	settingsAppearance
 	settingsHome
 	settingsStorage
+	settingsShortcuts
 	settingsSystem
 	settingsPlugins
 	settingsAbout
@@ -48,7 +48,8 @@ var settingsCategories = [...]struct {
 	{"外观", true, iconSun, "主题、颜色和窗口材质。"},
 	{"首页与侧栏", false, iconHome, "首页、顶部导航和侧边栏。"},
 	{"下载与缓存", true, iconDownload, "下载、本地音乐和歌曲缓存。"},
-	{"快捷键与窗口", false, iconKeyboard, "快捷键、开机启动和窗口行为。"},
+	{"快捷键", false, iconKeyboard, "全局快捷键与按键方案。"},
+	{"系统", false, iconThemeMonitor, "开机启动、窗口与显示行为。"},
 	{"插件", false, iconPuzzle, "音源与功能插件。"},
 	{"关于", true, iconInfo, "Rhine 版本与反馈。"},
 }
@@ -258,9 +259,10 @@ type settingsKit struct {
 	// its control, on one line; what more there is to say of it is said
 	// under its card (foot), or as the pointer rests on it, unless it
 	// is a caution, or says how things stand (settingRow.keep).
-	plain bool
-	hits  int // rows that matched in a probe
-	rows  int // rows on the card being built
+	plain  bool
+	hits   int     // rows that matched in a probe
+	rows   int     // rows on the card being built
+	radius float32 // card corner radius, where not 14
 }
 
 // A settingRow is a row of a setting, as it says it.
@@ -352,7 +354,7 @@ func (k *settingsKit) card(rows func()) {
 	fill, edge := k.a.cardColors()
 	card := ui.Column(k.c).Background(fill)
 	if k.plain {
-		card.Radius(14)
+		card.Radius(max(14, k.radius))
 	} else {
 		card.Radius(20).Border(0.5, edge)
 	}
@@ -448,6 +450,9 @@ func (k *settingsKit) rowOf(r settingRow, control func()) {
 		})
 }
 
+// subIndent is how far in a sub-row stands from the row it belongs to.
+const subIndent = 18
+
 // plainRow is a row as the settings have them: its name, and its
 // control at the end of the line; under its name what it has to say
 // only if that is a caution or while searching, where it may be what
@@ -457,12 +462,16 @@ func (k *settingsKit) plainRow(r settingRow, first bool, control func()) {
 	line := ink.line.Alpha(0.75)
 	said := r.desc != "" && (r.warn || k.searching)
 	state := r.keep && r.desc != "" && !said
+	left := float32(16)
+	if r.sub {
+		left += subIndent
+	}
 	row := k.rowOpening(r.opens)
-	row.Padding(4, 12, 4, 16).Gap(16).AlignItems(ui.Center).MinHeight(48).
+	row.Padding(4, 12, 4, left).Gap(16).AlignItems(ui.Center).MinHeight(48).
 		Draw(func(p *ui.Painter, b ui.Rect) {
 			rowLit(p, b, r.opens)
 			if !first {
-				p.Fill(ui.Rect{X: b.X + 16, Y: b.Y, W: b.W - 16, H: 1}, line, 0)
+				p.Fill(ui.Rect{X: b.X + left, Y: b.Y, W: b.W - left, H: 1}, line, 0)
 			}
 		}).
 		Children(func() {
@@ -526,7 +535,7 @@ func (k *settingsKit) block(words string, fn func()) {
 // them, in the accent; grey, red under the pointer, for one that takes
 // something away (danger).
 func (k *settingsKit) button(key any, label string, icon *ui.SVG, disabled, danger bool) ui.Element {
-	b := settingAction(k.c.Key(key), k.ink, k.a.pal.accent, label, icon, disabled, danger)
+	b := settingAction(k.c.Key(key), k.ink, k.ink.text, label, icon, disabled, danger)
 	if b.Clicked() {
 		k.a.rememberDialogTrigger(b)
 	}
@@ -560,6 +569,10 @@ func settingAction(c *ui.Context, ink paneInk, accent ui.Color, label string, ic
 		ui.Text(c, label).FontSize(14).FontWeight(500).SingleLine()
 	})
 	return b
+}
+
+func (k *settingsKit) pick(key, label string, chosen *int, options ...string) bool {
+	return k.a.segmented(k.c.Key(key), chosen, options...)
 }
 
 // menu is a value with what can be done with it, as a folder's path: its
@@ -608,7 +621,7 @@ func (k *settingsKit) addRow(key, label string, run func()) {
 		k.hits++
 		return
 	}
-	c, ink, accent := k.c, k.ink, k.a.pal.accent
+	c, ink := k.c, k.ink
 	first := k.rows == 0
 	k.rows++
 	line := ink.line.Alpha(0.75)
@@ -621,7 +634,7 @@ func (k *settingsKit) addRow(key, label string, run func()) {
 		if !first {
 			p.Fill(ui.Rect{X: r.X + 16, Y: r.Y, W: r.W - 16, H: 1}, line, 0)
 		}
-	}).TextColor(accent).Children(func() {
+	}).TextColor(ink.text).Children(func() {
 		ui.Icon(c, iconPlus).Size(14, 14).Shrink(0)
 		ui.Text(c, label).FontSize(14).FontWeight(500)
 	})
@@ -797,6 +810,8 @@ func (a *app) settingsPage(k *settingsKit, category settingsCategory) {
 		a.settingsHomePage(k)
 	case settingsStorage:
 		a.settingsStoragePage(k)
+	case settingsShortcuts:
+		a.settingsShortcutsPage(k)
 	case settingsSystem:
 		a.settingsSystemPage(k)
 	case settingsPlugins:
@@ -807,162 +822,89 @@ func (a *app) settingsPage(k *settingsKit, category settingsCategory) {
 	a.pluginSettingsOn(k, category)
 }
 
-func (a *app) settingsAccountPage(k *settingsKit) {
-	c, ink, s := k.c, k.ink, &a.settings
-	k.group(accountSourceName()+"账号", func() {
-		if a.profile == nil {
-			k.stateRow("未登录", "登录后，每日推荐与歌单将根据你的口味生成", func() {
-				if ui.PrimaryButton(c.Key("login"), "扫码登录").Clicked() {
+func (a *app) accountSleeve(k *settingsKit) {
+	c := k.c
+	in := a.profile != nil
+	box := ui.Box(c.Key("account")).Height(262).TextColor(white)
+	size := float32(200)
+	if w := box.LayoutBounds().W; w > 0 && w < 500 {
+		size = 132
+	}
+	out := box.AnimateTo("out", b2f(in), ui.Animation{Spring: ui.SpringOptions{Duration: 520 * time.Millisecond}})
+	top := (262 - size) / 2
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		clipTop(p, r, mainRadius, func() { p.FillGradient(r, stops(130, "#3a1b25", 0.0, "#7a2f3b", 0.6, "#b3584f", 1.0), 0) })
+		disc := ui.Rect{X: r.X + 30 + size*(0.13+0.39*out), Y: r.Y + top + 4, W: size - 8, H: size - 8}
+		p.Shadow(disc, disc.W/2, 0, 12, 28, 0, ui.RGBA(0, 0, 0, 0.4*out))
+		drawRecord(p, disc, nil, 0)
+	})
+	box.Children(func() {
+		sleeve := ui.Box(c.Key("sleeve")).Absolute().Left(30).Top(top).Size(size, size).Radius(14).Center().Background(ui.Hex("#55303a")).Shadow(8, 10, 26, 0, ui.RGBA(0, 0, 0, 0.35))
+		sleeve.Children(func() {
+			if in && a.profile.ImageURL != "" {
+				bmp := bitmap(a.art.get(sizedImage(a.profile.ImageURL, 400), false))
+				artImage(c, bmp, 14, artIn(sleeve, bmp))
+				return
+			}
+			ui.Icon(c, iconUser).Size(size*0.32, size*0.32).TextColor(ui.Hex("#d9b3b6"))
+		})
+		soft := ui.Hex("#f1d5d3")
+		ui.Column(c.Key("words")).Absolute().Left(30 + size*1.63).Right(22).Top(0).Bottom(0).Justify(ui.Center).AlignItems(ui.Start).Children(func() {
+			if !in {
+				ui.Text(c, "还没有登录").FontSize(26).FontWeight(700)
+				ui.Text(c, "登录后，每日推荐和歌单会按你的口味生成").FontSize(13.5).LineHeight(1.55).TextColor(soft).Margin(6, 0, 18, 0)
+				if heroButton(c.Key("login"), "扫码登录", white, ui.Hex("#5a2029")).Clicked() {
 					a.settingsOpen = false
 					a.openLogin()
 				}
-			})
-			return
-		}
-		prof := a.profile
-		k.block("账号 登录 头像 昵称 退出登录 "+prof.Name, func() {
-			ui.Row(c).Padding(16, 20).Gap(14).AlignItems(ui.Center).Children(func() {
-				a.avatar(c, prof.ImageURL, 52, ink.press)
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-					ui.Text(c, prof.Name).FontSize(16).FontWeight(700).SingleLine()
-					if len(a.vip) == 0 {
-						ui.Text(c, "已登录"+accountSourceName()).FontSize(12.5).TextColor(ink.muted)
-					}
-					for i, member := range a.vip {
-						ui.Row(c.Key(i)).Gap(8).AlignItems(ui.Center).Children(func() {
-							memberTag(c, member, false)
-							ui.Text(c, time.UnixMilli(member.Expires).In(beijing).Format("2006.01.02")+" 到期").
-								FontSize(12).TextColor(ink.muted).SingleLine()
-						})
-					}
+				return
+			}
+			name := a.profile.Name
+			text := float32(34)
+			if w, _ := c.MeasureText(0, ui.Span{Text: name, Size: text, Weight: 700}); w > 190 {
+				text = 24
+			}
+			ui.Text(c, name).FontSize(text).FontWeight(700).LineHeight(1.24).MaxLines(2).Label("昵称 " + name)
+			for i, m := range a.vip {
+				ui.Row(c.Key(i)).Gap(8).AlignItems(ui.Center).Wrap().Margin(6, 0, 0, 0).Children(func() {
+					memberTag(c, m, false)
+					ui.Text(c, time.UnixMilli(m.Expires).In(beijing).Format("2006.01.02")+" 到期").FontSize(13).TextColor(soft).SingleLine()
 				})
-				if k.button("logout", "退出登录", iconSignOut, false, true).Clicked() {
-					a.signOut()
-				}
-			})
+			}
+			ui.Text(c, accountSourceName()+"账号").FontSize(13).TextColor(soft).Margin(6, 0, 18, 0)
+			if heroButton(c.Key("logout"), "退出登录", white.Alpha(0.18), white).Clicked() {
+				a.signOut()
+			}
 		})
 	})
-	if accountExtensions().Scrobble != nil {
-		k.group("听歌记录", func() {
+}
+
+func (a *app) settingsAccountPage(k *settingsKit) {
+	c, s := k.c, &a.settings
+	k.lead("", func() {
+		words := "账号 登录 扫码登录 头像 昵称 退出登录 " + accountSourceName()
+		if a.profile != nil {
+			words += " " + a.profile.Name
+		}
+		k.block(words, func() { a.accountSleeve(k) })
+		if accountExtensions().Scrobble != nil {
 			if !scrobbleWorks {
-				// Shown, but not to be turned on, while NetEase counts none of
-				// the plays told it: off whatever 1.2.0 kept.
 				k.rowOf(settingRow{label: "计入" + accountSourceName() + "听歌记录", badge: "未开放", desc: accountSourceName() + "目前不会计入第三方客户端发来的听歌记录，修好后再开放",
 					tip: "把听完或听满 30 秒的歌计入账号的听歌时长和排行"}, func() {
 					off := false
 					ui.Switch(c.Key("scrobble"), &off).Label("计入" + accountSourceName() + "听歌记录（未开放）").Disabled(true)
 				})
-				return
+			} else {
+				row := settingRow{label: "计入" + accountSourceName() + "听歌记录", desc: "使用" + accountSourceName() + " Windows 客户端的播放日志格式，默认关闭", warn: true,
+					tip: "开启后向" + accountSourceName() + "发送歌曲开始和结束的播放日志。平台可能延迟处理，也可能更改或关闭此接口。"}
+				k.rowOf(row, func() {
+					k.toggle("scrobble", "计入"+accountSourceName()+"听歌记录", &s.Scrobble, a.profile == nil, nil)
+				})
 			}
-			row := settingRow{label: "计入" + accountSourceName() + "听歌记录", desc: "使用" + accountSourceName() + " Windows 客户端的播放日志格式，默认关闭", warn: true,
-				tip: "开启后向" + accountSourceName() + "发送歌曲开始和结束的播放日志。平台可能延迟处理，也可能更改或关闭此接口。"}
-			k.rowOf(row, func() {
-				k.toggle("scrobble", "计入"+accountSourceName()+"听歌记录", &s.Scrobble, a.profile == nil, nil)
-			})
-		})
-	}
+		}
+	})
 }
 
-func (a *app) settingsPlaybackPage(k *settingsKit) {
-	c, s := k.c, &a.settings
-	k.group("音质", func() {
-		if installedSource(accountSource) {
-			k.rowOf(settingRow{label: "播放音质", desc: "无损与 Hi-Res 需要黑胶 VIP，超清母带需要黑胶 SVIP。在线歌曲切换后从当前位置继续",
-				tip: "没有黑胶 VIP 时，播放所能播放的最高音质"}, func() {
-				labels := make([]string, len(qualityLevels))
-				chosen := qualityLevels[2].label
-				for i, q := range qualityLevels {
-					labels[i] = q.label
-					if need := levelNeeds(q.level); need != "" {
-						labels[i] += " · " + need
-					}
-					if q.level == s.Quality {
-						chosen = labels[i]
-					}
-				}
-				k.choose("quality", "播放音质", chosen, labels, func(i int) {
-					a.setQuality(qualityLevels[i].level)
-				})
-			})
-		}
-		for _, src := range sources.All() {
-			if info := src.Info(); info.ID != accountSource && len(info.Qualities) > 0 && src.Can("stream") {
-				a.sourceQualityRow(k, info)
-			}
-		}
-	})
-	k.group("声音", func() {
-		k.row("音量均衡", "按音源提供的响度调整音量，让每首歌听起来一样响", func() {
-			k.toggle("normalize", "音量均衡", &s.Normalize, false, func() { a.pl.SetVolume(a.volume) })
-		})
-		desc := "均衡器与预设音效，对所有歌曲生效"
-		if s.Effects.On {
-			desc = "当前：" + a.presetLabel()
-		}
-		k.stateRow("音效", desc, func() {
-			if k.button("effects-open", "调节…", nil, false, false).Clicked() {
-				a.openEffects()
-			}
-			if ui.Switch(c.Key("effects-on"), &s.Effects.On).Label("开启音效").Changed() {
-				a.effectsChanged()
-			}
-		})
-		a.outputRow(c, k.row)
-		a.exclusiveRow(k)
-		labels := []string{"关闭", "淡入淡出", "智能混音"}
-		k.row("歌曲过渡", "自动衔接歌曲，一起听时暂停过渡", func() {
-			k.choose("song-transition", "歌曲过渡", labels[s.transition()], labels, func(i int) {
-				s.setTransition(i)
-				a.useAutomix()
-				a.pl.RefreshTransitions()
-				a.changed()
-			})
-		})
-		if s.transition() == transitionFade {
-			values := make([]string, len(crossfadeChoices))
-			for i, seconds := range crossfadeChoices {
-				values[i] = fmt.Sprintf("%d 秒", seconds)
-			}
-			k.row("过渡时长", "", func() {
-				k.choose("crossfade-duration", "过渡时长", fmt.Sprintf("%d 秒", a.crossfadeSec()), values, func(i int) {
-					s.CrossfadeSec = crossfadeChoices[i]
-					a.pl.RefreshTransitions()
-					a.changed()
-				})
-			})
-		}
-		a.automixRow(k, s.transition() == transitionSmart)
-	})
-	k.group("进度条", func() {
-		k.row("标出副歌", "在播放进度条标记副歌。网易云没有标记时，尝试从歌词的重复段落识别。", func() {
-			k.toggle("chorus-marks", "标出副歌", &s.ChorusMarks, false, nil)
-		})
-	})
-	k.group("播放列表", func() {
-		k.row("单击歌曲时", "加入模式立即播放选中的歌曲，并保留原队列。搜索结果也沿用加入模式", func() {
-			labels := []string{"替换为整个列表", "加入播放列表"}
-			chosen := labels[0]
-			if s.ClickAdds {
-				chosen = labels[1]
-			}
-			k.choose("click-adds", "单击歌曲时", chosen, labels, func(i int) {
-				s.ClickAdds = i == 1
-				a.changed()
-			})
-		})
-	})
-	k.group("Discord", func() {
-		k.row("Discord 动态", "在 Discord 中展示当前播放的歌曲，默认关闭", func() { k.toggle("discord-presence", "Discord 动态", &s.DiscordPresence, false, a.syncPresence) })
-		k.row("Discord 应用 ID", "填写 Rhine 对应的 Discord Application ID；留空则使用发行版配置", func() {
-			input := ui.TextInput(c.Key("discord-app-id"), &s.DiscordAppID).Label("Discord 应用 ID").Width(182)
-			if input.Changed() {
-				a.syncPresence()
-				a.changed()
-			}
-		})
-	})
-	k.group("定时", func() { a.sleepRow(c, k.row) })
-}
 
 // scaleChoices are sizes of lyrics, from small to large, in tenths.
 func scaleChoices(from, to int) (labels []string, values []float64) {
@@ -981,82 +923,6 @@ func scaleLabel(v float64) string {
 	return fmt.Sprintf("%d%%", int(math.Round(v*10))*10)
 }
 
-func (a *app) settingsLyricsPage(k *settingsKit) {
-	s := &a.settings
-	k.group("歌词内容", func() {
-		k.row("歌词显示", "原文只显示歌词，意译显示翻译，音译显示读音。也可在播放页歌词调整栏切换。", func() {
-			under := a.lyricUnder()
-			a.segmentedControl(k.c.Key("lyric-under"), &under, lyricUnderLabels, true, a.setLyricUnder)
-		})
-		k.row("整行亮起", "关闭时，逐字歌词随演唱连续亮起", func() {
-			k.toggle("np-words", "整行亮起", &s.NpWholeLines, false, nil)
-		})
-		k.row("其他来源逐字歌词", "网易云只有逐行歌词时，尝试从 AMLL 歌词库或酷狗查找逐字歌词", func() {
-			k.toggle("more-words", "其他来源逐字歌词", &s.MoreWords, false, func() { moreWordsOn.Store(s.MoreWords) })
-		})
-		k.row("隐藏制作信息", "不显示作词、作曲、编曲、制作人等行，播放页与桌面歌词都生效", func() {
-			k.toggle("hide-credits", "隐藏制作信息", &s.HideCredits, false, nil)
-		})
-		k.row("热评模式", "在播放页和刘海播放器展开态的歌词区轮换这首歌的热门评论", func() {
-			on := true
-			k.toggle("hot-comments", "热评模式", &on, true, nil)
-		})
-		k.sub("仅在间奏时显示热评", "前奏、间奏和尾奏显示热评，有演唱时恢复歌词", true, func() {
-			on := true
-			k.toggle("hot-quiet", "仅在间奏时显示热评", &on, true, nil)
-		})
-	})
-	k.foot("开启其他来源后，网易云只有逐行歌词时会尝试从 AMLL 或酷狗匹配逐字歌词。")
-	k.group("律动歌词", func() {
-		k.row("高清动态文字", "提高流光和云阶歌词在缩放旋转时的清晰度，会增加字形缓存占用", func() {
-			k.toggle("stage-hi-res", "高清动态文字", &s.StageHiRes, false, nil)
-		})
-	})
-	k.group("桌面歌词", func() {
-		k.row("桌面歌词", "在其他窗口之上显示当前歌词", func() {
-			k.toggle("desk-lyrics", "桌面歌词", &s.DeskLyrics, false, a.applyDeskLyrics)
-		})
-		k.sub("样式", "也可以把鼠标移到歌词上点“样式”切换", s.DeskLyrics, func() {
-			labels := make([]string, len(deskStyles))
-			chosen := deskStyles[0].label
-			for i, d := range deskStyles {
-				labels[i] = d.label
-				if d.id == s.DeskStyle {
-					chosen = labels[i]
-				}
-			}
-			k.choose("desk-style", "桌面歌词样式", chosen, labels, func(i int) {
-				s.DeskStyle = deskStyles[i].id
-				a.changed()
-			})
-		})
-		k.sub("字号", "桌面歌词的大小", s.DeskLyrics, func() {
-			labels, values := scaleChoices(50, 150)
-			k.choose("desk-scale", "桌面歌词字号", scaleLabel(s.DeskScale), labels, func(i int) {
-				s.DeskScale = values[i]
-				a.changed()
-			})
-		})
-		k.sub("锁定", "锁定后鼠标会穿过歌词，不会挡住下面的内容", s.DeskLyrics, func() {
-			k.toggle("desk-lock", "锁定桌面歌词", &s.DeskLock, false, a.applyDeskLyrics)
-		})
-		k.sub("桌面歌词整行亮起", "关闭时，逐字歌词随演唱连续亮起", s.DeskLyrics, func() {
-			k.toggle("desk-words", "桌面歌词整行亮起", &s.DeskWholeLines, !s.DeskLyrics, nil)
-		})
-		k.sub("竖排", "将桌面歌词竖着显示", s.DeskLyrics, func() {
-			vertical := s.DeskVertical
-			k.toggle("desk-vertical", "竖排桌面歌词", &vertical, !s.DeskLyrics, func() { a.setDeskVertical(vertical) })
-		})
-		k.sub("停止播放时隐藏", "继续播放时自动出现", s.DeskLyrics, func() {
-			k.toggle("desk-hide", "停止播放时隐藏桌面歌词", &s.DeskHideStopped, !s.DeskLyrics, nil)
-		})
-		if runtime.GOOS == "windows" {
-			k.sub("全屏时也显示", "关闭时，全屏游戏或视频会让桌面歌词暂时隐藏", s.DeskLyrics, func() {
-				k.toggle("desk-over-fullscreen", "全屏时也显示桌面歌词", &s.DeskOverFullscreen, !s.DeskLyrics, nil)
-			})
-		}
-	})
-}
 
 func (a *app) settingsThemeGroup(k *settingsKit) {
 	c, ink, s := k.c, k.ink, &a.settings
@@ -1157,146 +1023,6 @@ func (a *app) settingsThemeGroup(k *settingsKit) {
 	})
 }
 
-func (a *app) settingsStoragePage(k *settingsKit) {
-	s := &a.settings
-	k.group("下载", func() {
-		if accountExtensions().Download != nil {
-			k.row("下载音质", "可以和播放音质不同；无损与 Hi-Res 占用的空间大得多", func() {
-				labels := make([]string, len(downloadLevels))
-				chosen := downloadLevels[0].label
-				for i, d := range downloadLevels {
-					labels[i] = d.label
-					if need := levelNeeds(d.level); need != "" {
-						labels[i] += " · " + need
-					}
-					if d.level == s.DownloadQuality {
-						chosen = labels[i]
-					}
-				}
-				k.choose("download-quality", "下载音质", chosen, labels, func(i int) {
-					if why := a.levelLocked(downloadLevels[i].level); why != "" {
-						a.say("quality", why)
-						return
-					}
-					s.DownloadQuality = downloadLevels[i].level
-					a.changed()
-				})
-			})
-		}
-		folder := a.downloadFolder()
-		k.row("存放位置", "下载文件夹："+folder+"\n歌曲会写入歌名、歌手、封面和歌词", func() {
-			k.menu("download-folder", "下载文件夹", shortPath(folder), []string{"在资源管理器中打开", "更改位置…"}, func(i int) {
-				if i == 0 {
-					a.openDownloadFolder()
-				} else {
-					a.pickDownloadFolder()
-				}
-			})
-		})
-		a.downloadLayoutRows(k)
-	})
-	k.group("本地音乐", func() {
-		for _, root := range a.localLibrary.roots {
-			dir := root.Path
-			k.row(filepath.Base(dir), dir, func() {
-				k.menu("local-"+dir, filepath.Base(dir), shortPath(dir), []string{"在资源管理器中打开", "从本地音乐移除"}, func(i int) {
-					if i == 0 {
-						a.revealLocalFolder(dir)
-					} else {
-						a.removeLocalFolder(dir)
-					}
-				})
-			})
-		}
-		k.addRow("local-add", "添加文件夹", a.pickLocalFolder)
-		k.row("优先播放本地同名歌曲", "曲库或下载文件夹内的歌曲会按歌名、歌手和时长匹配", func() {
-			k.toggle("prefer-local", "优先播放本地同名歌曲", &s.PreferLocal, false, a.noteLocalFiles)
-		})
-		if canRegisterOpenWith {
-			k.row("用 Rhine 打开音乐文件", "加入 MP3、FLAC 的「打开方式」；要设为默认播放器，请在系统的默认应用设置里选择 Rhine", func() {
-				value, first := "未加入", "加入打开方式"
-				if a.openWith {
-					value, first = "已加入", "从打开方式移除"
-				}
-				k.menu("open-with", "用 Rhine 打开音乐文件", value, []string{first, "系统默认应用设置"}, func(i int) {
-					switch {
-					case i == 1:
-						openLink("ms-settings:defaultapps")
-						return
-					case a.openWith:
-						if err := unregisterOpenWith(); err != nil {
-							a.say("open-with", "移除失败："+err.Error())
-						} else {
-							a.say("open-with", "已移除；如果 Rhine 是默认播放器，请在系统的默认应用设置里换一个")
-						}
-					default:
-						if err := registerOpenWith(); err != nil {
-							a.say("open-with", "添加失败："+err.Error())
-						} else {
-							a.say("open-with", "已添加：在音乐文件上右键「打开方式」就能选择 Rhine")
-						}
-					}
-					a.openWith = openWithRegistered()
-				})
-			})
-		}
-	})
-	k.group("缓存", func() {
-		k.cacheMeter("song-cache", "歌曲", a.cacheUsed, s.CacheMB, k.a.pal.accent, a.clearCache)
-		if a.art != nil && a.art.disk != nil {
-			k.cacheMeter("other-cache", "图片", a.otherUsed, s.OtherCacheMB, k.ink.muted, a.clearOtherCache)
-		}
-		k.row("歌曲缓存上限", "听过的歌保存在本机，再听不用等也不耗流量；满了先删最久没听的，下载的歌不算在里面", func() {
-			labels := make([]string, len(cacheLimits))
-			chosen := cacheLimits[2].label
-			for i, l := range cacheLimits {
-				labels[i] = l.label
-				if l.mb == s.CacheMB {
-					chosen = l.label
-				}
-			}
-			k.choose("cache", "歌曲缓存上限", chosen, labels, func(i int) {
-				s.CacheMB = cacheLimits[i].mb
-				a.changed()
-				a.applyCacheLimit()
-			})
-		})
-		if a.art != nil && a.art.disk != nil {
-			k.row("图片缓存上限", "专辑封面、头像等图片保存在本机，翻页和下次启动时不用重新下载", func() {
-				labels := make([]string, len(otherCacheLimits))
-				chosen := otherCacheLimits[2].label
-				for i, limit := range otherCacheLimits {
-					labels[i] = limit.label
-					if limit.mb == s.OtherCacheMB {
-						chosen = limit.label
-					}
-				}
-				k.choose("art-cache-limit", "图片缓存上限", chosen, labels, func(i int) {
-					s.OtherCacheMB = otherCacheLimits[i].mb
-					a.changed()
-					a.applyOtherCacheLimit()
-				})
-			})
-		}
-		where := songCacheDir(s.CacheFolder)
-		k.row("存放位置", "缓存文件夹："+where+"；换位置时原来的缓存会被清除", func() {
-			actions := []string{"在资源管理器中打开", "更改位置…"}
-			if s.CacheFolder != "" {
-				actions = append(actions, "恢复默认位置")
-			}
-			k.menu("cache-folder", "缓存文件夹", shortPath(where), actions, func(i int) {
-				switch i {
-				case 0:
-					a.openCacheFolder()
-				case 1:
-					a.pickCacheFolder()
-				case 2:
-					a.setCacheFolder("")
-				}
-			})
-		})
-	})
-}
 
 // shortPath is a folder as a row's value says it: its last two names.
 func shortPath(dir string) string {
@@ -1377,127 +1103,123 @@ func cacheAmount(n int64) string {
 	return fmt.Sprintf("%d MB", max(n, 0)>>20)
 }
 
-func (a *app) settingsSystemPage(k *settingsKit) {
-	s := &a.settings
-	if clipboardLinkSupported {
-		k.group("剪贴板", func() {
-			const label = "自动识别剪贴板中的音乐链接"
-			k.row(label, "返回 Rhine 时，自动识别剪贴板中的音乐分享链接。", func() {
-				k.toggle("clipboard-music-links", label, &s.ClipboardMusicLinks, false, func() {
-					if !s.ClipboardMusicLinks {
-						a.musicLinks.cancelFocus()
-						a.musicLinks.clear()
+
+func (a *app) aboutHero(k *settingsKit) {
+	c, ink, s, dark := k.c, k.ink, &a.settings, a.pal.dark
+	v := mygo.App.Version()
+	spins := a.motion != motionOff
+	box := ui.Box(c.Key("about-hero")).Height(248).Clip()
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		clipTop(p, r, mainRadius, func() {
+			// Warm Rhine editorial gradient backdrop
+			if dark {
+				p.FillGradient(r, stops(135, "#1f1b19", 0.0, "#2b221e", 0.55, "#3a2821", 1.0), 0)
+			} else {
+				p.FillGradient(r, stops(135, "#fbf7f2", 0.0, "#f7ece2", 0.55, "#f3dfd3", 1.0), 0)
+			}
+			// Concentric acoustic ripple rings centered on the oversized Rhine deck
+			deckSize := float32(206)
+			dx := r.X + r.W - deckSize + 16
+			dy := r.Y + r.H - deckSize + 28
+			cx, cy := dx+deckSize/2, dy+deckSize/2
+			ringCol := pick2(dark, ui.RGBA(245, 226, 204, 0.065), ui.RGBA(150, 102, 72, 0.075))
+			for _, rad := range []float32{96, 134, 176, 222} {
+				p.Stroke(ui.Rect{X: cx - rad, Y: cy - rad, W: rad * 2, H: rad * 2}, ringCol, rad, 1)
+			}
+
+			// Oversized Rhine Hi-Fi turntable deck echoing Rhine's iconic logo
+			deck := ui.Rect{X: dx, Y: dy, W: deckSize, H: deckSize}
+			p.Shadow(deck, 36, -4, 14, 34, 0, ui.RGBA(0, 0, 0, pick2(dark, float32(0.48), 0.14)))
+			chassis := pick2(dark, ui.Hex("#2e2926"), ui.Hex("#f5f0e7"))
+			p.Fill(deck, chassis, 36)
+			p.Stroke(deck, pick2(dark, white.Alpha(0.11), white.Alpha(0.85)), 36, 1.2)
+
+			// Subtle inner recessed plate
+			inner := ui.Rect{X: dx + 14, Y: dy + 14, W: deckSize - 28, H: deckSize - 28}
+			p.Fill(inner, pick2(dark, ui.Hex("#25211e"), ui.Hex("#ebe4d8")), 24)
+			p.Stroke(inner, pick2(dark, ui.RGBA(0, 0, 0, 0.35), ui.RGBA(120, 96, 76, 0.12)), 24, 1)
+
+			// Signature Rhine amber-vermilion tactile square accent keycap (top-right)
+			key := ui.Rect{X: dx + deckSize - 44, Y: dy + 22, W: 20, H: 20}
+			p.Shadow(key, 6, 0, 3, 8, 0, ui.RGBA(218, 114, 48, pick2(dark, float32(0.4), 0.28)))
+			p.FillGradient(key, stops(135, "#ee9248", 0.0, "#d96e32", 1.0), 6)
+			p.Stroke(key, white.Alpha(0.35), 6, 0.8)
+
+			// Oversized matte-black vinyl platter with subtle rotation
+			platterSize := float32(138)
+			platter := ui.Rect{X: cx - platterSize/2, Y: cy - platterSize/2, W: platterSize, H: platterSize}
+			angle := float32(0)
+			if spins {
+				angle = 360 * wave(p, 16)
+				p.After(50 * time.Millisecond)
+			}
+			p.Shadow(platter, platterSize/2, 0, 8, 22, 0, ui.RGBA(0, 0, 0, pick2(dark, float32(0.55), 0.24)))
+			drawRecord(p, platter, nil, angle)
+
+			// Rhine warm golden-amber center label & spindle hole
+			labelSize := float32(42)
+			label := ui.Rect{X: cx - labelSize/2, Y: cy - labelSize/2, W: labelSize, H: labelSize}
+			p.FillGradient(label, stops(135, "#f0b95e", 0.0, "#d4853b", 1.0), labelSize/2)
+			p.Stroke(label, ui.RGBA(255, 240, 210, 0.45), labelSize/2, 1)
+			spindle := ui.Rect{X: cx - 5, Y: cy - 5, W: 10, H: 10}
+			p.Fill(spindle, pick2(dark, ui.Hex("#1b1817"), ui.Hex("#2a2420")), 5)
+		})
+	})
+	box.Children(func() {
+		ui.Column(c.Key("hero-copy")).Absolute().Left(28).Top(24).Right(216).Bottom(22).Justify(ui.SpaceBetween).Children(func() {
+			ui.Column(c).Gap(6).Children(func() {
+				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "Rhine").FontSize(38).FontWeight(800).TextColor(ink.text).LineHeight(1.08)
+					ui.Box(c).Height(22).PaddingX(9).Radius(999).Center().
+						Background(pick2(dark, ui.RGBA(236, 152, 84, 0.2), ui.RGBA(217, 110, 50, 0.13))).
+						Children(func() {
+							ui.Text(c, "M11").FontSize(11.5).FontWeight(700).
+								TextColor(pick2(dark, ui.Hex("#f2b379"), ui.Hex("#b85824")))
+						})
+				})
+				ui.Text(c, "基于 nya-owo 的 Cloudy 修改，与网易云音乐官方无关").FontSize(13).TextColor(ink.muted).LineHeight(1.4)
+			})
+			ui.Column(c).Gap(12).Children(func() {
+				ui.Column(c).Gap(2).Children(func() {
+					status := v
+					switch {
+					case a.update.checking:
+						status = strings.TrimSpace(v + " 正在检查更新…")
+					case a.update.up != nil:
+						status = "发现新版本 " + a.update.up.Version
+					case s.UpdateChecked > 0:
+						status = strings.TrimSpace(v + " 已是最新")
+					case status == "":
+						status = "开发预览版"
+					}
+					ui.Text(c, status).FontSize(19).FontWeight(700).FontFeatures("tnum").TextColor(ink.text)
+					if s.UpdateChecked > 0 {
+						ui.Text(c, commentTime(time.Unix(s.UpdateChecked, 0), time.Now())+"检查过").FontSize(12).TextColor(ink.muted)
+					}
+				})
+				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+					if a.updates {
+						btnFill := ui.Hex(pick2(dark, "#f3ece4", "#26211f"))
+						btnFg := ui.Hex(pick2(dark, "#1c1816", "#ffffff"))
+						if heroButton(c.Key("check-updates"), "检查更新", btnFill, btnFg).Clicked() {
+							a.checkForUpdates()
+						}
+					}
+					secFill := ink.text.Alpha(pick2(dark, float32(0.12), 0.08))
+					if heroButton(c.Key("whats-new"), "这版更新了什么", secFill, ink.text).Clicked() {
+						a.settingsOpen = false
+						a.whatsNew.open = true
 					}
 				})
 			})
-		})
-	}
-	a.shortcutsGroup(k)
-	k.group("启动", func() {
-		login := a.openAtLogin()
-		k.row("开机时启动", "登录 Windows 后自动打开 RHINE", func() {
-			on := login
-			if ui.Switch(k.c.Key("open-at-login"), &on).Label("开机时启动").Changed() {
-				a.setOpenAtLogin(on)
-			}
-		})
-		k.sub("隐藏到托盘", "开机自动打开时不弹出窗口，从托盘图标打开", login, func() {
-			k.toggle("start-hidden", "开机启动时隐藏到托盘", &s.StartHidden, false, nil)
-		})
-	})
-	if a.notch != nil {
-		k.group("迷你模式", func() {
-			if !a.notch.edge {
-				k.row("显示迷你模式", "在屏幕顶部展开播放控件", func() {
-					k.toggle("notch-player", "显示迷你模式", &s.Notch, false, nil)
-				})
-				k.sub("播放时显示封面和波形", "在刘海两侧显示，可能遮挡附近的菜单栏图标", s.Notch, func() {
-					k.toggle("notch-activity", "播放时显示封面和波形", &s.NotchActivity, false, nil)
-				})
-				k.sub("在没有刘海的屏幕上常驻", "关闭时，将鼠标移到屏幕顶部中央可展开播放器", s.Notch, func() {
-					k.toggle("notch-virtual", "在没有刘海的屏幕上常驻", &s.NotchVirtual, false, nil)
-				})
-				return
-			}
-			k.row("迷你模式", "点击胶囊展开，可在面板内调整大小和位置", func() {
-				if k.button("notch-player", "进入迷你模式", iconMiniWin, false, false).Clicked() {
-					a.post(a.showMini)
-				}
-			})
-			k.row("收起时显示波形", "在歌词右侧显示音频波形", func() {
-				k.toggle("notch-activity", "收起时显示波形", &s.NotchActivity, false, nil)
-			})
-			k.row("收起宽度", "歌词区域随宽度调整，窄屏上自动收窄", func() {
-				selected := s.NotchWidth
-				if selected == "" {
-					selected = islandWidths[1]
-				}
-				if a.paneSelect(k.c.Key("island-width"), "收起宽度", &selected, islandWidths[:]) {
-					s.NotchWidth = selected
-					a.changed()
-				}
-			})
-		})
-	}
-	k.group("系统媒体", func() {
-		labels := []string{"标准 · 600 px", "高清 · 1080 px", "原图"}
-		sizes := []int{600, 1080, -1}
-		chosen := labels[0]
-		for i, size := range sizes {
-			if s.MediaCover == size {
-				chosen = labels[i]
-			}
-		}
-		k.row("系统媒体封面清晰度", "适用于 Windows 媒体控件及读取它的壁纸和小组件", func() {
-			k.choose("media-cover", "系统媒体封面清晰度", chosen, labels, func(i int) {
-				s.MediaCover = sizes[i]
-				a.useMediaCover(true)
-				a.changed()
-			})
-		})
-	})
-	k.group("窗口位置", func() {
-		k.row("重置窗口位置", "找不到桌面歌词或迷你播放器时，可将它们移回默认位置", func() {
-			if k.button("reset-float-spots", "重置", nil, false, false).Clicked() {
-				a.resetFloatSpots()
-				a.say("reset-float-spots", "已重置桌面歌词和迷你播放器位置")
-			}
 		})
 	})
 }
 
 func (a *app) settingsAboutPage(k *settingsKit) {
-	s := &a.settings
-	k.group("", func() {
-		k.block("软件信息 版本 当前版本 检查更新 源码 原项目 开源 "+mygo.App.Version(), func() { a.aboutCard(k) })
-	})
-	k.group("支持", func() {
-		k.block("支持 感谢 nya-owo Cloudy 鸣谢", func() {
-			ui.Row(k.c).Padding(14, 16).AlignItems(ui.Center).Children(func() {
-				ui.Text(k.c, "感谢 nya-owo 开发 Cloudy。").FontSize(14).TextColor(k.ink.text)
-			})
-		})
-	})
-	k.group("反馈", func() {
-		f := &a.feedback
-		open := f.open
-		label := "写反馈"
-		if open {
-			label = "收起反馈"
-		}
-		k.opens("feedback-open", label, "问题和建议", "在 GitHub 提交问题或建议，点击按钮后可在浏览器里确认内容", open, func() {
-			f.open = !open
-		})
-		if !k.probe {
-			drawer(k.c, "feedback-drawer", open, func() { a.feedbackCard(k.c, k.ink) })
-		}
-		k.row("诊断日志", "查看请求状态和登录事件。日志保存在本机", func() {
-			if path := diag.Path(); k.button("netease-log", "在文件夹中显示", iconFolder, path == "", false).Clicked() {
-				mygo.Shell.ShowItemInFolder(path)
-			}
-		})
-	})
-	k.group("更新", func() {
+	c, ink, s := k.c, k.ink, &a.settings
+	k.lead("", func() {
+		k.block("软件信息 版本 当前版本 检查更新 源码 原项目 开源 Rhine "+mygo.App.Version(), func() { a.aboutHero(k) })
 		if a.updates {
 			checks := settingRow{label: "提醒新版本", desc: "每天检查一次是否有新版本"}
 			if s.UpdateChecked > 0 {
@@ -1535,6 +1257,69 @@ func (a *app) settingsAboutPage(k *settingsKit) {
 			})
 		})
 	})
+
+	// Two side-by-side cards under 交流与反馈 (matching Cloudy 1.5.5 layout, without QQ group / sponsor wall)
+	f := &a.feedback
+	open := f.open
+	k.bare("交流与反馈", "问题和建议 反馈 诊断日志 感谢 nya-owo Cloudy LBEILC 鸣谢", func() {
+		fill, _ := a.cardColors()
+		ui.Row(c.Key("about-cards")).Gap(12).AlignItems(ui.Stretch).Children(func() {
+			// Left card: 问题和建议 + 写反馈 / 打开诊断日志
+			ui.Column(c.Key("card-feedback")).Grow(1).Basis(0).MinWidth(0).Radius(16).Background(fill).Padding(16, 18).Justify(ui.SpaceBetween).Gap(16).Children(func() {
+				ui.Column(c).Gap(6).Children(func() {
+					ui.Text(c, "问题和建议").FontSize(13).TextColor(ink.muted)
+					ui.Text(c, "会自动带上软件和系统版本").FontSize(14.5).FontWeight(500).TextColor(ink.text).LineHeight(1.45)
+				})
+				ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
+					fbLabel := "写反馈…"
+					if open {
+						fbLabel = "收起反馈"
+					}
+					if settingAction(c.Key("feedback-open"), ink, ink.text, fbLabel, nil, false, false).PaddingX(0).Clicked() {
+						f.open = !open
+					}
+					path := diag.Path()
+					if settingAction(c.Key("netease-log"), ink, ink.text, "打开诊断日志", nil, path == "", false).PaddingX(0).Clicked() {
+						mygo.Shell.ShowItemInFolder(path)
+					}
+				})
+			})
+			// Right card: 致谢与版权
+			ui.Column(c.Key("card-credits")).Grow(1).Basis(0).MinWidth(0).Radius(16).Background(fill).Padding(16, 18).Justify(ui.SpaceBetween).Gap(16).Children(func() {
+				ui.Column(c).Gap(6).Children(func() {
+					ui.Text(c, "致谢与版权").FontSize(13).TextColor(ink.muted)
+					ui.Text(c, "感谢 nya-owo 开发 Cloudy。\nRhine 原界面、模型与场景版权归 LBEILC。").FontSize(13).TextColor(ink.text).LineHeight(1.5)
+				})
+				ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+					if aboutLink(c.Key("rhine"), ink, ink.text, "Rhine 原项目").PaddingX(0).Clicked() {
+						openLink(rhineOrigin)
+					}
+					if aboutLink(c.Key("cloudy"), ink, ink.text, "Cloudy 源码").PaddingX(0).Clicked() {
+						openLink(cloudySource)
+					}
+				})
+			})
+		})
+		if !k.probe {
+			drawer(c, "feedback-drawer", open, func() {
+				ui.Box(c).Margin(10, 0, 0, 0).Radius(16).Background(fill).Children(func() {
+					a.feedbackCard(c, ink)
+				})
+			})
+		}
+	})
+
+	if !k.probe && !k.searching {
+		ui.Row(c.Key("about-footer")).Padding(2, 4, 8, 4).Gap(14).AlignItems(ui.Center).Children(func() {
+			if aboutLink(c.Key("rhine-foot"), ink, ink.muted, "源码").Clicked() {
+				openLink(rhineOrigin)
+			}
+			if aboutLink(c.Key("cloudy-foot"), ink, ink.muted, "原项目 nya-owo/cloudy").Clicked() {
+				openLink(cloudySource)
+			}
+			ui.Text(c, "AGPL-3.0 开源").FontSize(13).TextColor(ink.faint)
+		})
+	}
 }
 
 // settingSlider is a slider of a setting, from 0 to 1, with how far it is

@@ -21,6 +21,8 @@ type shortcutEditor struct {
 	focus     bool // the field is to take the keys, on its next build
 	err       string
 	errFor    string
+	chosen    string
+	layer     *string
 }
 
 const shortcutOff = "off"

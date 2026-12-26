@@ -492,6 +492,9 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *music.Track, art *artwork, accen
 				scrub := a.npScrubber(c.Key("np-scrub"), &a.npScrub, white.Alpha(0.18), white.Alpha(0.9), 16, accent.Mix(white, 0.35))
 				a.npSpot.scrub = scrub.LayoutBounds()
 				a.flown(scrub)
+				if calm < 1 {
+					a.tickTimes(c, true)
+				}
 				// As tall with the quality's badge as without it: the badge goes
 				// while the next song loads, and the column would move with it.
 				a.npTimes(c, tr, calm)
@@ -827,7 +830,7 @@ func qualityBadge(c *ui.Context, st *player.Stream, rate, bits int) {
 // stageBar is the slim bar along the foot of the stage: what plays, where
 // it is, and the controls.
 func (a *app) stageBar(c *ui.Context, tr *music.Track, art *artwork, calm float32) {
-	a.tickTimes(c)
+	a.tickTimes(c, false)
 	pl := a.pl
 	ui.Column(c.Key("stage-bar")).Padding(0, 48, 28, 48).Gap(10).Children(func() {
 		a.scrubber(c.Key("stage-scrub"), &a.npScrub, white.Alpha(0.18), white.Alpha(0.9), 14, ui.Color{})

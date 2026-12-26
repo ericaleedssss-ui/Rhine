@@ -48,6 +48,10 @@ type settings struct {
 	DiscordAppID             string            `json:"discordAppId,omitempty"`
 	ClickAdds                bool              `json:"clickAdds,omitempty"`
 	MediaCover               int               `json:"mediaCover,omitempty"`
+	// CompatDisplay has the windows present the older way from the next
+	// start on, for the PCs whose drivers or overlays garble the picture
+	// (Windows, #306).
+	CompatDisplay            bool              `json:"compatDisplay,omitempty"`
 	BarDocked                bool              `json:"barDocked,omitempty"`
 	IgnoreSystemTransparency bool              `json:"ignoreSystemTransparency,omitempty"`
 	MenuPlain                bool              `json:"menuPlain,omitempty"`
@@ -312,6 +316,9 @@ type settings struct {
 	// NetEaseOffered is that the listener of 1.x was offered the official
 	// NetEase plugin, once; the home page offers it after.
 	NetEaseOffered bool `json:"netEaseOffered,omitempty"`
+	// NetEaseSeen records that the bundled/official NetEase plugin has been
+	// installed at least once, so removing it later won't trigger re-install.
+	NetEaseSeen bool `json:"netEaseSeen,omitempty"`
 	// PowerSaver has the effects that cost power turned off, SaverBefore
 	// keeping how they were, to put back as it is turned off again.
 	PowerSaver  bool          `json:"powerSaver,omitempty"`

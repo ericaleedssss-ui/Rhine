@@ -457,6 +457,9 @@ func (a *app) materialGroup(k *settingsKit) {
 
 func (a *app) settingsAppearancePage(k *settingsKit) {
 	c, s := k.c, &a.settings
+	if !k.probe && !k.searching {
+		a.lookPicture(k)
+	}
 	a.settingsThemeGroup(k)
 	a.materialGroup(k)
 	k.group("动效", func() {
@@ -488,6 +491,9 @@ func (a *app) settingsAppearancePage(k *settingsKit) {
 
 func (a *app) settingsHomePage(k *settingsKit) {
 	s := &a.settings
+	if !k.probe && !k.searching {
+		k.lead("", func() { a.homePicture(k) })
+	}
 	a.headerNavSettings(k)
 	a.homeSettings(k)
 	const sidebarAllDesc = "开启后可在侧栏滚动浏览全部歌单和专辑。关闭时按窗口高度显示预览。"

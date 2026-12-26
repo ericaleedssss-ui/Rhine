@@ -1268,7 +1268,7 @@ func (a *app) anLyrics(p *ui.Painter, r ui.Rect, s float32, tr *music.Track) {
 	switch {
 	case lyrics.IsPlain(lines) || len(lines) == 0:
 		if loaded && len(lines) == 0 {
-			now = "纯音乐，请欣赏"
+			now = a.noLyricsText()
 		}
 	default:
 		for i, l := range lines {

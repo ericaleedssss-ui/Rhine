@@ -59,7 +59,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *music.Track, h float32) lyricToolSet
 				lyricsSkeleton(c, npShimmer(c))
 				return
 			}
-			ui.Text(c, "纯音乐，请欣赏").FontSize(24).FontWeight(700).TextColor(white.Alpha(0.4))
+			ui.Text(c, a.noLyricsText()).FontSize(24).FontWeight(700).TextColor(white.Alpha(0.4))
 		})
 		a.quietCard(c, dim, h*0.18)
 		return lyricToolsNone
@@ -109,6 +109,12 @@ func (a *app) lyricsPane(c *ui.Context, tr *music.Track, h float32) lyricToolSet
 			scroll.Padding(st.focusY, 8+st.arcInset*st.tilt, max(h*0.5, box.H-st.focusY), 0).
 				TransformOrigin(0, st.focusY/box.H).RotateY(-19 * st.tilt).Perspective(max(700, box.W*2.7))
 		}
+	} else {
+		// The glow round the line sung reaches further than the line's
+		// own padding: the pane clipped it at its left and top, a hard
+		// edge round a line set large or glowing bright (#596). The pane
+		// reaches that much further, its lines kept where they were.
+		keepGlowRoom(scroll, &st, h*0.5)
 	}
 	// The perspective lyrics blur as they always did; the regular view
 	// as the listener chose. Never to save power.
@@ -145,6 +151,29 @@ type linesStyle struct {
 	quiet      bool
 	dots       bool
 	shift      time.Duration // how early they run, as a line clicked seeks
+	// room is how far the pane reaches left of and above where its lines
+	// are, for the glow (lyricGlowRoom).
+	room float32
+}
+
+// inside returns the pane r less the room it keeps for the glow: where
+// the lines show, which they fade and are brought to by.
+func (st linesStyle) inside(r ui.Rect) ui.Rect {
+	return ui.Rect{X: r.X + st.room, Y: r.Y + st.room, W: r.W - st.room, H: r.H - st.room}
+}
+
+// keepGlowRoom makes the lyrics pane scroll, of lines of style st, reach
+// as far left and up as the glow round them, its lines kept where they
+// were, the foot under them as tall as foot.
+func keepGlowRoom(scroll ui.Element, st *linesStyle, foot float32) {
+	st.room = lyricGlowRoom(st.size)
+	scroll.Margin(-st.room, 0, 0, -st.room).Padding(st.room, 8, foot, st.room)
+}
+
+// lyricGlowRoom is how much further than a line's padding the glow round
+// it reaches, lines of size set: 3 sigma of its widest blur.
+func lyricGlowRoom(size float32) float32 {
+	return max(0, float32(math.Ceil(float64(3*lineGlowWide*size)))-10)
 }
 
 // lineEdge uses the shown position, including both scroll and the glide.
@@ -189,7 +218,7 @@ func (a *app) placeLine(line ui.Element, st linesStyle, view ui.Rect, lag float3
 func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, pos time.Duration, cur int, lag float32, st linesStyle, foot func()) {
 	pl := a.pl
 	var active ui.Element
-	view := scroll.LayoutBounds()
+	view := st.inside(scroll.LayoutBounds())
 	v := &a.timedLyrics
 	d := &v.dots
 	dotsOn := false
@@ -317,7 +346,7 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 			foot()
 		}
 	})
-	box := scroll.LayoutBounds()
+	box := st.inside(scroll.LayoutBounds())
 	focus := lyricFocus{st.focusY, box.W, box.H, st.size, st.tilt, a.lyricFamily(), a.settings.LyricTrans, a.settings.LyricRoman}
 	// Wait for layout to take the new padding or type size before measuring the target.
 	if focus != v.glide.focus {
@@ -337,7 +366,7 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 	}
 	if at != v.at && !v.glide.holding(c, scroll) {
 		if st.focusY == 0 {
-			box = scroll.Bounds()
+			box = st.inside(scroll.Bounds())
 		}
 		target := float32(0)
 		if active.Valid() {
