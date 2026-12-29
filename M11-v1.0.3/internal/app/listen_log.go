@@ -565,16 +565,24 @@ func (a *app) syncListening(force bool) {
 	}
 	go func() {
 		listens, err := fetchListens(since)
+		plays := listensToPlays(listens)
 		var recent []music.Play
-		if err != nil {
-			log.Printf("listening: play record: %v", err)
-			recent, err = recentPlaysFor()
+		if err != nil || len(plays) == 0 {
+			if err != nil {
+				log.Printf("listening: play record: %v", err)
+			}
+			r, rerr := recentPlaysFor()
+			if rerr == nil && len(r) > 0 {
+				recent, err = r, nil
+			} else if err != nil {
+				recent, err = r, rerr
+			}
 		}
 		a.post(func() {
 			if gen == a.accountScope.Current() && a.listen.uid == uid {
-				if err == nil && listens != nil {
+				if err == nil && len(plays) > 0 {
 					a.mergeListens(listens)
-					a.finishListeningSyncWith(listensToPlays(listens), nil, nil, time.Now())
+					a.finishListeningSyncWith(plays, nil, nil, time.Now())
 					return
 				}
 				a.finishListeningSyncWith(recent, recent, err, time.Now())

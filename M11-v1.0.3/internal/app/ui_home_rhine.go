@@ -1288,15 +1288,42 @@ func (a *app) homeRecentEntries() []rhineRecentEntry {
 			play: func() { a.loadPlaylist(accountRef(list.ID), true) },
 		})
 	}
+	seen := make(map[string]bool, len(memo.Recent))
 	for i := range memo.Recent {
 		b := &memo.Recent[i]
 		song := b.Track
+		if song.ID == "" && song.LocalPath == "" {
+			continue
+		}
+		k := song.Key().Key()
+		seen[k] = true
 		play := func() { a.resumeMemo(*b) }
 		open := play
 		if song.Album.ID != "" && song.LocalPath == "" {
 			open = func() { a.open(route{page: pageAlbum, ref: albumRef(&song)}) }
 		}
-		entries = append(entries, rhineRecentEntry{song.Key().Key(), song.Name, song.Album.ImageURL, time.UnixMilli(b.At), b, open, play})
+		entries = append(entries, rhineRecentEntry{k, song.Name, song.Album.ImageURL, time.UnixMilli(b.At), b, open, play})
+	}
+	// Supplement with recent NetEase cloud plays so switched accounts always have real playable covers.
+	if cloud := a.scoreCloud().plays; len(cloud) > 0 && len(entries) < 12 {
+		for i := len(cloud) - 1; i >= 0 && len(entries) < 12; i-- {
+			song := cloud[i].Track.Track
+			if song.ID == "" && song.LocalPath == "" {
+				continue
+			}
+			k := song.Key().Key()
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			tr := song
+			play := func() { a.resumeMemo(memoBookmark{Track: tr}) }
+			open := play
+			if tr.Album.ID != "" && tr.LocalPath == "" {
+				open = func() { a.open(route{page: pageAlbum, ref: albumRef(&tr)}) }
+			}
+			entries = append(entries, rhineRecentEntry{k, tr.Name, tr.Album.ImageURL, cloud[i].at(), nil, open, play})
+		}
 	}
 	slices.SortStableFunc(entries, func(a, b rhineRecentEntry) int { return b.at.Compare(a.at) })
 	return entries

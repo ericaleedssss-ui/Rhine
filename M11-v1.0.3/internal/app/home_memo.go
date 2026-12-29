@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"netease-music-mygo/internal/music"
+	"netease-music-mygo/internal/store/legacy"
 )
 
 type memoListen struct {
@@ -28,6 +29,21 @@ type memoEncounter struct {
 type memoBookmark struct {
 	Track        music.Track
 	Position, At int64
+}
+
+func (b *memoBookmark) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Track    legacy.Saved
+		Position int64
+		At       int64
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	b.Track = raw.Track.Track
+	b.Position = raw.Position
+	b.At = raw.At
+	return nil
 }
 
 type memoScoreQuote struct {
@@ -64,6 +80,15 @@ func (a *app) homeMemoAccount() *memoAccount {
 			dir := filepath.Dir(path)
 			if b, err := os.ReadFile(filepath.Join(dir, "home-memo.json")); err == nil {
 				_ = json.Unmarshal(b, &state.accounts)
+				// Drop corrupted pre-v1.1.13 bookmarks whose ID and cover were erased on prior saves.
+				for _, acc := range state.accounts {
+					if acc == nil || len(acc.Recent) == 0 {
+						continue
+					}
+					acc.Recent = slices.DeleteFunc(acc.Recent, func(bm memoBookmark) bool {
+						return bm.Track.ID == "" && bm.Track.LocalPath == ""
+					})
+				}
 			}
 			if b, err := os.ReadFile(filepath.Join(dir, "rhine-listening.json")); err == nil {
 				_ = json.Unmarshal(b, &state.imported)
