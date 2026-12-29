@@ -249,6 +249,21 @@ func (a *app) startPlugins() {
 		plugin.SetWebSignIn(func(plugin.WebSignIn) (string, error) { return "", music.ErrUnsupported })
 		plugin.SetOpenURL(func(string) error { return music.ErrUnsupported })
 	}
+	setListeningCookies(func() map[string]string {
+		p := m.installed[accountSource]
+		if p == nil || m.host.Secrets == nil {
+			return nil
+		}
+		raw, err := m.host.Secrets.Get(p.SecretKey("cookies"))
+		if err != nil || len(raw) == 0 {
+			return nil
+		}
+		var cookies map[string]string
+		if json.Unmarshal(raw, &cookies) != nil {
+			return nil
+		}
+		return cookies
+	})
 	a.homeLoading = true
 	seen, offered := a.settings.NetEaseSeen, a.settings.NetEaseOffered
 	go func() {

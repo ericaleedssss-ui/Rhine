@@ -34,12 +34,8 @@ type listeningPage struct {
 	HasMore     bool
 }
 
-var fetchListeningCount = func(context.Context, string) (listeningCount, error) {
-	return listeningCount{}, music.ErrUnsupported
-}
-var fetchListeners = func(context.Context, string, int) (listeningPage, error) {
-	return listeningPage{}, music.ErrUnsupported
-}
+var fetchListeningCount = neteaseSongListeningCount
+var fetchListeners = neteaseSongListeners
 
 const (
 	listeningReturnLand   = 970 * time.Millisecond
